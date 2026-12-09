@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="uz">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>DevOps: mayda detallarigacha — buyruq satridan Kubernetesgacha</title>
+  <meta name="description" content="DevOps tartib bilan va sehrsiz: Linux, tarmoqlar, Git, konteynerlar, CI/CD, infratuzilma kod sifatida, Kubernetes va kuzatuvchanlik. Har bir mavzu — g‘oyadan o‘zingiz takrorlay oladigan buyruqlargacha.">
+  <meta name="author" content="Javharbek Abdulatipov">
+  <link rel="canonical" href="https://devops.javharbek.uz/uz/">
+  <link rel="alternate" hreflang="ru" href="https://devops.javharbek.uz/">
+  <link rel="alternate" hreflang="en" href="https://devops.javharbek.uz/en/">
+  <link rel="alternate" hreflang="uz" href="https://devops.javharbek.uz/uz/">
+  <link rel="alternate" hreflang="x-default" href="https://devops.javharbek.uz/">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="DevOps: mayda detallarigacha">
+  <meta property="og:title" content="DevOps: mayda detallarigacha">
+  <meta property="og:description" content="Buyruq satridan Kubernetesgacha DevOps — tartib bilan va sehrsiz.">
+  <meta property="og:url" content="https://devops.javharbek.uz/uz/">
+  <meta property="og:image" content="https://devops.javharbek.uz/assets/img/og.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:locale" content="uz_UZ">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="theme-color" content="#FFFFFF" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#0F1012" media="(prefers-color-scheme: dark)">
+  <link rel="icon" href="../assets/img/favicon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="../assets/img/apple-touch-icon.png">
+  <link rel="manifest" href="../site.webmanifest">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600&family=STIX+Two+Text:ital,wght@0,400;0,500;1,400&family=JetBrains+Mono:wght@400&display=swap">
+  <link rel="stylesheet" href="../assets/css/site.css">
+  <script src="../assets/js/boot.js" data-root="../" data-page="home"></script>
+</head>
+<body>
+<main id="top">
+
+  <section class="hero" aria-labelledby="hero-title">
+    <svg id="hero-art" class="bg" viewBox="0 0 1200 560" aria-hidden="true"></svg>
+    <div class="hero-text rise">
+      <span class="kicker">DevOps kursi</span>
+      <h1 id="hero-title"><span>DevOps</span><span class="it">mayda detallarigacha</span></h1>
+      <p class="hero-sub">Buyruq satridan Kubernetesgacha: har bir mavzu — g‘oyadan ichki tuzilishgacha va o‘zingiz takrorlay oladigan buyruqlargacha. Tartib bilan va sehrsiz.</p>
+    </div>
+    <div class="hero-cta rise">
+      <a class="b1" id="start" href="#program"><span>Dasturni ko‘rish</span></a>
+      <a class="b2" href="#howto">Qanday tuzilgan</a>
+    </div>
+  </section>
+
+  <section class="loop-sec" aria-labelledby="loop-title">
+    <div class="wrap-s">
+      <span class="kicker">Kurs qayerga olib boradi</span>
+      <h2 id="loop-title">Hammasi shu bitta halqa uchun</h2>
+      <div class="loop" id="loop"></div>
+      <p class="loop-caption" id="loop-caption" aria-live="polite" data-label="DevOps halqasi bosqichlari">Sakkiz bosqich: reja, kod, yig‘ish, test, reliz, joylash, ekspluatatsiya, monitoring — va yana reja.</p>
+    </div>
+  </section>
+
+  <section class="program" id="program" aria-labelledby="program-title">
+    <div class="wrap-s">
+      <div class="program-head">
+        <div class="t">
+          <span class="kicker">To‘qqiz qism · Linuxdan ishonchlilikkacha</span>
+          <h2 class="sec" id="program-title">Dastur</h2>
+        </div>
+        <div class="search">
+          <label class="visually-hidden" for="q">Darslardan qidirish</label>
+          <div class="field">
+            <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M20 20l-4-4" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
+            <input id="q" type="search" placeholder="Mavzuni toping: Docker, CI/CD, Kubernetes…" autocomplete="off">
+          </div>
+        </div>
+      </div>
+      <div class="program-bar">
+        <div class="chips" id="filters" role="group" aria-label="Darslar filtri">
+          <button class="chip" type="button" data-filter="all" aria-pressed="true">Hammasi <small></small></button>
+          <button class="chip" type="button" data-filter="ready" aria-pressed="false">Tayyor <small></small></button>
+          <button class="chip" type="button" data-filter="done" aria-pressed="false">O‘tilgan <small></small></button>
+        </div>
+        <div class="stat" id="stat"><span class="t"></span><span class="meter" aria-hidden="true"><i></i></span></div>
+      </div>
+      <div class="parts" id="parts"></div>
+      <p class="empty" id="empty" hidden>Hech narsa topilmadi. Boshqa so‘zni sinab ko‘ring.</p>
+    </div>
+  </section>
+
+  <section class="howto" id="howto" aria-labelledby="howto-title">
+    <div class="wrap-m">
+      <div class="howto-head">
+        <span class="kicker">Dars qanday tuzilgan</span>
+        <h2 class="sec" id="howto-title">Mayda detallarigacha — demak, tartib bilan</h2>
+        <p>Har bir mavzu butundan qismlarga qarab o‘rganiladi: avval nima uchun kerak, keyin ichida qanday ishlaydi, keyin terminalda o‘z qo‘lingiz bilan va tekshiruv. Hech bir vosita tushuntirilmasdan oldin ishlatilmaydi.</p>
+      </div>
+      <div class="tiles">
+        <div class="tile"><span class="glyph" aria-hidden="true">?</span><b>Nima uchun</b><p>Avval — hayotiy vazifa: vosita qaysi muammoni hal qiladi va undan oldin nima bo‘lgan.</p></div>
+        <div class="tile"><span class="glyph" aria-hidden="true">{ }</span><b>Ichkaridan</b><p>Aslida qanday ishlaydi: jarayonlar, fayllar, paketlar va protokollar, faqat buyruqlar emas.</p></div>
+        <div class="tile"><span class="glyph mono" aria-hidden="true">$_</span><b>Amalda</b><p>O‘zingiz takrorlay oladigan buyruqlar va konfiguratsiyalar; har birini bitta tugma bilan nusxalash mumkin.</p></div>
+        <div class="tile"><span class="glyph" aria-hidden="true">✓</span><b>Tekshiruv</b><p>Ko‘p uchraydigan xatolar, yechimlari bilan uch darajali masalalar va dars oxirida qisqa test.</p></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="more" aria-labelledby="more-title">
+    <div class="wrap-m">
+      <div class="howto-head">
+        <span class="kicker">Shu muallifdan</span>
+        <h2 class="sec" id="more-title">Boshqa loyihalar</h2>
+      </div>
+      <div class="cards">
+        <a class="card" href="https://javharbek.uz/uz/"><span class="kicker">javharbek.uz</span><b>Blog</b><p>Dasturlash, mashinaviy o‘qitish va muhandislik amaliyoti haqida maqolalar.</p><span class="go">Ochish →</span></a>
+        <a class="card" href="https://math.javharbek.uz/uz/"><span class="kicker">math.javharbek.uz</span><b>Matematika: mayda detallarigacha</b><p>Mashinaviy o‘qitish uchun matematika: funksiya va hosiladan gradiyentli tushishgacha.</p><span class="go">Ochish →</span></a>
+        <a class="card" href="https://jakharbek.github.io/ml_gradient_boosting/"><span class="kicker">Kurs (rus tilida)</span><b>Gradiyentli busting</b><p>Mashinaviy o‘qitish asoslaridan XGBoost, LightGBM va CatBoostgacha.</p><span class="go">Ochish →</span></a>
+      </div>
+    </div>
+  </section>
+
+</main>
+</body>
+</html>

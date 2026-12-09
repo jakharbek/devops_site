@@ -1,0 +1,5 @@
+node_modules/
+_site/
+qa-shots/
+.DS_Store
+*.log

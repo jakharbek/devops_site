@@ -1,0 +1,195 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Образец оформления — DevOps по косточкам</title>
+  <meta name="robots" content="noindex">
+  <link rel="icon" href="../assets/img/favicon.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600&family=STIX+Two+Text:ital,wght@0,400;0,500;1,400&family=JetBrains+Mono:wght@400&display=swap">
+  <link rel="stylesheet" href="../assets/css/site.css">
+  <script src="../assets/js/boot.js" data-root="../" data-page="doc"></script>
+  <script type="application/json" id="dv-doc">{"kicker": "Для автора · страница не в поиске", "title": "Образец оформления", "subtitle": "Все компоненты урока на одной странице: как выглядят и как их размечать. Страница служит и шпаргалкой автору, и сценарием проверки в браузере."}</script>
+</head>
+<body>
+<main class="lesson">
+
+  <section id="start">
+    <h2>Как устроена страница урока</h2>
+    <p class="lead">В файле урока — только содержание: разделы <code>&lt;section id&gt;</code> с заголовком <code>&lt;h2&gt;</code>. Шапку, заголовок с целями, оглавление, нумерацию, «урок пройден» и переходы к соседним урокам строит каркас по записи урока в <code>assets/js/course.js</code>.</p>
+    <p>Заготовку урока на трёх языках делает команда <code>node tools/new_lesson.mjs 1.1 "Название"</code>. Рекомендуемый порядок разделов: <strong>Зачем это нужно → Интуиция → Как устроено → Разбор по косточкам → Руками → Частые ошибки → Задачи → Итоги → Проверь себя</strong>.</p>
+    <pre data-title="lessons/lesson_1_1/index.html"><code class="language-html">&lt;main class="lesson" id="lesson"&gt;
+  &lt;section id="why"&gt;
+    &lt;h2&gt;Зачем это нужно&lt;/h2&gt;
+    &lt;p class="lead"&gt;…&lt;/p&gt;
+  &lt;/section&gt;
+  &lt;section id="summary" class="unnumbered"&gt;&lt;h2&gt;Итоги&lt;/h2&gt;…&lt;/section&gt;
+  &lt;section id="quiz" class="unnumbered"&gt;&lt;h2&gt;Проверь себя&lt;/h2&gt;…&lt;/section&gt;
+&lt;/main&gt;</code></pre>
+  </section>
+
+  <section id="text">
+    <h2>Текст и выноски</h2>
+    <p>Обычный абзац урока. <span class="term">Контейнер</span> <span class="term" lang="en">(container)</span> — термин при первом упоминании выделяется и даётся с английским оригиналом. Встроенный код — <code>docker ps</code>, клавиши — <kbd>Ctrl</kbd>+<kbd>C</kbd>, ссылка на урок — <a data-lesson="1.1"></a>.</p>
+    <div class="env def" data-name="контейнер">
+      <p>Процесс (или группа процессов), изолированный от остальной системы с помощью пространств имён и ограниченный по ресурсам через cgroups.</p>
+    </div>
+    <div class="env intuition">
+      <p>Контейнер — это не маленькая виртуальная машина, а обычный процесс, которому «завязали глаза»: он видит только свою файловую систему, свою сеть и свои процессы.</p>
+    </div>
+    <div class="env example">
+      <p>Нумеруется сам: «Пример 1», «Пример 2»… Свой заголовок — атрибутом <code>data-label</code>.</p>
+    </div>
+    <div class="env tip"><p>Совет: короткая практическая рекомендация.</p></div>
+    <div class="env note"><p>Замечание: уточнение, которое можно пропустить при первом чтении.</p></div>
+    <div class="env warn"><p>Частая ошибка: собирать образ от <code>latest</code> — сборка перестаёт быть воспроизводимой.</p></div>
+    <div class="env danger"><p>Осторожно: <code>rm -rf</code> с пустой переменной в пути удалит не то, что вы думаете. Для действий, которые нельзя отменить.</p></div>
+    <div class="env history"><p>Из истории: слово DevOps появилось в 2009 году после доклада Джона Олспоу и Пола Хаммонда о десяти выкладках в день во Flickr.</p></div>
+    <pre data-title="Разметка выносок"><code class="language-html">&lt;div class="env def" data-name="контейнер"&gt;…&lt;/div&gt;   &lt;!-- нумеруется --&gt;
+&lt;div class="env example"&gt;…&lt;/div&gt;                     &lt;!-- нумеруется --&gt;
+&lt;div class="env intuition|tip|note|warn|danger|history"&gt;…&lt;/div&gt;</code></pre>
+  </section>
+
+  <section id="code">
+    <h2>Код с подсветкой</h2>
+    <p>Блок кода получает шапку (имя файла из <code>data-title</code> или название языка) и кнопку «Копировать». Подсветка — highlight.js с CDN; без сети код остаётся читаемым.</p>
+    <pre data-title="Dockerfile"><code class="language-dockerfile">FROM python:3.12-slim
+WORKDIR /app
+COPY requirements.txt .
+RUN pip install --no-cache-dir -r requirements.txt
+COPY . .
+USER 1000
+CMD ["gunicorn", "-b", "0.0.0.0:8000", "app:app"]</code></pre>
+    <pre data-title=".github/workflows/ci.yml"><code class="language-yaml">name: CI
+on: [push, pull_request]
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: make test   # тесты на каждый коммит</code></pre>
+    <pre><code class="language-nginx">server {
+    listen 443 ssl;
+    server_name example.com;
+    location / {
+        proxy_pass http://127.0.0.1:8000;
+    }
+}</code></pre>
+  </section>
+
+  <section id="terminal">
+    <h2>Терминал</h2>
+    <p>Строки с <code>$ </code> или <code># </code> в начале — команды, остальное — вывод. «Копировать» берёт только команды, без приглашения и вывода; строка с <code>\</code> в конце продолжается на следующей.</p>
+    <pre class="console" data-title="user@server"><code>$ docker run -d --name web \
+    -p 8080:80 nginx:1.27
+3f9a1c2b7e4d
+$ docker ps --format '{{.Names}}: {{.Status}}'
+web: Up 3 seconds
+# systemctl restart nginx</code></pre>
+    <pre data-title="Разметка"><code class="language-html">&lt;pre class="console" data-title="user@server"&gt;&lt;code&gt;$ команда
+вывод&lt;/code&gt;&lt;/pre&gt;</code></pre>
+  </section>
+
+  <section id="tabs">
+    <h2>Вкладки</h2>
+    <p>Варианты для разных систем. Вкладки одной группы (<code>data-group</code>) переключаются на странице вместе, и выбор запоминается.</p>
+    <div class="tabs" data-group="os">
+      <div class="tab" data-label="Ubuntu">
+        <pre class="console"><code>$ sudo apt update &amp;&amp; sudo apt install -y docker.io</code></pre>
+      </div>
+      <div class="tab" data-label="macOS">
+        <pre class="console"><code>$ brew install --cask docker</code></pre>
+      </div>
+      <div class="tab" data-label="Windows">
+        <p>Установите Docker Desktop и включите WSL 2.</p>
+      </div>
+    </div>
+    <div class="tabs" data-group="os">
+      <div class="tab" data-label="Ubuntu"><p>Вторая группа с тем же <code>data-group</code>: переключите вкладку выше — переключится и эта.</p></div>
+      <div class="tab" data-label="macOS"><p>То же для macOS.</p></div>
+      <div class="tab" data-label="Windows"><p>То же для Windows.</p></div>
+    </div>
+  </section>
+
+  <section id="structure">
+    <h2>Дерево файлов и шаги</h2>
+<pre class="tree"><b>project/</b>
+├── Dockerfile
+├── compose.yaml        <i># сервисы приложения</i>
+├── <b>app/</b>
+│   └── main.py
+└── <b>.github/workflows/</b>
+    └── ci.yml</pre>
+    <ol class="steps">
+      <li><b>Соберите образ.</b><pre class="console"><code>$ docker build -t app:1.0 .</code></pre></li>
+      <li><b>Запустите контейнер.</b><p>Порт 8000 контейнера станет доступен на 8000 машины.</p></li>
+      <li><b>Проверьте.</b><pre class="console"><code>$ curl -s localhost:8000/health
+ok</code></pre></li>
+    </ol>
+  </section>
+
+  <section id="bones">
+    <h2>Разбор по косточкам</h2>
+    <div class="bones">
+      <details class="bone">
+        <summary>Что происходит при <code>docker run</code></summary>
+        <div class="bone-body">
+          <p>Клиент отправляет запрос демону, демон готовит образ и просит среду выполнения запустить процесс.</p>
+          <details class="bone"><summary>Образ скачивается из реестра</summary><div class="bone-body"><p>Если слоёв нет локально, они загружаются по одному.</p></div></details>
+          <details class="bone"><summary>Создаются пространства имён</summary><div class="bone-body"><p>PID, сеть, точки монтирования, имя хоста.</p></div></details>
+        </div>
+      </details>
+      <details class="bone"><summary>Почему контейнер быстрее виртуальной машины</summary><div class="bone-body"><p>Нет второго ядра и загрузки ОС — запускается только процесс.</p></div></details>
+    </div>
+    <details class="deeper">
+      <summary>Как cgroups ограничивают память</summary>
+      <div class="deeper-body"><p>Необязательный блок «Глубже»: можно пропустить при первом чтении.</p></div>
+    </details>
+    <div class="table-wrap">
+      <table class="data">
+        <thead><tr><th>Команда</th><th>Что делает</th></tr></thead>
+        <tbody>
+          <tr><td><code>docker ps</code></td><td>запущенные контейнеры</td></tr>
+          <tr><td><code>docker logs -f web</code></td><td>журнал контейнера в реальном времени</td></tr>
+          <tr><td><code>docker exec -it web sh</code></td><td>оболочка внутри контейнера</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section id="tasks">
+    <h2>Задачи</h2>
+    <div class="exercise" data-stars="1" data-name="первый контейнер">
+      <p>Запустите nginx в контейнере и откройте его страницу на порту 8080.</p>
+      <details><summary>Решение</summary><div class="sol"><pre class="console"><code>$ docker run -d -p 8080:80 nginx</code></pre></div></details>
+    </div>
+    <div class="exercise" data-stars="3">
+      <p>Уменьшите образ из раздела «Код с подсветкой» хотя бы вдвое.</p>
+      <details><summary>Решение</summary><div class="sol"><p>Многоэтапная сборка: зависимости собираются в одном образе, в итоговый копируется только результат.</p></div></details>
+    </div>
+  </section>
+
+  <section id="summary" class="unnumbered">
+    <h2>Итоги</h2>
+    <div class="takeaway">
+      <ul>
+        <li>Каркас строит всё, кроме содержания: автор пишет только разделы.</li>
+        <li>Код и команды копируются одной кнопкой; приглашение и вывод терминала в буфер не попадают.</li>
+        <li>Выноски, задачи и тест размечаются классами из этой страницы.</li>
+      </ul>
+    </div>
+  </section>
+
+  <section id="quiz" class="unnumbered">
+    <h2>Проверь себя</h2>
+    <div class="quiz"><script type="application/json">[
+      {"q": "Что копирует кнопка «Копировать» у терминала?", "options": ["Всё содержимое блока", "Только команды, без «$» и вывода", "Только вывод"], "answer": 1, "explain": "Приглашение и вывод нужны для чтения, а в буфер попадают только команды — их можно сразу вставить в свой терминал."},
+      {"q": "Какие выноски нумеруются сами?", "options": ["def и example", "tip и note", "все"], "answer": 0, "explain": "Определения и примеры получают номер: «Определение 1», «Пример 2»."}
+    ]</script></div>
+  </section>
+
+</main>
+</body>
+</html>

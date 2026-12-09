@@ -1,0 +1,166 @@
+#!/usr/bin/env node
+/**
+ * Проверка страниц в браузере (Playwright): ошибки JS, горизонтальная прокрутка, каркас страницы,
+ * блоки кода, вкладки и тесты — в светлой и тёмной теме, на широком экране и на 390 px.
+ *
+ *   node tools/qa.mjs                    # главные трёх языков, готовые уроки, образец оформления, 404
+ *   node tools/qa.mjs --only 1.2         # один урок; также home, styleguide, 404
+ *   node tools/qa.mjs --lang en          # только один язык: ru, en или uz
+ *   node tools/qa.mjs --shots out/       # сохранить скриншоты (полная страница)
+ *
+ * Нужен пакет playwright (npm i, затем npx playwright install chromium).
+ * Локальный сервер, как GitHub Pages, отвечает на неизвестный адрес страницей 404.html.
+ */
+import http from 'node:http';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { createRequire } from 'node:module';
+
+const require = createRequire(import.meta.url);
+const { chromium } = require('playwright');
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const args = process.argv.slice(2);
+const opt = (name) => {
+  const i = args.indexOf(name);
+  return i >= 0 ? args[i + 1] : null;
+};
+const only = opt('--only');
+const shots = opt('--shots');
+const widths = (opt('--widths') || '1440,390').split(',').map(Number);
+const themes = (opt('--themes') || 'light,dark').split(',');
+const langs = (opt('--lang') || 'ru,en,uz').split(',');
+
+const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.json': 'application/json', '.png': 'image/png', '.xml': 'application/xml', '.txt': 'text/plain; charset=utf-8', '.webmanifest': 'application/manifest+json' };
+const server = http.createServer((req, res) => {
+  let p = path.join(ROOT, decodeURIComponent(new URL(req.url, 'http://x').pathname));
+  if (p.startsWith(ROOT) && fs.existsSync(p) && fs.statSync(p).isDirectory()) p = path.join(p, 'index.html');
+  if (!p.startsWith(ROOT) || !fs.existsSync(p)) {
+    res.writeHead(404, { 'Content-Type': TYPES['.html'] });
+    return fs.createReadStream(path.join(ROOT, '404.html')).pipe(res);
+  }
+  res.writeHead(200, { 'Content-Type': TYPES[path.extname(p)] || 'application/octet-stream' });
+  fs.createReadStream(p).pipe(res);
+});
+await new Promise((r) => server.listen(0, '127.0.0.1', r));
+const base = 'http://127.0.0.1:' + server.address().port + '/';
+
+// Список страниц — из программы (course.js — обычный скрипт, в Node он кладёт DV в globalThis)
+globalThis.document = { documentElement: { lang: 'ru' } };
+require(path.join(ROOT, 'assets/js/core.js'));
+require(path.join(ROOT, 'assets/js/course.js'));
+delete globalThis.document;
+const pages = [];
+for (const lang of langs) {
+  const pre = lang === 'ru' ? '' : lang + '/';
+  const list = [{ id: 'home', url: pre + 'index.html', kind: 'home' }, ...globalThis.DV.course.ready().map((l) => ({ id: l.id, url: pre + 'lessons/' + l.folder + '/index.html', kind: 'lesson' })), { id: '404', url: pre + 'no-such-page/', kind: '404' }];
+  if (lang === 'ru') list.push({ id: 'styleguide', url: 'styleguide/index.html', kind: 'doc' });
+  for (const p of list) if ((!only || p.id === only) && (p.kind === '404' || fs.existsSync(path.join(ROOT, p.url)))) pages.push({ ...p, lang });
+}
+
+// CHROMIUM_PATH — свой Chromium вместо скачанного npx playwright install
+const browser = await chromium.launch(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : {});
+let problems = 0;
+const report = (pg, theme, width, msg) => {
+  problems += 1;
+  console.log('  ✗ ' + pg.lang + ' ' + pg.id + ' [' + theme + ', ' + width + 'px]: ' + msg);
+};
+for (const pg of pages) {
+  for (const theme of themes) {
+    for (const width of widths) {
+      const ctx = await browser.newContext({ viewport: { width, height: 900 }, colorScheme: theme, deviceScaleFactor: 1, locale: { ru: 'ru-RU', en: 'en-US', uz: 'uz-UZ' }[pg.lang] });
+      // без перенаправления корневой главной: каждую языковую версию проверяем как есть
+      await ctx.addInitScript((lang) => localStorage.setItem('dv:lang', JSON.stringify(lang)), pg.lang);
+      const page = await ctx.newPage();
+      const errors = [];
+      page.on('pageerror', (e) => errors.push('pageerror: ' + e.message));
+      page.on('console', (m) => {
+        if (m.type() === 'error' && !/Failed to load resource|net::ERR|fonts\.g|googletagmanager/.test(m.text())) errors.push('console: ' + m.text());
+      });
+      const resp = await page.goto(base + pg.url, { waitUntil: 'load' });
+      await page.waitForTimeout(900);
+      errors.forEach((e) => report(pg, theme, width, e));
+      if (pg.kind === '404' && resp.status() !== 404) report(pg, theme, width, 'ожидался ответ 404, получен ' + resp.status());
+
+      const r = await page.evaluate(() => {
+        const out = {};
+        out.overflow = document.documentElement.scrollWidth - window.innerWidth;
+        out.wide = Array.from(document.querySelectorAll('body *')).filter((el) => {
+          const b = el.getBoundingClientRect();
+          return b.width > 0 && b.right > window.innerWidth + 1 && !el.closest('pre, .table-wrap, svg.bg, .hero, .skip');
+        }).slice(0, 3).map((el) => el.tagName.toLowerCase() + (el.className && typeof el.className === 'string' ? '.' + el.className.split(' ')[0] : ''));
+        out.header = !!document.querySelector('.site-header .brand');
+        out.footer = !!document.querySelector('.site-footer');
+        out.langs = document.querySelectorAll('.langs a').length;
+        out.current = (document.querySelector('.langs a[aria-current="true"]') || {}).lang || null;
+        out.lang = document.documentElement.lang;
+        out.pres = document.querySelectorAll('main pre:not(.tree)').length;
+        out.figs = document.querySelectorAll('main figure.code').length;
+        out.copy = document.querySelectorAll('main figure.code .code-copy').length;
+        out.parts = document.querySelectorAll('#parts .part').length;
+        out.stages = document.querySelectorAll('#loop .stage').length;
+        out.quiz = document.querySelectorAll('.quiz .quiz-q').length;
+        out.quizRaw = document.querySelectorAll('.quiz script[type="application/json"]').length;
+        out.tabs = document.querySelectorAll('.tabs [role="tab"]').length;
+        out.toc = document.querySelectorAll('.toc a').length;
+        out.empty = Array.from(document.querySelectorAll('main a[href]')).filter((a) => !a.textContent.trim() && !a.querySelector('svg, img')).length;
+        return out;
+      });
+      if (r.overflow > 0) report(pg, theme, width, 'горизонтальная прокрутка на ' + r.overflow + ' px: ' + r.wide.join(', '));
+      if (!r.header || !r.footer) report(pg, theme, width, 'нет шапки или подвала');
+      if (r.langs !== 3 || r.current !== pg.lang || r.lang !== pg.lang) report(pg, theme, width, 'переключатель языка: ' + JSON.stringify([r.langs, r.current, r.lang]));
+      if (r.empty) report(pg, theme, width, 'пустых ссылок: ' + r.empty);
+      if (pg.kind === 'home') {
+        if (r.parts < 1) report(pg, theme, width, 'программа не построилась');
+        if (r.stages !== 8) report(pg, theme, width, 'этапов петли: ' + r.stages);
+      }
+      if (pg.kind === 'lesson' || pg.kind === 'doc') {
+        if (r.figs !== r.pres) report(pg, theme, width, 'блоков кода без шапки: ' + (r.pres - r.figs));
+        if (r.copy !== r.figs) report(pg, theme, width, 'нет кнопки «Копировать» у ' + (r.figs - r.copy));
+        if (r.quizRaw) report(pg, theme, width, 'тест не построился');
+        if (!r.toc && width >= 1200) report(pg, theme, width, 'нет оглавления');
+      }
+
+      if (shots) {
+        fs.mkdirSync(shots, { recursive: true });
+        await page.screenshot({ path: path.join(shots, [pg.lang, pg.id, theme, width].join('-') + '.png'), fullPage: true });
+      }
+
+      // взаимодействие — один раз на страницу
+      if (theme === themes[0] && width === widths[0]) {
+        const before = await page.evaluate(() => document.documentElement.getAttribute('data-theme'));
+        await page.click('#theme-toggle');
+        const after = await page.evaluate(() => document.documentElement.getAttribute('data-theme'));
+        if (!after || after === before) report(pg, theme, width, 'кнопка темы не переключает тему');
+        if (r.tabs) {
+          const ok = await page.evaluate(() => {
+            const groups = Array.from(document.querySelectorAll('.tabs[data-group="os"]'));
+            if (groups.length < 2) return true;
+            groups[0].querySelectorAll('[role="tab"]')[1].click();
+            return groups.every((g) => g.querySelectorAll('[role="tab"]')[1].getAttribute('aria-selected') === 'true');
+          });
+          if (!ok) report(pg, theme, width, 'вкладки одной группы не переключаются вместе');
+        }
+        if (r.copy) {
+          await ctx.grantPermissions(['clipboard-read', 'clipboard-write']);
+          const term = await page.$('figure.code.is-term .code-copy');
+          if (term) {
+            await term.click();
+            const text = await page.evaluate(() => navigator.clipboard.readText().catch(() => null));
+            if (text !== null && /^\$ |\n\$ /.test(text)) report(pg, theme, width, 'в буфер попало приглашение «$»');
+          }
+        }
+        if (r.quiz) {
+          await page.click('.quiz .quiz-opt');
+          if (!(await page.$('.quiz-foot:not([hidden])'))) report(pg, theme, width, 'тест не считает ответы');
+        }
+      }
+      await ctx.close();
+    }
+  }
+  console.log((problems ? '·' : '✓') + ' ' + pg.lang + ' ' + pg.id);
+}
+await browser.close();
+server.close();
+console.log(problems ? '\n✗ проблем: ' + problems : '\n✓ все страницы в порядке (' + pages.length + ' × ' + themes.length + ' темы × ' + widths.length + ' ширины)');
+process.exit(problems ? 1 : 0);

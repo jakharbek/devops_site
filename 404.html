@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>404 — DevOps по косточкам</title>
+  <meta name="robots" content="noindex">
+  <script>
+    // Одна страница 404 на три языка: язык — по началу адреса (/en/…, /uz/…); пути — от корня сайта.
+    (function () {
+      var m = /^\/(en|uz)(\/|$)/.exec(location.pathname);
+      var lang = m ? m[1] : 'ru';
+      document.documentElement.lang = lang;
+      window.DV_404 = {
+        ru: { title: '404 — DevOps по косточкам', h: 'Такой страницы нет', p: 'Возможно, адрес набран с ошибкой или урок переехал. Начните с главной или с программы.', home: 'На главную', program: 'Программа', href: '/' },
+        en: { title: '404 — DevOps, bone by bone', h: 'There is no such page', p: 'The address may be mistyped or the lesson has moved. Start from the home page or the curriculum.', home: 'Home', program: 'Curriculum', href: '/en/' },
+        uz: { title: '404 — DevOps: mayda detallarigacha', h: 'Bunday sahifa yo‘q', p: 'Manzil xato yozilgan yoki dars ko‘chgan bo‘lishi mumkin. Bosh sahifadan yoki dasturdan boshlang.', home: 'Bosh sahifa', program: 'Dastur', href: '/uz/' },
+      }[lang];
+      document.title = window.DV_404.title;
+    })();
+  </script>
+  <link rel="icon" href="/assets/img/favicon.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600&family=STIX+Two+Text:ital,wght@0,400;0,500;1,400&family=JetBrains+Mono:wght@400&display=swap">
+  <link rel="stylesheet" href="/assets/css/site.css">
+  <script src="/assets/js/boot.js" data-root="/" data-page="home"></script>
+</head>
+<body>
+<main id="top" class="nf">
+  <span class="code-big" aria-hidden="true">404</span>
+  <h1 id="nf-h">Такой страницы нет</h1>
+  <p id="nf-p">Возможно, адрес набран с ошибкой или урок переехал. Начните с главной или с программы.</p>
+  <div class="links"><a class="b1" id="nf-home" href="/">На главную</a><a class="b2" id="nf-program" href="/#program">Программа</a></div>
+</main>
+<script>
+  (function () {
+    var t = window.DV_404;
+    document.getElementById('nf-h').textContent = t.h;
+    document.getElementById('nf-p').textContent = t.p;
+    var home = document.getElementById('nf-home');
+    home.textContent = t.home;
+    home.href = t.href;
+    var prog = document.getElementById('nf-program');
+    prog.textContent = t.program;
+    prog.href = t.href + '#program';
+  })();
+</script>
+</body>
+</html>

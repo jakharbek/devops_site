@@ -1,0 +1,15 @@
+{
+  "name": "devops-site",
+  "private": true,
+  "description": "DevOps по косточкам — devops.javharbek.uz",
+  "scripts": {
+    "test": "node --test \"tests/js/*.test.js\"",
+    "qa": "node tools/qa.mjs",
+    "serve": "python3 tools/serve.py",
+    "sitemap": "node tools/sitemap.mjs",
+    "new-lesson": "node tools/new_lesson.mjs"
+  },
+  "devDependencies": {
+    "playwright": "^1.48.0"
+  }
+}
