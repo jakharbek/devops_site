@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>DevOps, bone by bone — from the command line to Kubernetes</title>
+  <meta name="description" content="DevOps in order and without magic: Linux, networking, Git, containers, CI/CD, infrastructure as code, Kubernetes and observability. Every topic goes from the idea to commands you can repeat yourself.">
+  <meta name="author" content="Javharbek Abdulatipov">
+  <link rel="canonical" href="https://devops.javharbek.uz/en/">
+  <link rel="alternate" hreflang="ru" href="https://devops.javharbek.uz/">
+  <link rel="alternate" hreflang="en" href="https://devops.javharbek.uz/en/">
+  <link rel="alternate" hreflang="uz" href="https://devops.javharbek.uz/uz/">
+  <link rel="alternate" hreflang="x-default" href="https://devops.javharbek.uz/">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="DevOps, bone by bone">
+  <meta property="og:title" content="DevOps, bone by bone">
+  <meta property="og:description" content="DevOps from the command line to Kubernetes — in order and without magic.">
+  <meta property="og:url" content="https://devops.javharbek.uz/en/">
+  <meta property="og:image" content="https://devops.javharbek.uz/assets/img/og.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:locale" content="en_US">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="theme-color" content="#FFFFFF" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#0F1012" media="(prefers-color-scheme: dark)">
+  <link rel="icon" href="../assets/img/favicon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="../assets/img/apple-touch-icon.png">
+  <link rel="manifest" href="../site.webmanifest">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600&family=STIX+Two+Text:ital,wght@0,400;0,500;1,400&family=JetBrains+Mono:wght@400&display=swap">
+  <link rel="stylesheet" href="../assets/css/site.css">
+  <script src="../assets/js/boot.js" data-root="../" data-page="home"></script>
+</head>
+<body>
+<main id="top">
+
+  <section class="hero" aria-labelledby="hero-title">
+    <svg id="hero-art" class="bg" viewBox="0 0 1200 560" aria-hidden="true"></svg>
+    <div class="hero-text rise">
+      <span class="kicker">A DevOps course</span>
+      <h1 id="hero-title"><span>DevOps</span><span class="it">bone by bone</span></h1>
+      <p class="hero-sub">From the command line to Kubernetes: every topic goes from the idea to how it works inside and to commands you can repeat yourself. In order and without magic.</p>
+    </div>
+    <div class="hero-cta rise">
+      <a class="b1" id="start" href="#program"><span>See the curriculum</span></a>
+      <a class="b2" href="#howto">How it works</a>
+    </div>
+  </section>
+
+  <section class="loop-sec" aria-labelledby="loop-title">
+    <div class="wrap-s">
+      <span class="kicker">Where the course leads</span>
+      <h2 id="loop-title">One loop that everything is for</h2>
+      <div class="loop" id="loop"></div>
+      <p class="loop-caption" id="loop-caption" aria-live="polite" data-label="Stages of the DevOps loop">Eight stages: plan, code, build, test, release, deploy, operate, monitor — and plan again.</p>
+    </div>
+  </section>
+
+  <section class="program" id="program" aria-labelledby="program-title">
+    <div class="wrap-s">
+      <div class="program-head">
+        <div class="t">
+          <span class="kicker">Nine parts · from Linux to reliability</span>
+          <h2 class="sec" id="program-title">Curriculum</h2>
+        </div>
+        <div class="search">
+          <label class="visually-hidden" for="q">Search lessons</label>
+          <div class="field">
+            <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M20 20l-4-4" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
+            <input id="q" type="search" placeholder="Find a topic: Docker, CI/CD, Kubernetes…" autocomplete="off">
+          </div>
+        </div>
+      </div>
+      <div class="program-bar">
+        <div class="chips" id="filters" role="group" aria-label="Lesson filter">
+          <button class="chip" type="button" data-filter="all" aria-pressed="true">All <small></small></button>
+          <button class="chip" type="button" data-filter="ready" aria-pressed="false">Ready <small></small></button>
+          <button class="chip" type="button" data-filter="done" aria-pressed="false">Completed <small></small></button>
+        </div>
+        <div class="stat" id="stat"><span class="t"></span><span class="meter" aria-hidden="true"><i></i></span></div>
+      </div>
+      <div class="parts" id="parts"></div>
+      <p class="empty" id="empty" hidden>Nothing found. Try another word.</p>
+    </div>
+  </section>
+
+  <section class="howto" id="howto" aria-labelledby="howto-title">
+    <div class="wrap-m">
+      <div class="howto-head">
+        <span class="kicker">How a lesson works</span>
+        <h2 class="sec" id="howto-title">Bone by bone means in order</h2>
+        <p>Every topic goes from the whole to its parts: first why it is needed, then how it works inside, then hands-on in the terminal, then a check. No tool is used before it is explained.</p>
+      </div>
+      <div class="tiles">
+        <div class="tile"><span class="glyph" aria-hidden="true">?</span><b>Why</b><p>First, a real-life problem: what pain the tool removes and what came before it.</p></div>
+        <div class="tile"><span class="glyph" aria-hidden="true">{ }</span><b>Inside</b><p>How it really works: processes, files, packets and protocols, not just commands.</p></div>
+        <div class="tile"><span class="glyph mono" aria-hidden="true">$_</span><b>Hands-on</b><p>Commands and configs you can repeat yourself; each one copies with a single click.</p></div>
+        <div class="tile"><span class="glyph" aria-hidden="true">✓</span><b>Check</b><p>Common mistakes, problems of three levels with solutions and a short quiz at the end.</p></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="more" aria-labelledby="more-title">
+    <div class="wrap-m">
+      <div class="howto-head">
+        <span class="kicker">By the same author</span>
+        <h2 class="sec" id="more-title">Other projects</h2>
+      </div>
+      <div class="cards">
+        <a class="card" href="https://javharbek.uz/en/"><span class="kicker">javharbek.uz</span><b>Blog</b><p>Articles on software development, machine learning and engineering practice.</p><span class="go">Open →</span></a>
+        <a class="card" href="https://math.javharbek.uz/en/"><span class="kicker">math.javharbek.uz</span><b>Math, bone by bone</b><p>Math for machine learning: from functions and derivatives to gradient descent.</p><span class="go">Open →</span></a>
+        <a class="card" href="https://jakharbek.github.io/ml_gradient_boosting/"><span class="kicker">Course (in Russian)</span><b>Gradient boosting, bone by bone</b><p>From machine learning basics to XGBoost, LightGBM and CatBoost.</p><span class="go">Open →</span></a>
+      </div>
+    </div>
+  </section>
+
+</main>
+</body>
+</html>

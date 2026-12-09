@@ -1,0 +1,43 @@
+# Проверка pull request: тесты Node и проверка страниц в браузере (обе темы, 1440 и 390 px, три языка).
+name: CI
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Тесты
+        run: node --test "tests/js/*.test.js"
+
+  browser:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - name: Страницы в браузере
+        run: node tools/qa.mjs --shots qa-shots
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: qa-shots
+          path: qa-shots
+          retention-days: 7

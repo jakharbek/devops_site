@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>DevOps по косточкам — от командной строки до Kubernetes</title>
+  <meta name="description" content="DevOps на русском, по порядку и без магии: Linux, сети, Git, контейнеры, CI/CD, инфраструктура как код, Kubernetes и наблюдаемость. Каждая тема — от смысла к командам, которые можно повторить у себя.">
+  <meta name="author" content="Javharbek Abdulatipov">
+  <link rel="canonical" href="https://devops.javharbek.uz/">
+  <link rel="alternate" hreflang="ru" href="https://devops.javharbek.uz/">
+  <link rel="alternate" hreflang="en" href="https://devops.javharbek.uz/en/">
+  <link rel="alternate" hreflang="uz" href="https://devops.javharbek.uz/uz/">
+  <link rel="alternate" hreflang="x-default" href="https://devops.javharbek.uz/">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="DevOps по косточкам">
+  <meta property="og:title" content="DevOps по косточкам">
+  <meta property="og:description" content="DevOps от командной строки до Kubernetes — по порядку и без магии.">
+  <meta property="og:url" content="https://devops.javharbek.uz/">
+  <meta property="og:image" content="https://devops.javharbek.uz/assets/img/og.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:locale" content="ru_RU">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="theme-color" content="#FFFFFF" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#0F1012" media="(prefers-color-scheme: dark)">
+  <script>
+    // Язык сайта: сохранённый выбор (dv:lang), а при первом визите — первый из языков браузера, который знает сайт.
+    // Русская главная — эта страница; для en и uz переходим в en/ или uz/ (уроки по прямым ссылкам не перенаправляются).
+    (function () {
+      var supported = ['ru', 'en', 'uz'], pick = null;
+      try {
+        var saved = JSON.parse(localStorage.getItem('dv:lang') || 'null');
+        if (supported.indexOf(saved) !== -1) pick = saved;
+        else {
+          var langs = navigator.languages || [navigator.language || ''];
+          for (var i = 0; i < langs.length && !pick; i++) {
+            var code = String(langs[i]).slice(0, 2).toLowerCase();
+            if (supported.indexOf(code) !== -1) pick = code;
+          }
+        }
+      } catch (e) {}
+      if (pick === 'en' || pick === 'uz') location.replace(pick + '/index.html' + location.hash);
+    })();
+  </script>
+  <link rel="icon" href="assets/img/favicon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="assets/img/apple-touch-icon.png">
+  <link rel="manifest" href="site.webmanifest">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600&family=STIX+Two+Text:ital,wght@0,400;0,500;1,400&family=JetBrains+Mono:wght@400&display=swap">
+  <link rel="stylesheet" href="assets/css/site.css">
+  <script src="assets/js/boot.js" data-root="./" data-page="home"></script>
+</head>
+<body>
+<main id="top">
+
+  <section class="hero" aria-labelledby="hero-title">
+    <svg id="hero-art" class="bg" viewBox="0 0 1200 560" aria-hidden="true"></svg>
+    <div class="hero-text rise">
+      <span class="kicker">Курс DevOps на русском</span>
+      <h1 id="hero-title"><span>DevOps</span><span class="it">по косточкам</span></h1>
+      <p class="hero-sub">От командной строки до Kubernetes: каждая тема — от смысла к устройству и к командам, которые можно повторить у себя. По порядку и без магии.</p>
+    </div>
+    <div class="hero-cta rise">
+      <a class="b1" id="start" href="#program"><span>Смотреть программу</span></a>
+      <a class="b2" href="#howto">Как устроено</a>
+    </div>
+  </section>
+
+  <section class="loop-sec" aria-labelledby="loop-title">
+    <div class="wrap-s">
+      <span class="kicker">Куда ведёт курс</span>
+      <h2 id="loop-title">Одна петля, ради которой всё затевается</h2>
+      <div class="loop" id="loop"></div>
+      <p class="loop-caption" id="loop-caption" aria-live="polite" data-label="Этапы петли DevOps">Восемь этапов: план, код, сборка, тесты, релиз, выкладка, эксплуатация, мониторинг — и снова план.</p>
+    </div>
+  </section>
+
+  <section class="program" id="program" aria-labelledby="program-title">
+    <div class="wrap-s">
+      <div class="program-head">
+        <div class="t">
+          <span class="kicker">Девять частей · от Linux до надёжности</span>
+          <h2 class="sec" id="program-title">Программа</h2>
+        </div>
+        <div class="search">
+          <label class="visually-hidden" for="q">Поиск по урокам</label>
+          <div class="field">
+            <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M20 20l-4-4" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
+            <input id="q" type="search" placeholder="Найти тему: Docker, CI/CD, Kubernetes…" autocomplete="off">
+          </div>
+        </div>
+      </div>
+      <div class="program-bar">
+        <div class="chips" id="filters" role="group" aria-label="Фильтр уроков">
+          <button class="chip" type="button" data-filter="all" aria-pressed="true">Все <small></small></button>
+          <button class="chip" type="button" data-filter="ready" aria-pressed="false">Готовые <small></small></button>
+          <button class="chip" type="button" data-filter="done" aria-pressed="false">Пройденные <small></small></button>
+        </div>
+        <div class="stat" id="stat"><span class="t"></span><span class="meter" aria-hidden="true"><i></i></span></div>
+      </div>
+      <div class="parts" id="parts"></div>
+      <p class="empty" id="empty" hidden>Ничего не нашлось. Попробуйте другое слово.</p>
+    </div>
+  </section>
+
+  <section class="howto" id="howto" aria-labelledby="howto-title">
+    <div class="wrap-m">
+      <div class="howto-head">
+        <span class="kicker">Как устроен урок</span>
+        <h2 class="sec" id="howto-title">По косточкам — значит по порядку</h2>
+        <p>Каждая тема разбирается от целого к частям: сначала зачем это нужно, затем как оно устроено внутри, затем руками в терминале и проверка. Инструмент не используется раньше, чем объяснён.</p>
+      </div>
+      <div class="tiles">
+        <div class="tile"><span class="glyph" aria-hidden="true">?</span><b>Зачем</b><p>Сначала — задача из жизни: какую боль снимает инструмент и что было до него.</p></div>
+        <div class="tile"><span class="glyph" aria-hidden="true">{ }</span><b>Изнутри</b><p>Как это устроено на самом деле: процессы, файлы, пакеты и протоколы, а не только команды.</p></div>
+        <div class="tile"><span class="glyph mono" aria-hidden="true">$_</span><b>Руками</b><p>Команды и конфигурации, которые можно повторить у себя; каждую — скопировать одной кнопкой.</p></div>
+        <div class="tile"><span class="glyph" aria-hidden="true">✓</span><b>Проверка</b><p>Частые ошибки, задачи трёх уровней с решениями и короткий тест в конце урока.</p></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="more" aria-labelledby="more-title">
+    <div class="wrap-m">
+      <div class="howto-head">
+        <span class="kicker">Того же автора</span>
+        <h2 class="sec" id="more-title">Другие проекты</h2>
+      </div>
+      <div class="cards">
+        <a class="card" href="https://javharbek.uz/ru/"><span class="kicker">javharbek.uz</span><b>Блог</b><p>Статьи о разработке, машинном обучении и инженерной практике.</p><span class="go">Открыть →</span></a>
+        <a class="card" href="https://math.javharbek.uz/"><span class="kicker">math.javharbek.uz</span><b>Математика по косточкам</b><p>Математика для машинного обучения: от функции и производной до градиентного спуска.</p><span class="go">Открыть →</span></a>
+        <a class="card" href="https://jakharbek.github.io/ml_gradient_boosting/"><span class="kicker">Курс</span><b>Градиентный бустинг по косточкам</b><p>От основ машинного обучения до XGBoost, LightGBM и CatBoost.</p><span class="go">Открыть →</span></a>
+      </div>
+    </div>
+  </section>
+
+</main>
+</body>
+</html>
