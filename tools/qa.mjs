@@ -169,7 +169,7 @@ for (const pg of pages) {
           }
           if (mobile) await page.click('.lab-switch [data-v="task"]');
           await page.click('.lab-check');
-          if (!(await page.$('.lab-win'))) report(pg, theme, width, 'эмулятор: решение задачи не засчитано');
+          if (!(await page.waitForSelector('.lab-win', { timeout: 8000 }).catch(() => null))) report(pg, theme, width, 'эмулятор: решение задачи не засчитано');
           if (mobile) await page.click('.lab-switch [data-v="term"]');
           await page.fill('.term-in', 'vim /root/qa.txt');
           await page.press('.term-in', 'Enter');
@@ -208,6 +208,42 @@ for (const pg of pages) {
           if (shots) await page.screenshot({ path: path.join(shots, pg.id + '-examres-' + theme + '-' + width + '.png') });
           if (!/cat \/root\/qa\.txt/.test(await page.textContent('.term-out'))) report(pg, theme, width, 'эмулятор: после экзамена не вернулся прежний сеанс');
           await page.evaluate(() => localStorage.removeItem('dv:lab:exam'));
+          // заказ задач у ИИ (подставной наставник): прогон в эмуляторе, отбраковка, проверка решения ИИ
+          await page.evaluate(() => {
+            localStorage.removeItem('dv:lab:orders');
+            localStorage.removeItem('dv:lab:checkmode');
+            const G = DV.k8s.gen;
+            window.__qaOnline = false;
+            DV.assistant.ping = async () => ({ online: window.__qaOnline });
+            DV.assistant.complete = async (msgs, o) => {
+              if (o.jsonSchema === G.CHECK_SCHEMA) return JSON.stringify({ verdict: 'pass', summary: 'Селектор исправлен.', criteria: [{ text: '', ok: true, why: '' }, { text: '', ok: true, why: '' }, { text: '', ok: true, why: '' }], next: 'Начинайте с `kubectl get endpoints`.' });
+              const broken = Object.assign({}, G.EXAMPLE, { title: 'Не чинится', solution: ['kubectl get po'] });
+              return JSON.stringify({ tasks: msgs[1].content.includes('эмулятор её не принял') ? [broken] : [G.EXAMPLE, broken] });
+            };
+            DV.app.openTask('__order');
+          });
+          if (mobile) await page.click('.lab-switch [data-v="task"]');
+          await page.click('.lab-order .lab-actions .b1');
+          if (!(await page.waitForSelector('.lab-omsg-box.off', { timeout: 5000 }).catch(() => null))) report(pg, theme, width, 'эмулятор: заказ без ИИ не предложил запуск или встроенные задачи');
+          await page.evaluate(() => (window.__qaOnline = true));
+          await page.click('.lab-order .lab-actions .b1');
+          await page.waitForFunction(() => DV.app.orders.length === 1 && !document.querySelector('.lab-obusy'), null, { timeout: 30000 }).catch(() => null);
+          const got = await page.evaluate(() => (DV.app.orders[0] ? DV.app.orders[0].items.length : 0));
+          if (got !== 1) report(pg, theme, width, 'эмулятор: из двух задач ИИ (одна неверная) принято ' + got + ', а нужно 1');
+          if (shots) await page.screenshot({ path: path.join(shots, pg.id + '-order-' + theme + '-' + width + '.png') });
+          const aiId = await page.evaluate(() => DV.app.orders[0] && DV.app.orders[0].items[0].id);
+          if (aiId) {
+            await page.evaluate((id) => { DV.app.openTask(id); DV.app.start(id); for (const l of DV.k8s.gen.EXAMPLE.solution) DV.app.submit(l); }, aiId);
+            if (mobile) await page.click('.lab-switch [data-v="task"]');
+            await page.click('.lab-check');
+            if (!(await page.waitForSelector('.lab-aiv.ok', { timeout: 5000 }).catch(() => null))) report(pg, theme, width, 'эмулятор: нет вердикта ИИ после проверки');
+            await page.click('.lab-mode button:nth-child(2)');
+            await page.click('.lab-check');
+            await page.waitForTimeout(300);
+            if ((await page.$('.lab-aiv')) || (await page.locator('.lab-crit li.ok').count()) !== 3) report(pg, theme, width, 'эмулятор: режим «Только эмулятор» не проверил задачу сам');
+            if (shots) await page.screenshot({ path: path.join(shots, pg.id + '-aicheck-' + theme + '-' + width + '.png') });
+          }
+          await page.evaluate(() => { localStorage.removeItem('dv:lab:orders'); localStorage.removeItem('dv:lab:checkmode'); });
         }
         if (r.quiz) {
           await page.click('.quiz .quiz-opt');

@@ -19,7 +19,7 @@ export const BOOKS = ['cka', 'cks'];
 
 /* Задачи эмулятора (lab/engine/tasks.js): у главы — ссылки на её задачи в эмуляторе. */
 const require = createRequire(import.meta.url);
-for (const f of ['util', 'yaml', 'jq', 'schema', 'sh', 'cluster', 'runtime', 'gateway', 'printers', 'kustomize', 'helm', 'kubectl', 'term', 'tasks']) require(path.join(ROOT, 'lab/engine', f + '.js'));
+for (const f of ['util', 'yaml', 'jq', 'schema', 'sh', 'cluster', 'runtime', 'gateway', 'printers', 'kustomize', 'helm', 'kubectl', 'term', 'tasks', 'gen']) require(path.join(ROOT, 'lab/engine', f + '.js'));
 export const LAB_TASKS = globalThis.DV.k8s.tasks.list;
 let currentBook = null;
 

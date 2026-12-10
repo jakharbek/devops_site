@@ -127,6 +127,67 @@
 .term-timer.low { color: var(--term-red); }
 .term-timer[hidden] { display: none; }
 
+/* заказ задач у ИИ и проверка ИИ */
+.lab-field { display: block; margin: 18px 0 0; }
+.lab-flabel { display: flex; align-items: baseline; gap: 10px; margin: 0 0 8px; font-size: 13px; font-weight: 600; color: var(--fg2); }
+.lab-flabel small { font-weight: 400; color: var(--fg3); }
+.lab-seg, .lab-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.lab-seg button, .lab-chips button { min-height: 34px; padding: 6px 12px; border: 0; border-radius: 4px; background: var(--bg2); color: var(--fg2); font-size: 13px; font-weight: 500; line-height: 1.35; text-align: left; cursor: pointer; transition: background-color .2s; }
+.lab-seg button:hover, .lab-chips button:hover { background: var(--bg3); color: var(--fg); }
+.lab-seg button[aria-pressed="true"], .lab-chips button[aria-pressed="true"] { background: var(--pb); color: var(--pf); }
+.lab-chips button { font-weight: 400; }
+.lab-input { display: block; width: 100%; padding: 10px 12px; border: 1px solid var(--line); border-radius: 4px; background: var(--bg); color: var(--fg); font: 14px/1.55 var(--sans, inherit); resize: vertical; }
+.lab-input:focus { outline: 2px solid var(--accent-line); outline-offset: 0; border-color: transparent; }
+.lab-input.mono { font: 12.5px/1.55 var(--mono); }
+.lab-prompt { margin: 18px 0 0; }
+.lab-prompt summary { cursor: pointer; font-size: 13px; font-weight: 600; color: var(--fg2); }
+.lab-prompt .lab-note { margin: 8px 0; }
+.lab-prompt .lab-mini { margin-top: 6px; padding-left: 0; }
+.lab-order .lab-actions { margin: 22px 0 0; }
+.lab-omsg:empty { display: none; }
+.lab-omsg { margin: 18px 0 0; }
+.lab-obusy { display: flex; align-items: center; gap: 12px; padding: 14px 16px; border-radius: 4px; background: var(--bg2); font-size: 14px; }
+.lab-obusy b { display: block; font-weight: 500; color: var(--fg); }
+.lab-obusy .lab-mini { margin-left: auto; }
+.lab-oclock { font: 12.5px var(--mono); color: var(--fg3); }
+.lab-spin { flex: none; width: 18px; height: 18px; border-radius: 50%; border: 2px solid var(--curve); border-top-color: var(--accent); animation: lab-spin .9s linear infinite; }
+@keyframes lab-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .lab-spin { animation-duration: 3s; } }
+.lab-omsg-box { padding: 14px 16px; border-radius: 4px; background: var(--bg2); font-size: 14px; line-height: 1.55; color: var(--fg2); }
+.lab-omsg-box.ok { background: var(--ok-soft); }
+.lab-omsg-box.ok > b { color: var(--ok); }
+.lab-omsg-box.bad { background: var(--err-soft); }
+.lab-omsg-box.bad > b { color: var(--err); }
+.lab-omsg-box > b { display: block; font-weight: 600; color: var(--fg); }
+.lab-omsg-box p { margin: 4px 0 0; }
+.lab-omsg-box .lab-actions { margin: 12px 0 0; }
+.lab-olist { margin: 8px 0 0; padding-left: 18px; }
+.lab-olist li { margin: 4px 0; }
+.lab-olist small { display: block; font-size: 12.5px; color: var(--fg3); }
+.lab-link { padding: 0; border: 0; background: none; color: var(--fg); font: inherit; font-weight: 500; text-align: left; cursor: pointer; background-image: linear-gradient(var(--accent-line), var(--accent-line)); background-size: 100% 1px; background-repeat: no-repeat; background-position: 0 100%; }
+.lab-link:hover { color: var(--accent); }
+.lab-ohead { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 14px 0 4px; font-size: 12.5px; color: var(--fg3); }
+.lab-ohead .lab-mini { height: 24px; }
+.lab-topic { margin: -4px 0 10px; font-size: 13px; color: var(--fg3); }
+.lab-modef { margin: -10px 0 8px; }
+.lab-modef .lab-flabel { display: none; }
+.lab-mode button { min-height: 28px; padding: 4px 10px; font-size: 12.5px; }
+.lab-fallback { margin: 8px 0 0; color: var(--warm); }
+.lab-aiv { padding: 16px 18px; border-radius: 4px; background: var(--bg2); }
+.lab-aiv.ok { background: var(--ok-soft); }
+.lab-aiv h2 { margin-bottom: 6px; }
+.lab-aiv-v { margin: 0 0 6px; font-size: 17px; font-weight: 600; }
+.lab-aiv.ok .lab-aiv-v { color: var(--ok); }
+.lab-aiv.bad .lab-aiv-v { color: var(--err); }
+.lab-aiv.stale .lab-aiv-v { opacity: .55; }
+.lab-aiv .lab-story { font-size: 14px; }
+.lab-warn { margin: 8px 0; font-size: 13.5px; line-height: 1.55; color: var(--warm); }
+.lab-next { margin-top: 10px; }
+.lab-next b { display: block; margin-bottom: 2px; font-size: 13px; font-weight: 600; color: var(--fg2); }
+.lab-facts { margin-top: 14px; }
+.lab-facts summary { cursor: pointer; font-size: 13px; font-weight: 600; color: var(--fg2); margin-bottom: 8px; }
+.lab-fcmd { display: block; margin-top: 4px; font-size: 12px !important; color: var(--fg3) !important; white-space: pre-wrap; }
+
 /* карта кластера */
 .lab-maphead { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; }
 .lab-maphead h1 { margin-bottom: 0; }

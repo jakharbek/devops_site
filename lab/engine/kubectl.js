@@ -879,9 +879,14 @@
         }
         if (F.stdin) {
           // ждём запуска и уходим в интерактивный режим
+          // команда не оболочка (wget, curl, nslookup…) — kubectl run -i дожидается её конца и печатает вывод
+          const cmdv = (ctr.command || []).concat(ctr.args || []);
+          const oneShot = cmdv.length > 0 && !(cmdv.length === 1 && /(^|\/)(sh|bash|ash)$/.test(cmdv[0]));
           const p = waitFor(() => {
             const x = c.get('Pod', ns, name);
-            return x && (x.status.phase === 'Running' || x.status.phase === 'Succeeded' || x.status.phase === 'Failed') ? x : null;
+            if (!x) return null;
+            if (oneShot && x.status.phase === 'Running') return null;
+            return x.status.phase === 'Running' || x.status.phase === 'Succeeded' || x.status.phase === 'Failed' ? x : null;
           }, 120);
           if (!p) {
             out('pod/' + name + ' created\n');
@@ -894,6 +899,10 @@
             if (F.rm) {
               c.remove('Pod', ns, name, { grace: 0 });
               out('pod "' + name + '" deleted from ' + ns + ' namespace\n');
+            }
+            if (p.status.phase === 'Failed') {
+              err('pod ' + ns + '/' + name + ' terminated (Error)\n');
+              return 1;
             }
             return 0;
           }

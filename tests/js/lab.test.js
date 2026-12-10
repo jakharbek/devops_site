@@ -5,7 +5,7 @@ const assert = require('node:assert/strict');
 const path = require('node:path');
 const { ROOT, read, exists } = require('../helpers.cjs');
 
-const ENGINE = ['util', 'yaml', 'jq', 'schema', 'sh', 'cluster', 'runtime', 'gateway', 'printers', 'kustomize', 'helm', 'kubectl', 'term', 'tasks'];
+const ENGINE = ['util', 'yaml', 'jq', 'schema', 'sh', 'cluster', 'runtime', 'gateway', 'printers', 'kustomize', 'helm', 'kubectl', 'term', 'tasks', 'gen'];
 delete globalThis.DV;
 for (const f of ENGINE) require(path.join(ROOT, 'lab/engine', f + '.js'));
 const K = globalThis.DV.k8s;
@@ -179,3 +179,82 @@ for (const task of K.tasks.list) {
     assert.deepEqual(bad, [], log.join(''));
   });
 }
+
+test('заказ у ИИ: пример формата проходит прогон в эмуляторе', () => {
+  const G = K.gen;
+  const s = G.sanitize(G.EXAMPLE, { level: 1 });
+  assert.deepEqual(s.errors, []);
+  const v = G.validate(s.spec, 3);
+  assert.deepEqual(v.errors, [], v.log.join('\n'));
+  assert.ok(v.before.some((r) => !r.ok));
+  assert.ok(v.after.every((r) => r.ok));
+});
+
+test('заказ у ИИ: неверные задачи отклоняются с понятными причинами', () => {
+  const G = K.gen;
+  const ex = JSON.parse(JSON.stringify(G.EXAMPLE));
+  // решение ничего не чинит
+  ex.solution = ['kubectl -n shop get po'];
+  const v = G.validate(G.sanitize(ex).spec, 3);
+  assert.ok(v.errors.some((e) => /после решения не проходит проверка 1/.test(e)), v.errors.join('\n'));
+  // поломки нет
+  const ok = JSON.parse(JSON.stringify(G.EXAMPLE));
+  ok.setup[2] = ok.setup[2].replace('app: apl', 'app: api');
+  assert.ok(G.validate(G.sanitize(ok).spec, 3).errors.some((e) => /поломки нет/.test(e)));
+  // форма
+  const bad = G.sanitize({ title: '', story: 'x', setup: 'nope', checks: [{ text: 't', cmd: 'a\nb', op: 'magic', value: '' }], hints: [], solution: [] });
+  for (const re of [/title пустой/, /setup: нужен массив/, /одной строкой/, /op должен быть/, /solution пустой/]) assert.ok(bad.errors.some((e) => re.test(e)), String(re));
+  // редактор в решении
+  const ed = JSON.parse(JSON.stringify(G.EXAMPLE));
+  ed.solution = ['kubectl -n shop edit svc api'];
+  assert.ok(G.validate(G.sanitize(ed).spec, 3).errors.some((e) => /редактор/.test(e)));
+});
+
+test('заказ у ИИ: условия проверок и безопасный HTML', () => {
+  const G = K.gen;
+  const r = (out, rc) => ({ out, rc: rc || 0 });
+  assert.equal(G.judge({ op: 'equals', value: '3' }, r('3\n')), true);
+  assert.match(G.judge({ op: 'equals', value: '3' }, r('2')), /ожидалось «3»/);
+  assert.equal(G.judge({ op: 'contains', value: 'ok' }, r('all ok')), true);
+  assert.equal(G.judge({ op: 'not_contains', value: 'err' }, r('fine')), true);
+  assert.equal(G.judge({ op: 'regex', value: '^yes$' }, r('no\nyes')), true);
+  assert.equal(G.judge({ op: 'exit0' }, r('', 0)), true);
+  assert.match(G.judge({ op: 'exit0' }, r('x', 1)), /кодом 1/);
+  assert.equal(G.judge({ op: 'exit_nonzero' }, r('', 2)), true);
+  assert.equal(G.judge({ op: 'gte', value: '2' }, r('3')), true);
+  assert.match(G.judge({ op: 'lte', value: '2' }, r('3')), /нужно ≤ 2/);
+  const html = G.richHtml('Почините `a<b>` и **сервис**\n\n- раз\n- два <script>');
+  assert.equal(html, '<p>Почините <code>a&lt;b&gt;</code> и <b>сервис</b></p><ul><li>раз</li><li>два &lt;script&gt;</li></ul>');
+  // проверка идёт на копии: кластер ученика не меняется
+  const c = K.Cluster.fresh(2);
+  const before = c.list('Pod', 'default').length;
+  const p = G.probe(c, 'kubectl run x --image=nginx:1.27; kubectl get po x -o name');
+  assert.match(p.out, /pod\/x/);
+  assert.equal(c.list('Pod', 'default').length, before);
+});
+
+test('заказ у ИИ: запрос, проверка ИИ, встроенная подборка — в пределах лимита запроса', () => {
+  const G = K.gen;
+  const order = { track: 'cks', topics: ['hardening', 'micro'], level: 3, count: 4, note: 'как на экзамене' };
+  const req = G.requestText(order, ['Старая задача']);
+  assert.match(req, /^Составь 4 задачи/);
+  assert.match(req, /RBAC/);
+  assert.match(req, /Пожелания ученика: как на экзамене/);
+  assert.match(req, /«Старая задача»/);
+  const msgs = G.messages(req);
+  const size = (m) => m.reduce((n, x) => n + x.content.length, 0);
+  assert.ok(size(msgs) + JSON.stringify(G.SCHEMA).length < 22000, 'запрос заказа больше 22 000 символов');
+  // проверка ИИ для самой длинной встроенной задачи
+  const t = K.tasks.list.slice().sort((a, b) => b.story.length + b.solution.join('').length - (a.story.length + a.solution.join('').length))[0];
+  const facts = t.checks.map((ch) => ({ text: ch.text, ok: false, why: 'x'.repeat(400) }));
+  const hist = Array.from({ length: 200 }, (_, i) => 'kubectl get po -A # ' + 'y'.repeat(80) + i);
+  const cm = G.checkMessages(t, facts, hist, 'z'.repeat(10000));
+  assert.ok(size(cm) + JSON.stringify(G.CHECK_SCHEMA).length < 22000, 'запрос проверки больше 22 000 символов');
+  const parsed = G.parseCheck('{"verdict":"pass","summary":"ok","criteria":[{"text":"a","ok":true,"why":""}],"next":""}', 2);
+  assert.equal(parsed.verdict, 'pass');
+  assert.deepEqual(parsed.criteria.map((x) => x.ok), [true, false]);
+  assert.throws(() => G.parseCheck('{"verdict":"maybe"}', 1));
+  const ids = G.bank({ track: 'devops', level: 2, count: 3 }, {});
+  assert.equal(ids.length, 3);
+  assert.ok(ids.every((id) => K.tasks.list.find((x) => x.id === id).track === 'practice'));
+});
