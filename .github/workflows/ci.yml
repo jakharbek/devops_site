@@ -35,6 +35,8 @@ jobs:
       - run: npx playwright install --with-deps chromium
       - name: Страницы в браузере
         run: node tools/qa.mjs --shots qa-shots
+      - name: ИИ-наставник (подставной сервер)
+        run: node tools/qa_assistant.mjs --shots qa-shots/assistant
       - uses: actions/upload-artifact@v4
         if: always()
         with:

@@ -41,10 +41,11 @@
 │       ├── course.js                         # ПРОГРАММА: части, уроки, переводы — источник истины
 │       ├── page.js                           # каркас урока и документа: шапка, оглавление, код, вкладки, тест, конец урока
 │       ├── home.js                           # главная: граф коммитов, петля DevOps, программа
+│       ├── markdown.js, assistant.js         # ИИ-наставник (DV.md, DV.assistant): на каждой странице, стили — css/assistant.css
 │       └── analytics.js                      # GA4: GA_ID; только на devops.javharbek.uz, без рекламных cookie
 ├── sitemap.xml, robots.txt, site.webmanifest
-├── tools/                                    # new_lesson.mjs, sitemap.mjs, images.mjs, qa.mjs, serve.py, cert.mjs + cert/*.mjs
-├── tests/js/                                 # node --test: программа, переводы, ссылки, карта сайта, аналитика, главная, эмулятор (lab.test.js)
+├── tools/                                    # new_lesson.mjs, sitemap.mjs, images.mjs, qa.mjs, qa_assistant.mjs, serve.py, cert.mjs + cert/*.mjs
+├── tests/js/                                 # node --test: программа, переводы, ссылки, карта сайта, аналитика, главная, эмулятор (lab.test.js), наставник
 └── .github/workflows/                        # pages.yml — публикация из main; ci.yml — проверка pull request
 ```
 
@@ -145,6 +146,32 @@ makefile…) плюс `dockerfile` и `nginx` (подключает `boot.js`). 
   (кластеры вопросов), история — `dv:lab:exams` (10 последних); обычный сеанс после экзамена возвращается из `dv:lab:state`.
 * **Проверка:** `node --test tests/js/lab.test.js`, затем `node tools/qa.mjs --only lab` (решает задачу через интерфейс,
   проверяет vim, Ctrl+R и пробный экзамен).
+
+## 3в. ИИ-наставник (`assistant.js`, `markdown.js`, `css/assistant.css`)
+
+Выделил текст → «Спросить ИИ» (или `Alt+I`, или кнопка в шапке рядом с темой) → панель чата справа. Перенесён из
+блога javharbek.uz (а туда — из курсов): тот же бэкенд `claude-server` (порт 8137, OpenAI-совместимый
+`/v1/chat/completions` с SSE поверх `claude -p`, вход — `claude login`), те же настройки, скриншот, лимиты.
+
+* **Подключение.** `boot.js` грузит `markdown.js` и `assistant.js` на всех страницах, запуск — по `DV.bus 'pageready'`
+  (его шлют `page.js`, `home.js`, `lab.js` с главным элементом). `site.css` подключает `assistant.css` через `@import`.
+  В разметку страниц ничего добавлять не нужно.
+* **Промпт и тексты** — `I18N` в `assistant.js` на трёх языках с одинаковыми ключами (тест `assistant.test.js`): наставник
+  DevOps-сайта, Kubernetes v1.37, команды в блоках `bash`/`yaml`, образы с версией, сначала подсказка, а не решение.
+* **Контекст:** страница (заголовок `.lesson-hero`, разделы `section > h2`, адрес), выделенный фрагмент, раздел и его текст
+  (`textOf`: код и терминал — блоками, тест — пометкой). В эмуляторе раздел заменяет `DV.app.context()` (`lab.js`):
+  задача, проверки с результатами, открытые подсказки, эталонное решение и последние 3500 символов терминала; во время
+  пробного экзамена эталона и подсказок нет, а промпт разрешает только общие подсказки.
+* **Формул нет:** в `markdown.js` `MATH = false` — `$HOME`, `$(…)` в ответах остаются текстом. Код подсвечивает
+  highlight.js; на главной и в эмуляторе (где `boot.js` его не грузит) — подгружается при открытии панели.
+* **Безопасность:** запрос без `allow_tools`, `permission_mode`, `cwd`; ответ — недоверенные данные, только через
+  `DV.h`/textContent, ссылки только http/https. Лимит запроса — 22 000 символов (командная строка Windows).
+* **Сервер.** `https://devops.javharbek.uz` разрешён в `SITE_ORIGINS` claude-server обоих курсов (math_lessons и
+  ml_gradient_boosting; APK собирается из math_lessons). Для старой копии сервера панель предлагает команду с
+  `CLAUDE_SERVER_ALLOWED_ORIGINS=<адрес страницы>`. Правки сервера — в оба репозитория курсов.
+* **Хранение:** настройки — `dv:assistant:settings`, диалоги — `dv:assistant:chat:<путь страницы>`; скриншоты не сохраняются.
+* **Проверка:** `node --test tests/js/assistant.test.js`, затем `node tools/qa_assistant.mjs` (подставной сервер: выделение →
+  вопрос → ответ потоком, контекст эмулятора и экзамена, три языка, 390 px, тёмная тема).
 
 ## 4. Языки
 

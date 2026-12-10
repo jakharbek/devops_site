@@ -1257,5 +1257,38 @@
     DV.bus.emit('pageready', { main: E.lab });
   }
 
-  DV.app = { init, get cluster() { return c; }, get term() { return term; }, submit, start, openTask, check: () => cur.task && !examOn() && check(byId(cur.task)), examStart, examGo, examFinish: () => examFinish('done'), get exam() { return exam; } };
+  /* =================================================================================
+   * Контекст для ИИ-наставника (assets/js/assistant.js): что видит ученик
+   * ================================================================================= */
+  const CTX_SCREEN = 3500; // символов хвоста терминала
+  /** {title, text, exam}: задача, проверки, открытые подсказки, эталон (не на экзамене) и хвост терминала. */
+  function context() {
+    const plain = (html) => H('div', { html: String(html || '') }).textContent.replace(/\s+/g, ' ').trim();
+    const t = cur.task ? byId(cur.task) : null;
+    const ex = examOn();
+    const lines = ['Эмулятор Kubernetes ' + K.K8S_VERSION + ' в браузере: кластер из узлов controlplane, node01, node02.'];
+    if (ex) lines.push('Идёт пробный экзамен ' + TRACK[exam.track] + ': вопрос ' + ((exam.at || 0) + 1) + ' из ' + exam.ids.length + '. Только общие подсказки, без готовых команд решения.');
+    if (t) {
+      lines.push('', 'Задача: «' + t.title + '» (' + TRACK_LONG[t.track] + ', сложность: ' + LEVEL[t.level] + ').', 'Условие: ' + plain(t.story), 'Что проверяется:');
+      t.checks.forEach((ch, i) => {
+        const r = cur.results && !cur.results.stale ? cur.results[i] : null;
+        lines.push('- ' + ch.text + (r ? (r.ok ? ' — выполнено' : ' — не выполнено' + (r.why ? ' (' + r.why + ')' : '')) : ''));
+      });
+      if (cur.solvedAt) lines.push('Задача решена.');
+      if (!ex) {
+        if (cur.hints) lines.push('Ученик открыл подсказки: ' + t.hints.slice(0, cur.hints).map(plain).join(' | '));
+        lines.push('Эталонное решение (для наставника; целиком — только если ученик просит): ' + t.solution.join(' ; '));
+      }
+    } else if (viewTask && byId(viewTask)) {
+      const v = byId(viewTask);
+      lines.push('', 'Ученик читает задачу «' + v.title + '», но ещё не начал её: ' + plain(v.story));
+    } else lines.push('', 'Задача не выбрана: свободная работа в терминале.');
+    if (term) lines.push('', 'Терминал: ' + E.where.textContent + (E.ns.hidden ? '' : ', ' + E.ns.textContent) + '.');
+    let screen = segments.map((x) => x.t).join('');
+    if (screen.length > CTX_SCREEN) screen = '…' + screen.slice(-CTX_SCREEN).replace(/^[^\n]*\n/, '');
+    if (screen.trim()) lines.push('Последний вывод терминала:', '```', screen.replace(/\s+$/, ''), '```');
+    return { title: t ? t.title : 'Эмулятор Kubernetes', text: lines.join('\n'), exam: ex };
+  }
+
+  DV.app = { init, context, get cluster() { return c; }, get term() { return term; }, submit, start, openTask, check: () => cur.task && !examOn() && check(byId(cur.task)), examStart, examGo, examFinish: () => examFinish('done'), get exam() { return exam; } };
 })(typeof window !== 'undefined' ? window : globalThis);

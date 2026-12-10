@@ -9,7 +9,8 @@
  * data-scripts — скрипты страницы через запятую (подключаются после модулей сайта).
  *
  * Порядок: тема до первой отрисовки → аналитика и highlight.js с CDN (не блокируют сайт) →
- * модули сайта строго по порядку → DV.page.init() / DV.home.init() / DV.app.init().
+ * модули сайта строго по порядку (в конце — ИИ-наставник: markdown.js, assistant.js) →
+ * DV.page.init() / DV.home.init() / DV.app.init().
  * Без CDN сайт работает: код остаётся без подсветки.
  * ===================================================================================== */
 (function () {
@@ -64,7 +65,8 @@
 
   // 3) Модули сайта — строго по порядку
   var base = root + 'assets/js/';
-  var modules = page === 'home' ? ['core.js', 'course.js', 'page.js', 'home.js'] : ['core.js', 'course.js', 'page.js'];
+  // markdown.js и assistant.js — ИИ-наставник: на каждой странице, запускается по событию 'pageready'
+  var modules = ['core.js', 'course.js', 'page.js'].concat(page === 'home' ? ['home.js'] : [], ['markdown.js', 'assistant.js']);
   var list = modules.map(function (m) {
     return base + m;
   });
