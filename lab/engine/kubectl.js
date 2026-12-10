@@ -14,6 +14,7 @@
   'use strict';
   const DV = root.DV || (root.DV = {});
   const K = DV.k8s || (DV.k8s = {});
+  const RU = (s, v) => (K.RU ? K.RU(s, v) : s); // перевод: lab/engine/i18n.js
   const U = K.util;
   const P = K.print;
   const { clone } = U;
@@ -358,7 +359,7 @@
           files.push({ name: 'STDIN', text: ctx.stdin || '' });
           continue;
         }
-        if (/^https?:\/\//.test(f)) throw new Fail('error: unable to read URL "' + f + '", server reported 404 Not Found, status code=404\n(в эмуляторе нет доступа в интернет — сохраните манифест в файл)');
+        if (/^https?:\/\//.test(f)) throw new Fail('error: unable to read URL "' + f + RU('", server reported 404 Not Found, status code=404\n(в эмуляторе нет доступа в интернет — сохраните манифест в файл)'));
         const p = norm(f);
         if (fs.isDir(p)) {
           for (const n of fs.list(p).sort()) if (/\.(ya?ml|json)$/.test(n)) files.push({ name: f.replace(/\/$/, '') + '/' + n, text: fs.read(p + '/' + n) });
@@ -413,7 +414,7 @@
         return;
       }
       if (/^jsonpath(-as-json)?=/.test(fmt) || /^go-template=/.test(fmt)) {
-        if (/^go-template/.test(fmt)) throw new Fail('error: в эмуляторе go-template не поддерживается — используйте -o jsonpath');
+        if (/^go-template/.test(fmt)) throw new Fail(RU('error: в эмуляторе go-template не поддерживается — используйте -o jsonpath'));
         let tpl = fmt.slice(fmt.indexOf('=') + 1);
         if (/^'.*'$/.test(tpl) || /^".*"$/.test(tpl)) tpl = tpl.slice(1, -1);
         const views = objs.map((o) => K.publicView(o));
@@ -1793,22 +1794,22 @@
         return 0;
       },
       'port-forward'() {
-        fail('error: port-forward в эмуляторе не нужен: подключайтесь к сервису изнутри кластера (kubectl exec … -- wget -qO- http://имя-сервиса) или с узла (curl http://IP:порт)');
+        fail(RU('error: port-forward в эмуляторе не нужен: подключайтесь к сервису изнутри кластера (kubectl exec … -- wget -qO- http://имя-сервиса) или с узла (curl http://IP:порт)'));
         return 1;
       },
       proxy() {
-        fail('error: kubectl proxy в эмуляторе не поддерживается');
+        fail(RU('error: kubectl proxy в эмуляторе не поддерживается'));
         return 1;
       },
       debug() {
-        fail('error: kubectl debug в эмуляторе пока не поддерживается. Для узла используйте ssh node01, для пода — kubectl exec');
+        fail(RU('error: kubectl debug в эмуляторе пока не поддерживается. Для узла используйте ssh node01, для пода — kubectl exec'));
         return 1;
       },
       completion() {
         return 0;
       },
       certificate() {
-        fail('error: CertificateSigningRequest в эмуляторе пока не поддерживается');
+        fail(RU('error: CertificateSigningRequest в эмуляторе пока не поддерживается'));
         return 1;
       },
     };
@@ -2166,7 +2167,7 @@
       return 0;
     }
     function rolloutUndo(o) {
-      if (o.kind !== 'Deployment') fail('error: в эмуляторе rollout undo поддерживается для Deployment');
+      if (o.kind !== 'Deployment') fail(RU('error: в эмуляторе rollout undo поддерживается для Deployment'));
       const revs = revisions(o);
       const curRev = Number((o.metadata.annotations || {})['deployment.kubernetes.io/revision'] || 0);
       let target;

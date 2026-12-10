@@ -15,6 +15,7 @@
   'use strict';
   const DV = root.DV || (root.DV = {});
   const K = DV.k8s || (DV.k8s = {});
+  const RU = (s, v) => (K.RU ? K.RU(s, v) : s); // перевод: lab/engine/i18n.js
   const U = K.util;
 
   class KError extends Error {}
@@ -154,7 +155,7 @@
     };
     let objs = [];
     for (const r of (kz.resources || []).concat(kz.bases || [])) {
-      if (/^(https?:\/\/|github\.com|git@)/.test(r)) throw new KError('error: accumulating resources: в эмуляторе нет доступа к удалённым базам (' + r + ') — скачайте манифест в каталог');
+      if (/^(https?:\/\/|github\.com|git@)/.test(r)) throw new KError(RU('error: accumulating resources: в эмуляторе нет доступа к удалённым базам (') + r + RU(') — скачайте манифест в каталог'));
       const p = rel(r);
       if (fs.isDir(p)) objs = objs.concat(build(fs, p, seen.concat(dir)));
       else {

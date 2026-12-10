@@ -55,6 +55,7 @@ for (const lang of langs) {
   const pre = lang === 'ru' ? '' : lang + '/';
   const list = [{ id: 'home', url: pre + 'index.html', kind: 'home' }, ...globalThis.DV.course.ready().map((l) => ({ id: l.id, url: pre + 'lessons/' + l.folder + '/index.html', kind: 'lesson' })), { id: '404', url: pre + 'no-such-page/', kind: '404' }];
   if (lang === 'ru') list.push({ id: 'styleguide', url: 'styleguide/index.html', kind: 'doc' }, { id: 'cka', url: 'cka/index.html', kind: 'doc' }, { id: 'cks', url: 'cks/index.html', kind: 'doc' }, { id: 'lab', url: 'lab/index.html', kind: 'app' });
+  else list.push({ id: 'lab', url: lang + '/lab/index.html', kind: 'app-i18n' });
   for (const p of list) if ((!only || p.id === only) && (p.kind === '404' || fs.existsSync(path.join(ROOT, p.url)))) pages.push({ ...p, lang });
 }
 
@@ -108,7 +109,7 @@ for (const pg of pages) {
         return out;
       });
       if (r.overflow > 0) report(pg, theme, width, 'горизонтальная прокрутка на ' + r.overflow + ' px: ' + r.wide.join(', '));
-      if (!r.header || (!r.footer && pg.kind !== 'app')) report(pg, theme, width, 'нет шапки или подвала');
+      if (!r.header || (!r.footer && !pg.kind.startsWith('app'))) report(pg, theme, width, 'нет шапки или подвала');
       if (r.langs !== 3 || r.current !== pg.lang || r.lang !== pg.lang) report(pg, theme, width, 'переключатель языка: ' + JSON.stringify([r.langs, r.current, r.lang]));
       if (r.empty) report(pg, theme, width, 'пустых ссылок: ' + r.empty);
       if (!r.assistant) report(pg, theme, width, 'нет кнопки ИИ-наставника в шапке (подробная проверка — tools/qa_assistant.mjs)');
@@ -151,6 +152,34 @@ for (const pg of pages) {
             const text = await page.evaluate(() => navigator.clipboard.readText().catch(() => null));
             if (text !== null && /^\$ |\n\$ /.test(text)) report(pg, theme, width, 'в буфер попало приглашение «$»');
           }
+        }
+        if (pg.kind === 'app-i18n') {
+          // эмулятор на en/uz: интерфейс, задача, подсказки, решение и сообщения — без русского текста
+          await page.evaluate(() => localStorage.removeItem('dv:lab:state'));
+          await page.goto(base + pg.url + '#cks-psa', { waitUntil: 'load' });
+          await page.waitForTimeout(500);
+          const cyr = async (where) => {
+            const t = await page.evaluate(() => document.body.innerText);
+            const m = t.match(/[^\n]{0,40}[\u0400-\u04FF]+[^\n]{0,40}/g);
+            if (m) report(pg, theme, width, where + ': русский текст: ' + m.slice(0, 3).join(' | '));
+          };
+          await cyr('эмулятор');
+          const mobile = width < 900;
+          if (mobile) await page.click('.lab-switch [data-v="task"]');
+          await page.click('.lab-actions .b1');
+          for (const ru of ['Показать подсказку (1 из ', 'Показать решение']) {
+            const name = await page.evaluate((s) => window.DV.k8s.RU(s).trim(), ru);
+            const b = page.locator('.lab-card button', { hasText: name }).first();
+            if (await b.count()) await b.click();
+            else report(pg, theme, width, 'нет кнопки «' + name + '»');
+          }
+          if (mobile) await page.click('.lab-switch [data-v="term"]');
+          await page.fill('.term-in', 'kubectl proxy');
+          await page.press('.term-in', 'Enter');
+          await page.waitForTimeout(200);
+          await cyr('после проверки и команды');
+          const sw = await page.locator('.site-header .langs a').evaluateAll((a) => a.map((x) => x.getAttribute('href')));
+          if (!sw.some((h) => /(^|\/)lab\/$/.test(h)) || !sw.some((h) => /uz\/lab\/$/.test(h))) report(pg, theme, width, 'переключатель языка не ведёт на эмулятор: ' + sw.join(', '));
         }
         if (pg.kind === 'app') {
           // эмулятор: задача от поломки до «Задача решена» через интерфейс, редактор vim

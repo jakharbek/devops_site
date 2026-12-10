@@ -16,6 +16,7 @@
   'use strict';
   const DV = root.DV || (root.DV = {});
   const K = DV.k8s;
+  const RU = (s, v) => (K.RU ? K.RU(s, v) : s); // перевод: lab/engine/i18n.js
   const U = K.util;
   const C = K.Cluster.prototype;
   const { clone } = U;
@@ -174,7 +175,7 @@
    * ================================================================================= */
   const PKI = ['ca.crt', 'ca.key', 'apiserver.crt', 'apiserver.key', 'apiserver-kubelet-client.crt', 'apiserver-kubelet-client.key', 'apiserver-etcd-client.crt', 'apiserver-etcd-client.key', 'front-proxy-ca.crt', 'front-proxy-ca.key', 'front-proxy-client.crt', 'front-proxy-client.key', 'sa.key', 'sa.pub'];
   const ETCD_PKI = ['ca.crt', 'ca.key', 'server.crt', 'server.key', 'peer.crt', 'peer.key', 'healthcheck-client.crt', 'healthcheck-client.key'];
-  const cert = (cn) => '-----BEGIN CERTIFICATE-----\nMIIDJzCCAg+gAwIBAgIIX' + U.hashStr(cn).toString(36) + 'AoGCCqGSM49BAMCMBUxEzARBgNVBAMTCmt1YmVy\n(сертификат эмулятора, CN=' + cn + ')\n-----END CERTIFICATE-----\n';
+  const cert = (cn) => '-----BEGIN CERTIFICATE-----\nMIIDJzCCAg+gAwIBAgIIX' + U.hashStr(cn).toString(36) + RU('AoGCCqGSM49BAMCMBUxEzARBgNVBAMTCmt1YmVy\n(сертификат эмулятора, CN=') + cn + ')\n-----END CERTIFICATE-----\n';
   const KUBEADM_CONF = `# Note: This dropin only works with kubeadm and kubelet v1.11+
 [Service]
 Environment="KUBELET_KUBECONFIG_ARGS=--bootstrap-kubeconfig=/etc/kubernetes/bootstrap-kubelet.conf --kubeconfig=/etc/kubernetes/kubelet.conf"
@@ -371,8 +372,8 @@ status: {}
       fs.mkdir('/home');
       fs.write('/root/.bashrc', "alias k=kubectl\ncomplete -o default -F __start_kubectl k\nexport do='--dry-run=client -o yaml'\nexport now='--force --grace-period 0'\n");
       if (n.cp) {
-        for (const f of PKI) fs.write('/etc/kubernetes/pki/' + f, f.endsWith('.key') ? '-----BEGIN RSA PRIVATE KEY-----\n(ключ эмулятора)\n-----END RSA PRIVATE KEY-----\n' : cert(f));
-        for (const f of ETCD_PKI) fs.write('/etc/kubernetes/pki/etcd/' + f, f.endsWith('.key') ? '-----BEGIN RSA PRIVATE KEY-----\n(ключ эмулятора)\n-----END RSA PRIVATE KEY-----\n' : cert('etcd-' + f));
+        for (const f of PKI) fs.write('/etc/kubernetes/pki/' + f, f.endsWith('.key') ? RU('-----BEGIN RSA PRIVATE KEY-----\n(ключ эмулятора)\n-----END RSA PRIVATE KEY-----\n') : cert(f));
+        for (const f of ETCD_PKI) fs.write('/etc/kubernetes/pki/etcd/' + f, f.endsWith('.key') ? RU('-----BEGIN RSA PRIVATE KEY-----\n(ключ эмулятора)\n-----END RSA PRIVATE KEY-----\n') : cert('etcd-' + f));
         for (const [f, txt] of Object.entries(manifests(n.ip))) fs.write('/etc/kubernetes/manifests/' + f, txt);
         fs.write('/etc/kubernetes/admin.conf', kubeconfig('kubernetes-admin', 'https://172.30.1.2:6443'));
         fs.write('/etc/kubernetes/super-admin.conf', kubeconfig('kubernetes-super-admin', 'https://172.30.1.2:6443'));
@@ -954,7 +955,7 @@ status: {}
         const files = {};
         for (const s of v.projected.sources || []) {
           if (s.serviceAccountToken) files[s.serviceAccountToken.path || 'token'] = 'eyJhbGciOiJSUzI1NiIsImtpZCI6Im' + U.hashStr(pod.metadata.uid).toString(36) + '.eyJhdWQiOlsiaHR0cHM6Ly9rdWJlcm5ldGVzLmRlZmF1bHQuc3ZjLmNsdXN0ZXIubG9jYWwiXX0.sig';
-          if (s.configMap) files['ca.crt'] = '-----BEGIN CERTIFICATE-----\n(CA эмулятора)\n-----END CERTIFICATE-----\n';
+          if (s.configMap) files['ca.crt'] = RU('-----BEGIN CERTIFICATE-----\n(CA эмулятора)\n-----END CERTIFICATE-----\n');
           if (s.downwardAPI) files.namespace = ns;
           if (s.secret) {
             const sec = this.get('Secret', ns, s.secret.name);

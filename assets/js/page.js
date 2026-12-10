@@ -49,13 +49,15 @@
 
   /**
    * Переключатель RU / EN / UZ: та же страница на другом языке. Урок без перевода (ruOnly) и
-   * страница без переводов (doc) ведут на главную выбранного языка. Выбор запоминается (dv:lang).
+   * страница без переводов (doc) ведут на главную выбранного языка. alt — свои адреса страницы на
+   * каждом языке от корня сайта (эмулятор: {ru: 'lab/', en: 'en/lab/', uz: 'uz/lab/'}).
+   * Выбор запоминается (dv:lang).
    */
-  function langSwitch(lesson) {
+  function langSwitch(lesson, alt) {
     const r = rootPath();
     const nav = H('nav', { class: 'langs', 'aria-label': T.language });
     for (const L of DV.LANGS) {
-      const href = lesson && (!lesson.ruOnly || L === 'ru') ? DV.course.href(lesson.id, r, L) : DV.course.home(r, L);
+      const href = alt && alt[L] ? r + alt[L] : lesson && (!lesson.ruOnly || L === 'ru') ? DV.course.href(lesson.id, r, L) : DV.course.home(r, L);
       const a = H('a', { href, lang: L, hreflang: L, title: DV.i18n.names[L], 'aria-current': L === DV.lang ? 'true' : null }, DV.i18n.short[L]);
       a.addEventListener('click', () => DV.storage.set('lang', L));
       nav.appendChild(a);
@@ -63,13 +65,13 @@
     return nav;
   }
 
-  function header(lesson) {
+  function header(lesson, opts) {
     const r = rootPath();
     const home = DV.course.home(r);
     const brand = H('a', { class: 'brand', href: home, 'aria-label': DV.course.title + ' — ' + T.toHome }, brandMark(), H('span', null, T.brand[0], H('span', { class: 'lite' }, T.brand[1])));
     const mid = lesson ? H('div', { class: 'header-lesson', 'aria-hidden': 'true' }, H('span', { class: 'num' }, lesson.id), H('b', null, lesson.title)) : null;
     const nav = H('nav', { class: 'nav', 'aria-label': T.mainNav }, H('a', { href: home + '#program' }, T.program), H('a', { class: 'opt', href: home + '#howto' }, T.about));
-    const tools = H('div', { class: 'tools' }, nav, langSwitch(lesson), themeButton());
+    const tools = H('div', { class: 'tools' }, nav, langSwitch(lesson, opts && opts.alt), themeButton());
     return H('header', { class: 'site-header' }, H('div', { class: 'wrap' }, brand, mid, tools));
   }
 

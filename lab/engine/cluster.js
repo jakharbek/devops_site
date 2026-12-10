@@ -14,6 +14,7 @@
   'use strict';
   const DV = root.DV || (root.DV = {});
   const K = DV.k8s || (DV.k8s = {});
+  const RU = (s, v) => (K.RU ? K.RU(s, v) : s); // перевод: lab/engine/i18n.js
   const U = K.util;
   const { clone } = U;
 
@@ -1147,7 +1148,7 @@
           ch = true;
         }
         if (!this.get('ConfigMap', n, 'kube-root-ca.crt')) {
-          this.put({ apiVersion: 'v1', kind: 'ConfigMap', metadata: { name: 'kube-root-ca.crt', namespace: n, uid: this.uid(), creationTimestamp: this.now(), _t: this.time, annotations: { 'kubernetes.io/description': 'Contains a CA bundle that can be used to verify the kube-apiserver when using internal endpoints such as the internal service IP or kubernetes.default.svc. No other usage is guaranteed across distributions of Kubernetes clusters.' } }, data: { 'ca.crt': '-----BEGIN CERTIFICATE-----\nMIIDBTCCAe2gAwIBAgIIK8s…(эмулятор)\n-----END CERTIFICATE-----\n' } });
+          this.put({ apiVersion: 'v1', kind: 'ConfigMap', metadata: { name: 'kube-root-ca.crt', namespace: n, uid: this.uid(), creationTimestamp: this.now(), _t: this.time, annotations: { 'kubernetes.io/description': 'Contains a CA bundle that can be used to verify the kube-apiserver when using internal endpoints such as the internal service IP or kubernetes.default.svc. No other usage is guaranteed across distributions of Kubernetes clusters.' } }, data: { 'ca.crt': RU('-----BEGIN CERTIFICATE-----\nMIIDBTCCAe2gAwIBAgIIK8s…(эмулятор)\n-----END CERTIFICATE-----\n') } });
           ch = true;
         }
       }
