@@ -4,7 +4,7 @@
  * блоки кода, вкладки и тесты — в светлой и тёмной теме, на широком экране и на 390 px.
  *
  *   node tools/qa.mjs                    # главные трёх языков, готовые уроки, образец оформления, 404
- *   node tools/qa.mjs --only 1.2         # один урок; также home, styleguide, 404
+ *   node tools/qa.mjs --only 1.2         # один урок; также home, styleguide, cka, cks, 404
  *   node tools/qa.mjs --lang en          # только один язык: ru, en или uz
  *   node tools/qa.mjs --shots out/       # сохранить скриншоты (полная страница)
  *
@@ -54,7 +54,7 @@ const pages = [];
 for (const lang of langs) {
   const pre = lang === 'ru' ? '' : lang + '/';
   const list = [{ id: 'home', url: pre + 'index.html', kind: 'home' }, ...globalThis.DV.course.ready().map((l) => ({ id: l.id, url: pre + 'lessons/' + l.folder + '/index.html', kind: 'lesson' })), { id: '404', url: pre + 'no-such-page/', kind: '404' }];
-  if (lang === 'ru') list.push({ id: 'styleguide', url: 'styleguide/index.html', kind: 'doc' });
+  if (lang === 'ru') list.push({ id: 'styleguide', url: 'styleguide/index.html', kind: 'doc' }, { id: 'cka', url: 'cka/index.html', kind: 'doc' }, { id: 'cks', url: 'cks/index.html', kind: 'doc' });
   for (const p of list) if ((!only || p.id === only) && (p.kind === '404' || fs.existsSync(path.join(ROOT, p.url)))) pages.push({ ...p, lang });
 }
 
