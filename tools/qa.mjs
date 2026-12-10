@@ -288,6 +288,27 @@ for (const pg of pages) {
             if (!(await page.$('.lab-exscore'))) report(pg, theme, width, 'эмулятор: нет итога экзамена от ИИ');
           }
           await page.evaluate(() => { for (const k of ['exam', 'examready', 'examorder', 'exams']) localStorage.removeItem('dv:lab:' + k); });
+          // «Следующий шаг»: ИИ сначала предлагает редактор (эмулятор отклоняет), затем исправленный шаг; «Вставить и выполнить»
+          await page.evaluate(() => {
+            const G = DV.k8s.gen;
+            window.__qaOnline = true;
+            DV.assistant.complete = async (msgs, o) => {
+              if (o.jsonSchema !== G.STEP_SCHEMA) throw new Error('не тот запрос');
+              const fixed = msgs[1].content.includes('не подошёл');
+              return JSON.stringify({ done: false, title: fixed ? 'Смотрим узлы кластера' : 'Открываем файл', why: 'Сначала убедимся, что **все узлы** готовы: `kubectl get nodes`.', commands: [fixed ? 'kubectl get nodes' : 'vim /root/a.yaml'], what: '- `get nodes` — список узлов и их состояние', expect: 'Три узла в состоянии `Ready`.', caution: '', after: 'Посмотрим поды.' });
+            };
+          });
+          if (mobile) await page.click('.lab-switch [data-v="term"]');
+          await page.click('.term-step');
+          if (!(await page.waitForSelector('.lab-step .st-cmd', { timeout: 10000 }).catch(() => null))) report(pg, theme, width, 'эмулятор: «Следующий шаг» не показал команду');
+          else {
+            if (!/kubectl get nodes/.test(await page.textContent('.lab-step .st-cmd'))) report(pg, theme, width, 'эмулятор: шаг с редактором не исправлен по пробе эмулятора');
+            if (!(await page.$('.lab-step .st-dry.ok'))) report(pg, theme, width, 'эмулятор: нет отметки о пробном запуске шага');
+            if (shots) await page.screenshot({ path: path.join(shots, pg.id + '-step-' + theme + '-' + width + '.png') });
+            await page.click('.lab-step .st-actions .b1');
+            if (await page.isVisible('.lab-step')) report(pg, theme, width, 'эмулятор: окно шага не закрылось после «Вставить и выполнить»');
+            if (!/node02\s+Ready/.test(await page.textContent('.term-out'))) report(pg, theme, width, 'эмулятор: команда шага не выполнилась в терминале');
+          }
           await page.evaluate(() => { localStorage.removeItem('dv:lab:orders'); localStorage.removeItem('dv:lab:checkmode'); localStorage.removeItem('dv:lab:list'); });
         }
         if (r.quiz) {

@@ -1199,6 +1199,171 @@
     renderCluster();
   }
 
+
+  /* =================================================================================
+   * «Следующий шаг»: ИИ предлагает одно действие, объясняет его, эмулятор пробует его на копии
+   * кластера; ученик копирует, вставляет в терминал или вставляет и выполняет. Каждое нажатие —
+   * следующий шаг (ИИ видит, что уже сделано: команды, вывод, кластер, прежние шаги).
+   * На экзамене шаг доступен, но это помощь: вопрос отмечается в итоге и истории.
+   * ================================================================================= */
+  const stepS = { busy: false, abort: null, t0: 0, phase: '', data: null, dry: null, err: null, fixed: false, ret: null };
+  const stepLog = new Map(); // ключ контекста (задача / вопрос экзамена) → [{title, commands}]
+  function stepOpen() {
+    if (editor) return;
+    stepS.ret = doc.activeElement;
+    E.step.hidden = false;
+    doc.documentElement.classList.add('lab-stepping');
+    if (!stepS.busy) stepRequest();
+    else stepRender();
+  }
+  function stepClose() {
+    if (E.step.hidden) return;
+    if (stepS.busy && stepS.abort) stepS.abort.abort();
+    E.step.hidden = true;
+    doc.documentElement.classList.remove('lab-stepping');
+    (stepS.ret && stepS.ret.isConnected ? stepS.ret : E.input).focus();
+  }
+  function stepPhase(text) {
+    stepS.phase = text;
+    if (!E.step.hidden) stepRender();
+  }
+  async function stepRequest() {
+    stepS.busy = true;
+    stepS.t0 = Date.now();
+    stepS.data = null;
+    stepS.dry = null;
+    stepS.err = null;
+    stepS.fixed = false;
+    stepS.abort = new AbortController();
+    const signal = stepS.abort.signal;
+    stepPhase('Проверяю, запущен ли ИИ-наставник…');
+    try {
+      if (!DV.assistant || !DV.assistant.complete) throw Object.assign(new Error('ИИ-наставник не загрузился — обновите страницу.'), { kind: 'offline' });
+      const st = DV.assistant.ping ? await DV.assistant.ping() : { online: true };
+      if (!st.online) throw Object.assign(new Error(st.forbidden ? 'Сервер работает, но не разрешает этот сайт. Откройте панель наставника — там команда запуска с нужным адресом.' : 'Шаги составляет ИИ через локальный claude-server. Запустите его — инструкция в панели наставника.'), { kind: 'offline' });
+      const ctx = context();
+      const t = cur.task ? byId(cur.task) : null;
+      const ex = examOn();
+      const prev = stepLog.get(ctx.key) || [];
+      const ask = async (fix) => G.parseStep(await DV.assistant.complete(G.stepMessages({ ctx: ctx.text, solution: t ? t.solution : null, exam: ex, prev, fix }), { jsonSchema: G.STEP_SCHEMA, signal }));
+      stepPhase('ИИ разбирает, что уже сделано, и готовит следующий шаг…');
+      let step = await ask();
+      stepPhase('Эмулятор пробует шаг на копии кластера…');
+      await new Promise((r) => setTimeout(r, 0));
+      let dry = G.dryRun(c, term.toJSON(), step.commands);
+      if (!dry.ok) {
+        stepPhase('ИИ исправляет шаг по замечаниям эмулятора…');
+        const fix = dry.problems.join('\n') + '\n' + dry.runs.map((r) => '$ ' + r.cmd.split('\n')[0] + '\n' + (r.err || r.out).slice(0, 300)).join('\n');
+        try {
+          const again = await ask(fix);
+          const dry2 = G.dryRun(c, term.toJSON(), again.commands);
+          if (dry2.ok || dry2.problems.length < dry.problems.length) {
+            step = again;
+            dry = dry2;
+            stepS.fixed = true;
+          }
+        } catch (e) {
+          if (e.name === 'AbortError') throw e;
+        }
+      }
+      stepS.data = step;
+      stepS.dry = dry;
+      stepLog.set(ctx.key, prev.concat([{ title: step.title, commands: step.commands }]).slice(-10));
+      if (ex) {
+        const id = exam.ids[exam.at];
+        exam.helped = exam.helped || {};
+        exam.helped[id] = (exam.helped[id] || 0) + 1;
+        save();
+        renderTask();
+      }
+    } catch (e) {
+      if (e.name === 'AbortError') stepS.err = { kind: 'muted', title: 'Отменено' };
+      else if (e.kind === 'offline' || e.kind === 'forbidden') stepS.err = { kind: 'off', title: 'ИИ-наставник недоступен', text: e.message, offline: true };
+      else if (e instanceof SyntaxError) stepS.err = { kind: 'bad', title: 'ИИ ответил не по формату', text: 'Попробуйте ещё раз. Если повторяется — обновите claude-server: нужна поддержка json_schema. (' + e.message + ')' };
+      else stepS.err = { kind: 'bad', title: 'Не удалось получить шаг', text: String(e.message || e) };
+    } finally {
+      stepS.busy = false;
+      stepS.abort = null;
+      if (!E.step.hidden) stepRender();
+    }
+  }
+  /** Вставить команды шага: paste — в строку ввода, run — сразу выполнить. */
+  function stepApply(mode) {
+    const d = stepS.data;
+    if (!d || !d.commands.length) return;
+    const text = d.commands.join('\n');
+    stepClose();
+    if (mode === 'run') {
+      E.input.value = '';
+      submit(text);
+    } else {
+      E.input.value = text;
+      fitInput();
+    }
+    showTerm();
+    E.input.focus();
+    scrollDown();
+  }
+  function stepRender() {
+    const box = E.step;
+    const ex = examOn();
+    const d = stepS.data;
+    const rich = (t) => H('div', { class: 'st-rich', html: G.richHtml(t) });
+    const body = H('div', { class: 'st-body' });
+    const t = cur.task ? byId(cur.task) : null;
+    if (ex) body.appendChild(H('p', { class: 'lab-warn' }, 'Идёт пробный экзамен. Шаг от ИИ — это помощь: вопрос будет отмечен в итоге «с помощью ИИ». Баллы считаются как обычно — по кластеру.'));
+    if (stepS.busy) {
+      E.stepClock = H('span', { class: 'lab-oclock' }, Math.round((Date.now() - stepS.t0) / 1000) + ' с');
+      body.appendChild(H('div', { class: 'lab-obusy' },
+        H('span', { class: 'lab-spin', 'aria-hidden': 'true' }),
+        H('span', null, H('b', null, stepS.phase), E.stepClock),
+        H('button', { type: 'button', class: 'lab-mini', onclick: () => stepS.abort && stepS.abort.abort() }, 'Отменить')));
+      body.appendChild(H('p', { class: 'lab-note' }, 'ИИ видит задачу, ваши команды, вывод терминала, файл в редакторе и состояние кластера — ничего копировать не нужно.'));
+    } else if (stepS.err) {
+      const m = stepS.err;
+      body.appendChild(H('div', { class: 'lab-omsg-box ' + m.kind }, H('b', null, m.title), m.text ? H('p', null, m.text) : null,
+        m.offline ? H('div', { class: 'lab-actions' }, DV.ui.button('Как запустить ИИ-наставника', { small: true, onclick: () => { stepClose(); DV.assistant && DV.assistant.open(null); } })) : null));
+    } else if (d) {
+      if (d.done) body.appendChild(H('p', { class: 'st-done' }, DV.ui.icon('check'), 'Похоже, задача уже решена — шаг ниже только проверяет это.'));
+      body.appendChild(H('section', null, H('h3', null, 'Зачем этот шаг'), rich(d.why)));
+      if (d.commands.length) {
+        const cmds = H('div', { class: 'st-cmds' });
+        for (const cmd of d.commands) cmds.appendChild(H('pre', { class: 'st-cmd' }, H('span', { class: 'ps', 'aria-hidden': 'true' }, '$ '), cmd));
+        body.appendChild(H('section', null, H('h3', null, d.commands.length > 1 ? 'Команды (' + d.commands.length + ', по порядку)' : 'Команда'), cmds));
+      }
+      if (d.what) body.appendChild(H('section', null, H('h3', null, 'Что делает команда'), rich(d.what)));
+      if (d.expect) body.appendChild(H('section', null, H('h3', null, 'Что вы увидите'), rich(d.expect)));
+      if (d.caution) body.appendChild(H('div', { class: 'st-caution' }, H('b', null, 'Осторожно'), rich(d.caution)));
+      const dry = stepS.dry;
+      if (dry && dry.runs.length) {
+        const det = H('details', { class: 'st-dry' + (dry.ok ? ' ok' : ' bad') },
+          H('summary', null, dry.ok ? 'Эмулятор попробовал шаг на копии кластера: команды выполняются' + (stepS.fixed ? ' (ИИ исправил шаг после пробы)' : '') : 'Эмулятор на копии кластера: ' + dry.problems.join('; ')));
+        for (const r of dry.runs) det.appendChild(H('pre', { class: 'st-out' }, '$ ' + r.cmd + '\n' + ((r.out + r.err).trim() || '(вывода нет)')));
+        body.appendChild(det);
+      }
+      if (d.after) body.appendChild(H('p', { class: 'lab-note st-after' }, H('b', null, 'Дальше: '), d.after));
+    }
+    const acts = H('div', { class: 'st-actions' });
+    if (d && d.commands.length && !stepS.busy) {
+      acts.appendChild(DV.ui.button('Вставить и выполнить', { kind: 'primary', icon: 'terminal', title: 'Ctrl+Enter', onclick: () => stepApply('run') }));
+      acts.appendChild(DV.ui.button('Вставить в терминал', { onclick: () => stepApply('paste') }));
+      acts.appendChild(DV.ui.button('Скопировать', { icon: 'copy', onclick: async () => DV.ui.toast((await DV.ui.copyText(d.commands.join('\n'))) ? 'Команды скопированы' : 'Не удалось скопировать') }));
+    }
+    if (d && d.done && t && !ex && !stepS.busy) acts.appendChild(DV.ui.button('Проверить задачу', { icon: 'check', onclick: () => { stepClose(); check(t); } }));
+    if (!stepS.busy && (d || stepS.err)) acts.appendChild(DV.ui.button(d ? 'Другой вариант' : 'Ещё раз', { icon: 'reset', onclick: () => { if (d) stepLog.set(context().key, (stepLog.get(context().key) || []).slice(0, -1)); stepRequest(); } }));
+    acts.appendChild(DV.ui.button('Закрыть', { onclick: () => stepClose() }));
+    const where = t ? (ex ? 'Вопрос ' + (exam.at + 1) + ' из ' + exam.ids.length + ' · ' : '') + t.title : 'Свободный режим';
+    box.replaceChildren(H('div', { class: 'st-box' },
+      H('header', { class: 'st-head' },
+        H('span', { class: 'kicker' }, 'Следующий шаг · ИИ-наставник' + (ex ? ' · экзамен' : '')),
+        H('h2', { id: 'lab-step-title' }, d ? d.title : stepS.busy ? 'Готовлю следующий шаг' : stepS.err ? stepS.err.title : 'Следующий шаг'),
+        H('small', null, where),
+        H('button', { type: 'button', class: 'icon-btn st-x', title: 'Закрыть (Esc)', 'aria-label': 'Закрыть', onclick: () => stepClose() }, '×')),
+      body, acts));
+    const first = acts.querySelector('.b1') || acts.lastChild;
+    if (first && !stepS.busy) first.focus();
+  }
+
   /* =================================================================================
    * Пробный экзамен: случайный набор задач, у каждой свой кластер, общий таймер,
    * без подсказок, решений и проверки до конца; итог — частичный зачёт с весами.
@@ -1241,7 +1406,7 @@
       for (const h of hist.slice().reverse()) {
         ul.appendChild(H('li', { class: h.pass ? 'ok' : 'bad' },
           H('span', { class: 'dot', 'aria-hidden': 'true' }, h.pass ? DV.ui.icon('check') : '×'),
-          H('span', null, TRACK[h.track] + (h.ai ? ' · от ИИ' : '') + ' — ' + h.score + ' %' + (h.pass ? ', сдан' : ', не сдан'), H('small', { class: 'when' }, new Date(h.at).toLocaleString('ru-RU', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' }) + ' · ' + h.n + ' задач · ' + fmtDur(h.used)))));
+          H('span', null, TRACK[h.track] + (h.ai ? ' · от ИИ' : '') + ' — ' + h.score + ' %' + (h.pass ? ', сдан' : ', не сдан') + (h.helped ? ' · шагов ИИ: ' + h.helped : ''), H('small', { class: 'when' }, new Date(h.at).toLocaleString('ru-RU', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' }) + ' · ' + h.n + ' задач · ' + fmtDur(h.used)))));
       }
       card.appendChild(H('section', { class: 'lab-sec' }, H('h2', null, 'Ваши экзамены'), ul));
     }
@@ -1610,7 +1775,7 @@
     exam.finished = { at: Date.now(), used, reason, score: sc.score, per: sc.per, pass: sc.score >= exam.pass, results };
     exam.states = {};
     DV.storage.set(EXAM_KEY, exam);
-    const hist = (DV.storage.get(EXAMS_KEY, []) || []).concat([{ at: exam.finished.at, track: exam.track, score: sc.score, pass: exam.finished.pass, n: exam.ids.length, used, ai: !!exam.ai }]).slice(-10);
+    const hist = (DV.storage.get(EXAMS_KEY, []) || []).concat([{ at: exam.finished.at, track: exam.track, score: sc.score, pass: exam.finished.pass, n: exam.ids.length, used, ai: !!exam.ai, helped: Object.values(exam.helped || {}).reduce((a, b) => a + b, 0) }]).slice(-10);
     DV.storage.set(EXAMS_KEY, hist);
     const d = done();
     for (const id of exam.ids) if (sc.per[id] === 100 && !d[id]) d[id] = { at: exam.finished.at, exam: true, hints: 0, solution: false };
@@ -1647,7 +1812,7 @@
       const t = byId(id);
       const pct = f.per[id];
       card.appendChild(H('section', { class: 'lab-sec lab-exres' },
-        H('h2', null, 'Вопрос ' + (i + 1) + ' · ' + pct + ' % · вес ' + w(id) + ' %'),
+        H('h2', null, 'Вопрос ' + (i + 1) + ' · ' + pct + ' % · вес ' + w(id) + ' %' + (exam.helped && exam.helped[id] ? ' · с помощью ИИ: шагов ' + exam.helped[id] : '')),
         H('p', { class: 'lab-extitle' }, t.title, ' ', chapterLink(t)),
         criteria(t, f.results[id]).lastChild,
         H('button', { type: 'button', class: 'lab-mini', onclick: () => openTask(id) }, DV.ui.icon('terminal'), pct === 100 ? 'Открыть задачу' : 'Разобрать с подсказками')));
@@ -1826,6 +1991,7 @@
         H('span', { class: 'term-where' }, E.where, E.ns),
         E.timer = H('span', { class: 'term-timer', role: 'timer', 'aria-label': 'Осталось времени экзамена', hidden: true }),
         H('span', { class: 'term-tools' },
+          E.stepBtn = H('button', { type: 'button', class: 'term-btn term-step', title: 'ИИ предложит и объяснит следующее действие, команду можно вставить в терминал (Alt+N)', onclick: () => stepOpen() }, DV.ui.icon('arrow'), H('span', { class: 'full' }, 'Следующий шаг'), H('span', { class: 'short' }, 'Шаг')),
           H('button', { type: 'button', class: 'term-btn', title: 'Очистить экран (Ctrl+L)', onclick: () => { clearScreen(); E.input.focus(); } }, 'clear'))),
       E.screen,
       keys);
@@ -1879,7 +2045,24 @@
           DV.ui.button('Спросить ИИ', { small: true, title: 'ИИ-наставник видит этот файл (Alt+I)', onclick: () => DV.assistant && DV.assistant.open(null) }))));
 
     doc.body.prepend(DV.page.skipLink(E.lab), head);
-    head.after(E.lab, E.ed);
+    E.step = H('div', { class: 'lab-step', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'lab-step-title', hidden: true, onclick: (e) => { if (e.target === E.step) stepClose(); } });
+    E.step.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        stepClose();
+      } else if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && stepS.data && stepS.data.commands.length) {
+        e.preventDefault();
+        stepApply('run');
+      }
+    });
+    head.after(E.lab, E.ed, E.step);
+    // Alt+N — «Следующий шаг» откуда угодно, кроме редактора
+    doc.addEventListener('keydown', (e) => {
+      if (e.altKey && !e.ctrlKey && !e.metaKey && (e.code === 'KeyN' || e.key === 'n' || e.key === 'т') && !editor && E.step.hidden) {
+        e.preventDefault();
+        stepOpen();
+      }
+    });
     DV.page.wireHeader(head);
 
     E.input.addEventListener('keydown', onKey);
@@ -1904,6 +2087,7 @@
     examTick();
     if (ord.busy && E.orderClock && E.orderClock.isConnected) E.orderClock.textContent = Math.round((Date.now() - ord.t0) / 1000) + ' с';
     if (xai.busy && E.xClock && E.xClock.isConnected) E.xClock.textContent = Math.round((Date.now() - xai.t0) / 1000) + ' с';
+    if (stepS.busy && E.stepClock && E.stepClock.isConnected) E.stepClock.textContent = Math.round((Date.now() - stepS.t0) / 1000) + ' с';
     if (!c || doc.hidden) return;
     c.tick(1);
     renderCluster();

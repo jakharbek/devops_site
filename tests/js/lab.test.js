@@ -329,3 +329,25 @@ test('экзамен от ИИ: план по весам доменов CNCF, с
   assert.equal(sc.per['ai-x'], 50);
   assert.ok(sc.score > 0 && sc.score < 100);
 });
+
+test('«Следующий шаг»: разбор ответа ИИ, пробный запуск на копии, размер запроса', () => {
+  const G = K.gen;
+  const st = G.parseStep(JSON.stringify({ done: false, title: 'Смотрим поды', why: 'w', commands: ['$ kubectl get po -A', '', 7], what: '', expect: '', caution: '', after: '' }));
+  assert.deepEqual(st.commands, ['kubectl get po -A'], 'приглашение «$ » снято, пустые и не строки — отброшены');
+  assert.throws(() => G.parseStep(JSON.stringify({ done: false, title: 't', commands: [] })), /нет команд/);
+  assert.equal(G.parseStep(JSON.stringify({ done: true, title: 't', commands: [] })).done, true, 'решено — можно без команд');
+  const c = K.Cluster.fresh(5);
+  const term = new K.Term(c);
+  const before = JSON.stringify(c.toJSON());
+  const ok = G.dryRun(c, term.toJSON(), ['kubectl create ns step-test', 'kubectl get ns step-test -o name']);
+  assert.ok(ok.ok, ok.problems.join('; '));
+  assert.match(ok.runs[1].out, /namespace\/step-test/, 'команды идут по порядку на одной копии');
+  assert.equal(JSON.stringify(c.toJSON()), before, 'кластер ученика не изменился');
+  const bad = G.dryRun(c, term.toJSON(), ['vim /root/a.yaml', 'docker ps']);
+  assert.equal(bad.problems.length, 2, 'редактор и неизвестная команда — замечания');
+  // heredoc одной строкой массива
+  const hd = G.dryRun(c, term.toJSON(), ["cat <<'EOF' | kubectl apply -f -\napiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: cm1\ndata:\n  a: b\nEOF"]);
+  assert.ok(hd.ok && /configmap\/cm1 created/.test(hd.runs[0].out), hd.runs[0].out + hd.runs[0].err);
+  const m = G.stepMessages({ ctx: 'x'.repeat(30000), solution: Array.from({ length: 40 }, () => 'y'.repeat(200)), exam: true, prev: Array.from({ length: 20 }, () => ({ title: 't'.repeat(300), commands: ['z'.repeat(900)] })), fix: 'f'.repeat(9000) });
+  assert.ok(m.reduce((n, x) => n + x.content.length, 0) + JSON.stringify(G.STEP_SCHEMA).length < 22000, 'запрос шага в пределах лимита');
+});
