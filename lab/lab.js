@@ -16,6 +16,7 @@
   const DV = root.DV;
   const H = DV.h;
   const K = DV.k8s;
+  const RU = (s, v) => (K.RU ? K.RU(s, v) : s); // перевод: lab/engine/i18n.js
   const doc = root.document;
   const TASKS = K.tasks.list;
   const byId = (id) => TASKS.find((t) => t.id === id) || (AI && AI.get(id)) || null;
@@ -26,9 +27,9 @@
   const EXAMS_KEY = 'lab:exams'; // история экзаменов (последние 10)
   const VERSION = 1;
   const MAX_SEGMENTS = 1500; // кусков текста на экране терминала
-  const TRACK = { cka: 'CKA', cks: 'CKS', practice: 'Практика', devops: 'DevOps' };
-  const TRACK_LONG = { cka: 'CKA · администрирование', cks: 'CKS · безопасность', practice: 'Практика · эксплуатация', devops: 'DevOps · эксплуатация' };
-  const LEVEL = ['', 'базовая', 'средняя', 'сложная'];
+  const TRACK = { cka: 'CKA', cks: 'CKS', practice: RU('Практика'), devops: 'DevOps' };
+  const TRACK_LONG = { cka: RU('CKA · администрирование'), cks: RU('CKS · безопасность'), practice: RU('Практика · эксплуатация'), devops: RU('DevOps · эксплуатация') };
+  const LEVEL = ['', RU('базовая'), RU('средняя'), RU('сложная')];
 
   /* ------------------------------ состояние ------------------------------ */
   let c = null; // кластер
@@ -103,7 +104,7 @@
   function setPrompt() {
     E.ps.textContent = pending ? '> ' : term.prompt();
     const f = term.frame;
-    E.where.textContent = f.kind === 'host' ? f.host : f.pod + ' (контейнер)';
+    E.where.textContent = f.kind === 'host' ? f.host : f.pod + RU(' (контейнер)');
     E.ns.textContent = 'namespace: ' + (term.session.ns || 'default');
     E.ns.hidden = f.kind !== 'host';
   }
@@ -327,10 +328,10 @@
   }
 
   function welcome() {
-    write('Ubuntu 24.04.3 LTS · Kubernetes ' + K.K8S_VERSION + ' · узлы: controlplane, node01, node02\n', 'dim');
-    write('Это эмулятор: kubectl, ssh, systemctl, journalctl, crictl, etcdctl, kubeadm, vim/nano и привычные утилиты.\n', 'dim');
-    write('Алиас k=kubectl, $do = --dry-run=client -o yaml, $now = --force --grace-period 0. Tab дополняет, ↑ ↓ и Ctrl+R — история.\n', 'dim');
-    write('Ещё есть helm (репозиторий https://charts.lab.local), kubectl kustomize и diff, jq, yq.\n\n', 'dim');
+    write('Ubuntu 24.04.3 LTS · Kubernetes ' + K.K8S_VERSION + RU(' · узлы: controlplane, node01, node02\n'), 'dim');
+    write(RU('Это эмулятор: kubectl, ssh, systemctl, journalctl, crictl, etcdctl, kubeadm, vim/nano и привычные утилиты.\n'), 'dim');
+    write(RU('Алиас k=kubectl, $do = --dry-run=client -o yaml, $now = --force --grace-period 0. Tab дополняет, ↑ ↓ и Ctrl+R — история.\n'), 'dim');
+    write(RU('Ещё есть helm (репозиторий https://charts.lab.local), kubectl kustomize и diff, jq, yq.\n\n'), 'dim');
   }
 
   /* =================================================================================
@@ -339,13 +340,13 @@
   function openEditor(req) {
     const nano = req.editor === 'nano';
     editor = { req, nano, text: req.text, base: req.text, reopened: false, lastErr: '', askSave: false };
-    E.edName.textContent = (req.type === 'edit' ? 'kubectl edit — ' : (nano ? 'nano ' : 'vim ')) + req.path + (req.isNew ? ' [новый файл]' : '');
-    E.edHelp.textContent = nano ? 'Ctrl+O — сохранить · Ctrl+X — выйти' : 'Esc, затем :wq — сохранить и выйти · :q! — выйти без сохранения · :w — сохранить · Ctrl+S — сохранить и выйти';
+    E.edName.textContent = (req.type === 'edit' ? 'kubectl edit — ' : (nano ? 'nano ' : 'vim ')) + req.path + (req.isNew ? RU(' [новый файл]') : '');
+    E.edHelp.textContent = nano ? RU('Ctrl+O — сохранить · Ctrl+X — выйти') : RU('Esc, затем :wq — сохранить и выйти · :q! — выйти без сохранения · :w — сохранить · Ctrl+S — сохранить и выйти');
     E.edWrite.hidden = req.type === 'edit';
     E.edText.value = req.text;
     E.edCmd.hidden = true;
     E.edCmd.value = '';
-    edMsg(req.type === 'edit' ? 'Измените объект и сохраните — kubectl применит изменения.' : '');
+    edMsg(req.type === 'edit' ? RU('Измените объект и сохраните — kubectl применит изменения.') : '');
     E.ed.hidden = false;
     doc.documentElement.classList.add('lab-editing');
     E.edText.focus();
@@ -363,7 +364,7 @@
     const v = E.edText.value.slice(0, E.edText.selectionStart);
     const line = v.split('\n').length;
     const col = v.length - v.lastIndexOf('\n');
-    E.edPos.textContent = 'стр. ' + line + ', кол. ' + col;
+    E.edPos.textContent = RU('стр. ') + line + RU(', кол. ') + col;
   }
   function closeEditor(message, isErr) {
     E.ed.hidden = true;
@@ -386,7 +387,7 @@
       E.edText.value = r.reopen;
       E.edText.setSelectionRange(0, 0);
       E.edText.scrollTop = 0;
-      edMsg('Объект не прошёл проверку — причина в комментариях вверху файла. Исправьте и сохраните ещё раз или выйдите без сохранения.', true);
+      edMsg(RU('Объект не прошёл проверку — причина в комментариях вверху файла. Исправьте и сохраните ещё раз или выйдите без сохранения.'), true);
       return;
     }
     ed.base = text;
@@ -399,13 +400,13 @@
       return;
     }
     const lines = text.split('\n').length - (text.endsWith('\n') ? 1 : 0);
-    edMsg('"' + ed.req.path + '" ' + lines + 'L, ' + text.length + 'B записано');
+    edMsg('"' + ed.req.path + '" ' + lines + 'L, ' + text.length + RU('B записано'));
   }
   function edQuit(force) {
     const ed = editor;
     const changed = E.edText.value !== ed.base;
     if (changed && !force) {
-      edMsg(ed.nano ? 'Есть несохранённые изменения. Сохранить? (Y — да, N — нет)' : 'E37: No write since last change (add ! to override)', true);
+      edMsg(ed.nano ? RU('Есть несохранённые изменения. Сохранить? (Y — да, N — нет)') : 'E37: No write since last change (add ! to override)', true);
       if (ed.nano) ed.askSave = true;
       return;
     }
@@ -418,7 +419,7 @@
     E.edCmd.value = '';
     E.edText.focus();
     if (c0 === 'wq' || c0 === 'x' || c0 === 'wq!' || c0 === 'x!') return edSave(true);
-    if (c0 === 'w' || c0 === 'w!') return editor.req.type === 'edit' ? edMsg('kubectl edit: чтобы применить изменения, выполните :wq', true) : edSave(false);
+    if (c0 === 'w' || c0 === 'w!') return editor.req.type === 'edit' ? edMsg(RU('kubectl edit: чтобы применить изменения, выполните :wq'), true) : edSave(false);
     if (c0 === 'q') return edQuit(false);
     if (c0 === 'q!' || c0 === 'qa!' || c0 === 'cq') return edQuit(true);
     if (/^\d+$/.test(c0)) {
@@ -430,7 +431,7 @@
       return;
     }
     if (c0.startsWith('set ')) return edMsg('');
-    if (c0.startsWith('%s') || c0.startsWith('s/')) return edMsg('Замена :s в эмуляторе не поддерживается — правьте текст прямо в поле.', true);
+    if (c0.startsWith('%s') || c0.startsWith('s/')) return edMsg(RU('Замена :s в эмуляторе не поддерживается — правьте текст прямо в поле.'), true);
     edMsg('E492: Not an editor command: ' + c0, true);
   }
   function edKey(e) {
@@ -485,15 +486,15 @@
    * ================================================================================= */
   function chapterLink(t) {
     if ((t.track !== 'cka' && t.track !== 'cks') || !t.chapter) return null;
-    return H('a', { href: '../' + t.track + '/index.html#ch-' + t.chapter, class: 'lab-ch' }, TRACK[t.track] + ' · глава ' + t.chapter);
+    return H('a', { href: DV.page.rootPath() + t.track + '/index.html#ch-' + t.chapter, class: 'lab-ch' }, TRACK[t.track] + RU(' · глава ') + t.chapter);
   }
   function stars(n) {
-    return H('span', { class: 'lab-stars', title: 'Сложность: ' + LEVEL[n], 'aria-label': 'Сложность: ' + LEVEL[n] }, '★'.repeat(n), H('span', { class: 'off' }, '★'.repeat(3 - n)));
+    return H('span', { class: 'lab-stars', title: RU('Сложность: ') + LEVEL[n], 'aria-label': RU('Сложность: ') + LEVEL[n] }, '★'.repeat(n), H('span', { class: 'off' }, '★'.repeat(3 - n)));
   }
   function fmtDur(ms) {
     const s = Math.max(1, Math.round(ms / 1000));
     const m = Math.floor(s / 60);
-    return m ? m + ' мин ' + (s % 60) + ' с' : s + ' с';
+    return m ? m + RU(' мин ') + (s % 60) + RU(' с') : s + RU(' с');
   }
 
   function renderSide() {
@@ -552,10 +553,10 @@
   /** Строка задачи — одна и та же в списке, в заказах и в итоге заказа. */
   function taskRow(t, d, note) {
     const st = cur.task === t.id ? 'cur' : d[t.id] ? 'ok' : '';
-    const where = t.ai ? (t.topic ? clipText(t.topic, 48) : 'от ИИ') : t.track === 'practice' ? 'Практика' : TRACK[t.track] + ' · гл. ' + t.chapter;
+    const where = t.ai ? (t.topic ? clipText(t.topic, 48) : RU('от ИИ')) : t.track === 'practice' ? RU('Практика') : TRACK[t.track] + RU(' · гл. ') + t.chapter;
     return H('li', null, H('button', { type: 'button', class: 'lab-task' + (st ? ' ' + st : ''), 'data-id': t.id, onclick: () => openTask(t.id) },
       H('span', { class: 'mark', 'aria-hidden': 'true' }, st === 'ok' ? DV.ui.icon('check') : null),
-      H('span', { class: 'txt' }, H('b', null, t.title), H('small', null, where + ' · ~' + t.minutes + ' мин' + (st === 'cur' ? ' · идёт' : st === 'ok' ? ' · решена' : '') + (note ? ' · ' + note : ''))),
+      H('span', { class: 'txt' }, H('b', null, t.title), H('small', null, where + ' · ~' + t.minutes + RU(' мин') + (st === 'cur' ? RU(' · идёт') : st === 'ok' ? RU(' · решена') : '') + (note ? ' · ' + note : ''))),
       stars(t.level)));
   }
 
@@ -563,51 +564,51 @@
     const d = done();
     const wrap = H('div', { class: 'lab-list' });
     wrap.appendChild(H('div', { class: 'lab-intro' },
-      H('span', { class: 'kicker' }, 'Эмулятор Kubernetes ' + K.K8S_VERSION),
-      H('h1', null, 'Почините кластер'),
-      H('p', null, 'Кластер из трёх узлов работает прямо в браузере. Выберите задачу — кластер сломается так, как в ней описано. Найдите причину в терминале, исправьте и нажмите «Проверить». Как на экзамене: никаких вариантов ответа, только командная строка.')));
+      H('span', { class: 'kicker' }, RU('Эмулятор Kubernetes ') + K.K8S_VERSION),
+      H('h1', null, RU('Почините кластер')),
+      H('p', null, RU('Кластер из трёх узлов работает прямо в браузере. Выберите задачу — кластер сломается так, как в ней описано. Найдите причину в терминале, исправьте и нажмите «Проверить». Как на экзамене: никаких вариантов ответа, только командная строка.'))));
     const freeActive = cur.task === null;
     wrap.appendChild(H('button', { type: 'button', class: 'lab-free' + (freeActive ? ' on' : ''), onclick: () => openTask('__free') },
       DV.ui.icon('terminal'),
-      H('span', null, H('b', null, 'Свободный режим'), H('small', null, freeActive ? 'Идёт сейчас: чистый кластер без задачи' : 'Чистый кластер — пробуйте что угодно'))));
+      H('span', null, H('b', null, RU('Свободный режим')), H('small', null, freeActive ? RU('Идёт сейчас: чистый кластер без задачи') : RU('Чистый кластер — пробуйте что угодно')))));
     wrap.appendChild(H('button', { type: 'button', class: 'lab-free lab-exbtn', onclick: () => openTask('__exam') },
       DV.ui.icon('clock'),
-      H('span', null, H('b', null, 'Пробный экзамен'), H('small', null, exam && exam.finished ? 'Итог: ' + exam.finished.score + ' % — посмотреть разбор' : xai.busy ? 'ИИ составляет экзамен: ' + xai.step : xready ? 'Экзамен от ИИ готов: ' + TRACK[xready.track] + ', ' + xready.ids.length + ' вопросов — начать' : 'CKA или CKS: из встроенных задач или новый от ИИ, таймер, итог в процентах'))));
+      H('span', null, H('b', null, RU('Пробный экзамен')), H('small', null, exam && exam.finished ? RU('Итог: ') + exam.finished.score + RU(' % — посмотреть разбор') : xai.busy ? RU('ИИ составляет экзамен: ') + xai.step : xready ? RU('Экзамен от ИИ готов: ') + TRACK[xready.track] + ', ' + xready.ids.length + RU(' вопросов — начать') : RU('CKA или CKS: из встроенных задач или новый от ИИ, таймер, итог в процентах')))));
     wrap.appendChild(H('button', { type: 'button', class: 'lab-free lab-exbtn', onclick: () => openTask('__order') },
       DV.ui.icon('order'),
-      H('span', null, H('b', null, 'Заказать задачи у ИИ'), H('small', null, ord.busy ? 'Идёт заказ: ' + ord.step : 'CKA, CKS или DevOps: темы, сложность, количество и ваши пожелания'))));
+      H('span', null, H('b', null, RU('Заказать задачи у ИИ')), H('small', null, ord.busy ? RU('Идёт заказ: ') + ord.step : RU('CKA, CKS или DevOps: темы, сложность, количество и ваши пожелания')))));
 
     const ordered = orderedTasks();
     const { source, filter } = listPref;
     const pool = source === 'ordered' ? ordered : TASKS;
     // источник: вкладки над направлениями
-    const src = H('div', { class: 'lab-src', role: 'tablist', 'aria-label': 'Источник задач' });
-    for (const [k, label, n] of [['builtin', 'Встроенные', TASKS.length], ['ordered', 'Заказанные у ИИ', ordered.length]]) {
+    const src = H('div', { class: 'lab-src', role: 'tablist', 'aria-label': RU('Источник задач') });
+    for (const [k, label, n] of [['builtin', RU('Встроенные'), TASKS.length], ['ordered', RU('Заказанные у ИИ'), ordered.length]]) {
       const on = source === k;
       const solvedK = (k === 'ordered' ? ordered : TASKS).filter((t) => d[t.id]).length;
       src.appendChild(H('button', { type: 'button', role: 'tab', 'aria-selected': String(on), tabindex: on ? '0' : '-1', 'data-source': k,
         onclick: () => setList({ source: k }),
         onkeydown: (e) => { if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') { e.preventDefault(); setList({ source: k === 'builtin' ? 'ordered' : 'builtin' }); const b = document.querySelector('.lab-src [aria-selected="true"]'); if (b) b.focus(); } } },
-        H('b', null, label), H('small', null, n ? solvedK + ' из ' + n + ' решено' : 'пока нет'), H('span', { class: 'n' }, n)));
+        H('b', null, label), H('small', null, n ? solvedK + RU(' из ') + n + RU(' решено') : RU('пока нет')), H('span', { class: 'n' }, n)));
     }
     wrap.appendChild(src);
     // направления внутри источника
-    const bar = H('div', { class: 'lab-filter', role: 'group', 'aria-label': 'Направление' });
-    for (const [k, label] of [['all', 'Все'], ['cka', 'CKA'], ['cks', 'CKS'], ['practice', source === 'ordered' ? 'DevOps' : 'Практика']]) {
+    const bar = H('div', { class: 'lab-filter', role: 'group', 'aria-label': RU('Направление') });
+    for (const [k, label] of [['all', RU('Все')], ['cka', 'CKA'], ['cks', 'CKS'], ['practice', source === 'ordered' ? 'DevOps' : RU('Практика')]]) {
       const n = k === 'all' ? pool.length : pool.filter((t) => trackOf(t) === k).length;
       bar.appendChild(H('button', { type: 'button', 'aria-pressed': String(filter === k), disabled: k !== 'all' && !n && filter !== k, onclick: () => setList({ filter: k }) }, label, H('span', null, n)));
     }
     const shown = pool.filter((t) => filter === 'all' || trackOf(t) === filter);
-    wrap.appendChild(H('div', { class: 'lab-listhead' }, bar, H('span', { class: 'lab-score' }, 'Решено ', H('b', null, shown.filter((t) => d[t.id]).length), ' из ', shown.length)));
+    wrap.appendChild(H('div', { class: 'lab-listhead' }, bar, H('span', { class: 'lab-score' }, RU('Решено '), H('b', null, shown.filter((t) => d[t.id]).length), RU(' из '), shown.length)));
 
     if (source === 'ordered') {
       const os = ordersSection(d, filter);
       if (os) wrap.appendChild(os);
       else wrap.appendChild(H('div', { class: 'lab-empty' },
-        H('b', null, orders.length ? 'В этом направлении заказанных задач нет' : 'Заказанных задач пока нет'),
-        H('p', null, 'ИИ составит задачи под выбранные темы, сложность и ваши пожелания, а эмулятор проверит каждую, прежде чем показать. Без ИИ можно подобрать задачи из встроенного набора.'),
-        H('div', { class: 'lab-actions' }, DV.ui.button('Заказать задачи у ИИ', { kind: 'primary', small: true, onclick: () => openTask('__order') }),
-          orders.length ? DV.ui.button('Все направления', { small: true, onclick: () => setList({ filter: 'all' }) }) : null)));
+        H('b', null, orders.length ? RU('В этом направлении заказанных задач нет') : RU('Заказанных задач пока нет')),
+        H('p', null, RU('ИИ составит задачи под выбранные темы, сложность и ваши пожелания, а эмулятор проверит каждую, прежде чем показать. Без ИИ можно подобрать задачи из встроенного набора.')),
+        H('div', { class: 'lab-actions' }, DV.ui.button(RU('Заказать задачи у ИИ'), { kind: 'primary', small: true, onclick: () => openTask('__order') }),
+          orders.length ? DV.ui.button(RU('Все направления'), { small: true, onclick: () => setList({ filter: 'all' }) }) : null)));
       return wrap;
     }
     for (const tr of ['cka', 'cks', 'practice']) {
@@ -620,19 +621,19 @@
   }
 
   function back() {
-    return H('button', { type: 'button', class: 'lab-back', onclick: () => openTask(null) }, '← Все задачи');
+    return H('button', { type: 'button', class: 'lab-back', onclick: () => openTask(null) }, RU('← Все задачи'));
   }
 
   function freeCard() {
     const active = cur.task === null;
     return H('div', { class: 'lab-card' },
       back(),
-      H('span', { class: 'kicker' }, 'Без задачи'),
-      H('h1', null, 'Свободный режим'),
-      H('div', { class: 'lab-story', html: '<p>Чистый кластер: <code>controlplane</code> и два рабочих узла <code>node01</code>, <code>node02</code>, CoreDNS, ingress-nginx (NodePort 30080), metrics-server и local-path для томов. Создавайте, ломайте и чините что угодно.</p><p>С чего начать:</p><ul><li><code>k get nodes -o wide</code>, <code>k get po -A</code></li><li><code>k create deploy web --image=nginx:1.27 --replicas=3</code>, затем <code>k expose deploy web --port=80</code></li><li><code>ssh node01</code>, <code>systemctl status kubelet</code>, <code>crictl ps</code></li><li><code>cat /etc/kubernetes/manifests/kube-apiserver.yaml</code></li></ul>' }),
+      H('span', { class: 'kicker' }, RU('Без задачи')),
+      H('h1', null, RU('Свободный режим')),
+      H('div', { class: 'lab-story', html: RU('<p>Чистый кластер: <code>controlplane</code> и два рабочих узла <code>node01</code>, <code>node02</code>, CoreDNS, ingress-nginx (NodePort 30080), metrics-server и local-path для томов. Создавайте, ломайте и чините что угодно.</p><p>С чего начать:</p><ul><li><code>k get nodes -o wide</code>, <code>k get po -A</code></li><li><code>k create deploy web --image=nginx:1.27 --replicas=3</code>, затем <code>k expose deploy web --port=80</code></li><li><code>ssh node01</code>, <code>systemctl status kubelet</code>, <code>crictl ps</code></li><li><code>cat /etc/kubernetes/manifests/kube-apiserver.yaml</code></li></ul>') }),
       active
-        ? H('div', { class: 'lab-actions' }, resetBtn('Сбросить кластер'))
-        : H('div', { class: 'lab-actions' }, DV.ui.button('Перейти в свободный режим', { kind: 'primary', onclick: () => start(null) }), H('p', { class: 'lab-note' }, 'Текущая задача будет остановлена, кластер — пересоздан.')));
+        ? H('div', { class: 'lab-actions' }, resetBtn(RU('Сбросить кластер')))
+        : H('div', { class: 'lab-actions' }, DV.ui.button(RU('Перейти в свободный режим'), { kind: 'primary', onclick: () => start(null) }), H('p', { class: 'lab-note' }, RU('Текущая задача будет остановлена, кластер — пересоздан.'))));
   }
 
   function taskCard(t) {
@@ -641,23 +642,23 @@
     const card = H('div', { class: 'lab-card' });
     card.append(...[
       back(),
-      H('div', { class: 'lab-meta' }, t.ai ? H('span', { class: 'kicker' }, 'Задача от ИИ · ' + TRACK[t.track]) : chapterLink(t) || H('span', { class: 'kicker' }, 'Практика'), H('span', null, '~' + t.minutes + ' мин'), stars(t.level)),
+      H('div', { class: 'lab-meta' }, t.ai ? H('span', { class: 'kicker' }, RU('Задача от ИИ · ') + TRACK[t.track]) : chapterLink(t) || H('span', { class: 'kicker' }, RU('Практика')), H('span', null, '~' + t.minutes + RU(' мин')), stars(t.level)),
       t.ai && t.topic ? H('p', { class: 'lab-topic' }, t.topic) : null,
       H('h1', null, t.title),
       H('div', { class: 'lab-story', html: t.story })
     ].filter(Boolean)); // native append пишет null текстом
-    if (d) card.appendChild(H('p', { class: 'lab-solved' }, DV.ui.icon('check'), 'Решена' + (d.ms ? ' за ' + fmtDur(d.ms) : '') + (d.hints ? ', подсказок: ' + d.hints : '') + (d.solution ? ', с решением' : '')));
+    if (d) card.appendChild(H('p', { class: 'lab-solved' }, DV.ui.icon('check'), RU('Решена') + (d.ms ? RU(' за ') + fmtDur(d.ms) : '') + (d.hints ? RU(', подсказок: ') + d.hints : '') + (d.solution ? RU(', с решением') : '')));
     if (!active) {
       card.appendChild(H('div', { class: 'lab-actions' },
-        DV.ui.button(d ? 'Решить ещё раз' : 'Начать задачу', { kind: 'primary', icon: 'terminal', onclick: () => start(t.id) }),
-        H('p', { class: 'lab-note' }, cur.task || segments.length ? 'Кластер будет пересоздан и сломан под эту задачу; текущие изменения пропадут.' : 'Кластер будет создан и сломан под эту задачу.')));
+        DV.ui.button(d ? RU('Решить ещё раз') : RU('Начать задачу'), { kind: 'primary', icon: 'terminal', onclick: () => start(t.id) }),
+        H('p', { class: 'lab-note' }, cur.task || segments.length ? RU('Кластер будет пересоздан и сломан под эту задачу; текущие изменения пропадут.') : RU('Кластер будет создан и сломан под эту задачу.'))));
       card.appendChild(criteria(t, null));
       return card;
     }
-    const checkBtn = DV.ui.button(cur.checking ? 'ИИ проверяет…' : 'Проверить', { kind: 'primary', icon: 'check', onclick: () => check(t) });
+    const checkBtn = DV.ui.button(cur.checking ? RU('ИИ проверяет…') : RU('Проверить'), { kind: 'primary', icon: 'check', onclick: () => check(t) });
     checkBtn.classList.add('lab-check');
     checkBtn.disabled = !!cur.checking;
-    card.appendChild(H('div', { class: 'lab-actions' }, checkBtn, cur.checking ? H('button', { type: 'button', class: 'lab-mini', onclick: () => cur.checking && cur.checking.abort.abort() }, 'Отменить проверку ИИ') : resetBtn('Начать заново')));
+    card.appendChild(H('div', { class: 'lab-actions' }, checkBtn, cur.checking ? H('button', { type: 'button', class: 'lab-mini', onclick: () => cur.checking && cur.checking.abort.abort() }, RU('Отменить проверку ИИ')) : resetBtn(RU('Начать заново'))));
     card.appendChild(modeSwitch());
     if (cur.solvedAt) card.appendChild(solvedBanner(t));
     const res = cur.results;
@@ -667,7 +668,7 @@
     if (res && res.ai && res.facts) card.appendChild(factsBox(t, res.facts));
     card.appendChild(hintsBox(t));
     card.appendChild(solutionBox(t));
-    if (t.explain && (cur.solvedAt || cur.solution)) card.appendChild(H('section', { class: 'lab-sec' }, H('h2', null, 'Разбор'), H('div', { class: 'lab-story', html: t.explain })));
+    if (t.explain && (cur.solvedAt || cur.solution)) card.appendChild(H('section', { class: 'lab-sec' }, H('h2', null, RU('Разбор')), H('div', { class: 'lab-story', html: t.explain })));
     return card;
   }
 
@@ -679,9 +680,9 @@
       ul.appendChild(H('li', { class: st },
         H('span', { class: 'dot', 'aria-hidden': 'true' }, st === 'ok' ? DV.ui.icon('check') : st === 'bad' ? '×' : ''),
         H('span', null, ch.text, r && !r.ok && r.why ? H('small', null, r.why) : null),
-        H('span', { class: 'sr' }, st === 'ok' ? ' — выполнено' : st === 'bad' ? ' — не выполнено' : '')));
+        H('span', { class: 'sr' }, st === 'ok' ? RU(' — выполнено') : st === 'bad' ? RU(' — не выполнено') : '')));
     });
-    return H('section', { class: 'lab-sec' + (results && results.stale ? ' stale' : '') }, H('h2', null, results && results.ai ? 'Критерии — оценка ИИ' : 'Что проверяется', results && results.stale ? H('small', null, 'кластер изменился — проверьте снова') : null), ul);
+    return H('section', { class: 'lab-sec' + (results && results.stale ? ' stale' : '') }, H('h2', null, results && results.ai ? RU('Критерии — оценка ИИ') : RU('Что проверяется'), results && results.stale ? H('small', null, RU('кластер изменился — проверьте снова')) : null), ul);
   }
   function markStale() {
     if (cur.results && !cur.results.stale) {
@@ -691,25 +692,25 @@
   }
 
   function hintsBox(t) {
-    const box = H('section', { class: 'lab-sec' }, H('h2', null, 'Подсказки'));
+    const box = H('section', { class: 'lab-sec' }, H('h2', null, RU('Подсказки')));
     const ol = H('ol', { class: 'lab-hints' });
     for (let i = 0; i < Math.min(cur.hints, t.hints.length); i++) ol.appendChild(H('li', { html: t.hints[i] }));
     if (cur.hints) box.appendChild(ol);
     if (cur.hints < t.hints.length) {
-      box.appendChild(DV.ui.button(cur.hints ? 'Следующая подсказка (' + (cur.hints + 1) + ' из ' + t.hints.length + ')' : 'Показать подсказку (1 из ' + t.hints.length + ')', { small: true, onclick: () => {
+      box.appendChild(DV.ui.button(cur.hints ? RU('Следующая подсказка (') + (cur.hints + 1) + RU(' из ') + t.hints.length + ')' : RU('Показать подсказку (1 из ') + t.hints.length + ')', { small: true, onclick: () => {
         cur.hints += 1;
         save();
         renderTask();
       } }));
-    } else box.appendChild(H('p', { class: 'lab-note' }, 'Это все подсказки.'));
+    } else box.appendChild(H('p', { class: 'lab-note' }, RU('Это все подсказки.')));
     return box;
   }
 
   function solutionBox(t) {
-    const box = H('section', { class: 'lab-sec' }, H('h2', null, 'Решение'));
+    const box = H('section', { class: 'lab-sec' }, H('h2', null, RU('Решение')));
     if (!cur.solution) {
-      box.appendChild(H('p', { class: 'lab-note' }, 'Сначала попробуйте сами: на экзамене решения не будет. Задача, решённая с подсказкой из решения, отмечается.'));
-      box.appendChild(DV.ui.button('Показать решение', { small: true, onclick: () => {
+      box.appendChild(H('p', { class: 'lab-note' }, RU('Сначала попробуйте сами: на экзамене решения не будет. Задача, решённая с подсказкой из решения, отмечается.')));
+      box.appendChild(DV.ui.button(RU('Показать решение'), { small: true, onclick: () => {
         cur.solution = true;
         save();
         renderTask();
@@ -721,11 +722,11 @@
       list.appendChild(H('li', null,
         H('pre', null, H('code', null, cmd)),
         H('div', { class: 'lab-sol-act' },
-          H('button', { type: 'button', class: 'lab-mini', onclick: () => typeIn(cmd, true), title: 'Вставить в строку терминала' }, DV.ui.icon('terminal'), 'В терминал'),
-          H('button', { type: 'button', class: 'lab-mini', onclick: async () => DV.ui.toast((await DV.ui.copyText(cmd)) ? 'Скопировано' : 'Не удалось скопировать') }, DV.ui.icon('copy'), 'Копировать'))));
+          H('button', { type: 'button', class: 'lab-mini', onclick: () => typeIn(cmd, true), title: RU('Вставить в строку терминала') }, DV.ui.icon('terminal'), RU('В терминал')),
+          H('button', { type: 'button', class: 'lab-mini', onclick: async () => DV.ui.toast((await DV.ui.copyText(cmd)) ? RU('Скопировано') : RU('Не удалось скопировать')) }, DV.ui.icon('copy'), RU('Копировать')))));
     }
     box.appendChild(list);
-    box.appendChild(H('p', { class: 'lab-note' }, 'Команда из решения встаёт в строку ввода — нажмите Enter в терминале, чтобы выполнить её.'));
+    box.appendChild(H('p', { class: 'lab-note' }, RU('Команда из решения встаёт в строку ввода — нажмите Enter в терминале, чтобы выполнить её.')));
     return box;
   }
 
@@ -735,9 +736,9 @@
     const d = done();
     const next = list.slice(i + 1).concat(list.slice(0, i)).find((x) => !d[x.id]);
     return H('div', { class: 'lab-win', role: 'status' },
-      H('b', null, 'Задача решена'),
-      H('p', null, (d[t.id] && d[t.id].by === 'ai' ? 'ИИ засчитал решение за ' : 'Все критерии выполнены за ') + fmtDur(cur.solvedAt - cur.started) + (cur.hints ? ', подсказок: ' + cur.hints : '') + (cur.solution ? ', с решением' : '') + '.'),
-      next ? DV.ui.button('Следующая: ' + next.title, { small: true, icon: 'arrow', onclick: () => openTask(next.id) }) : H('p', null, 'Вы решили все задачи эмулятора.'));
+      H('b', null, RU('Задача решена')),
+      H('p', null, (d[t.id] && d[t.id].by === 'ai' ? RU('ИИ засчитал решение за ') : RU('Все критерии выполнены за ')) + fmtDur(cur.solvedAt - cur.started) + (cur.hints ? RU(', подсказок: ') + cur.hints : '') + (cur.solution ? RU(', с решением') : '') + '.'),
+      next ? DV.ui.button(RU('Следующая: ') + next.title, { small: true, icon: 'arrow', onclick: () => openTask(next.id) }) : H('p', null, RU('Вы решили все задачи эмулятора.')));
   }
 
   function resetBtn(label) {
@@ -749,7 +750,7 @@
         return;
       }
       armed = Date.now();
-      b.lastChild.textContent = 'Нажмите ещё раз — кластер пересоздастся';
+      b.lastChild.textContent = RU('Нажмите ещё раз — кластер пересоздастся');
       setTimeout(() => {
         if (b.isConnected) b.lastChild.textContent = label;
       }, 4000);
@@ -782,7 +783,7 @@
     pending = '';
     clearScreen();
     welcome();
-    if (t) write('Задача: ' + t.title + '\n\n', 'a-blue');
+    if (t) write(RU('Задача: ') + t.title + '\n\n', 'a-blue');
     setPrompt();
     viewTask = t ? t.id : '__free';
     renderSide();
@@ -831,17 +832,17 @@
         try {
           AI.set(it.id, G.compile(it.spec, { id: it.id, track: o.track }));
         } catch (e) {
-          console.warn('[lab] заказанная задача не читается', it.id, e);
+          console.warn(RU('[lab] заказанная задача не читается'), it.id, e);
         }
       }
     }
   }
   function saveOrders() {
-    if (!DV.storage.set(ORDERS_KEY, orders.slice(-MAX_ORDERS))) DV.ui.toast('Не удалось сохранить заказ: хранилище браузера переполнено');
+    if (!DV.storage.set(ORDERS_KEY, orders.slice(-MAX_ORDERS))) DV.ui.toast(RU('Не удалось сохранить заказ: хранилище браузера переполнено'));
   }
   const saveForm = () => DV.storage.set(ORDER_KEY, form);
   const checkMode = () => (DV.storage.get(MODE_KEY, 'auto') === 'emu' ? 'emu' : 'auto');
-  const fmtWhen = (at) => new Date(at).toLocaleString('ru-RU', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' });
+  const fmtWhen = (at) => new Date(at).toLocaleString(K.i18n.locale, { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' });
   const orderTitles = () => orders.flatMap((o) => o.items.map((it) => (it.spec ? it.spec.title : (byId(it.ref) || {}).title)).filter(Boolean));
 
   /** Сегментированный переключатель: [[значение, подпись]], текущее, onchange. */
@@ -856,33 +857,33 @@
   function orderCard() {
     const tr = G.TRACKS[form.track];
     const card = H('div', { class: 'lab-card lab-order' }, back(),
-      H('span', { class: 'kicker' }, 'ИИ-наставник'),
-      H('h1', null, 'Заказать задачи'),
-      H('div', { class: 'lab-story', html: '<p>ИИ составит задачи под ваш запрос: поломку, условие, проверки, подсказки и решение. Прежде чем показать задачу, эмулятор прогоняет её сам: поломка действительно ломает, а эталонное решение проходит все проверки. Не прошедшие задачи ИИ исправляет один раз, остальные отбрасываются.</p>' }));
+      H('span', { class: 'kicker' }, RU('ИИ-наставник')),
+      H('h1', null, RU('Заказать задачи')),
+      H('div', { class: 'lab-story', html: RU('<p>ИИ составит задачи под ваш запрос: поломку, условие, проверки, подсказки и решение. Прежде чем показать задачу, эмулятор прогоняет её сам: поломка действительно ломает, а эталонное решение проходит все проверки. Не прошедшие задачи ИИ исправляет один раз, остальные отбрасываются.</p>') }));
     const reform = (patch) => {
       Object.assign(form, patch);
       if (!ord.edited) form.prompt = '';
       saveForm();
       renderTask();
     };
-    card.appendChild(seg('Направление', Object.keys(G.TRACKS).map((k) => [k, G.TRACKS[k].label]), form.track, (v) => reform({ track: v, topics: [] })));
-    const chips = H('div', { class: 'lab-chips', role: 'group', 'aria-label': 'Темы' });
+    card.appendChild(seg(RU('Направление'), Object.keys(G.TRACKS).map((k) => [k, G.TRACKS[k].label]), form.track, (v) => reform({ track: v, topics: [] })));
+    const chips = H('div', { class: 'lab-chips', role: 'group', 'aria-label': RU('Темы') });
     for (const [id, label] of tr.topics) {
       const on = form.topics.includes(id);
       chips.appendChild(H('button', { type: 'button', 'aria-pressed': String(on), onclick: () => reform({ topics: on ? form.topics.filter((x) => x !== id) : form.topics.concat(id) }) }, label));
     }
-    card.appendChild(H('div', { class: 'lab-field' }, H('span', { class: 'lab-flabel' }, 'Темы', H('small', null, form.topics.length ? 'выбрано: ' + form.topics.length : 'не выбраны — любые')), chips));
-    card.appendChild(seg('Сложность', [[1, '★ базовая'], [2, '★★ средняя'], [3, '★★★ сложная']], form.level, (v) => reform({ level: v })));
-    card.appendChild(seg('Сколько задач', [1, 2, 3, 4, 5].map((n) => [n, String(n)]), form.count, (v) => reform({ count: v })));
-    const note = H('textarea', { class: 'lab-input', rows: 3, maxlength: 1500, placeholder: 'Например: как на экзамене, с ловушкой в YAML; больше про NetworkPolicy и DNS; задачи на узел node01', 'aria-label': 'Пожелания и заметки' });
+    card.appendChild(H('div', { class: 'lab-field' }, H('span', { class: 'lab-flabel' }, RU('Темы'), H('small', null, form.topics.length ? RU('выбрано: ') + form.topics.length : RU('не выбраны — любые'))), chips));
+    card.appendChild(seg(RU('Сложность'), [[1, RU('★ базовая')], [2, RU('★★ средняя')], [3, RU('★★★ сложная')]], form.level, (v) => reform({ level: v })));
+    card.appendChild(seg(RU('Сколько задач'), [1, 2, 3, 4, 5].map((n) => [n, String(n)]), form.count, (v) => reform({ count: v })));
+    const note = H('textarea', { class: 'lab-input', rows: 3, maxlength: 1500, placeholder: RU('Например: как на экзамене, с ловушкой в YAML; больше про NetworkPolicy и DNS; задачи на узел node01'), 'aria-label': RU('Пожелания и заметки') });
     note.value = form.note;
     note.addEventListener('input', () => {
       form.note = note.value;
       if (!ord.edited) prompt.value = G.requestText(form, orderTitles());
       saveForm();
     });
-    card.appendChild(H('label', { class: 'lab-field' }, H('span', { class: 'lab-flabel' }, 'Пожелания и заметки'), note));
-    const prompt = H('textarea', { class: 'lab-input mono', rows: 7, maxlength: 4000, 'aria-label': 'Текст запроса для ИИ' });
+    card.appendChild(H('label', { class: 'lab-field' }, H('span', { class: 'lab-flabel' }, RU('Пожелания и заметки')), note));
+    const prompt = H('textarea', { class: 'lab-input mono', rows: 7, maxlength: 4000, 'aria-label': RU('Текст запроса для ИИ') });
     prompt.value = ord.edited && form.prompt ? form.prompt : G.requestText(form, orderTitles());
     prompt.addEventListener('input', () => {
       ord.edited = true;
@@ -894,14 +895,14 @@
       form.prompt = '';
       prompt.value = G.requestText(form, orderTitles());
       saveForm();
-    } }, DV.ui.icon('reset'), 'Собрать заново по форме');
+    } }, DV.ui.icon('reset'), RU('Собрать заново по форме'));
     card.appendChild(H('details', { class: 'lab-prompt', open: ord.edited || null },
-      H('summary', null, 'Текст запроса для ИИ'),
-      H('p', { class: 'lab-note' }, 'Его можно переписать своими словами. Правила формата и возможности эмулятора ИИ получает отдельно — их менять не нужно.'),
+      H('summary', null, RU('Текст запроса для ИИ')),
+      H('p', { class: 'lab-note' }, RU('Его можно переписать своими словами. Правила формата и возможности эмулятора ИИ получает отдельно — их менять не нужно.')),
       prompt, resetPrompt));
-    const go = DV.ui.button(ord.busy ? 'Идёт заказ…' : 'Заказать задачи', { kind: 'primary', icon: 'arrow', onclick: () => orderAI(prompt.value) });
+    const go = DV.ui.button(ord.busy ? RU('Идёт заказ…') : RU('Заказать задачи'), { kind: 'primary', icon: 'arrow', onclick: () => orderAI(prompt.value) });
     go.disabled = ord.busy;
-    const fromBank = DV.ui.button('Подобрать из встроенных', { onclick: () => orderBank() });
+    const fromBank = DV.ui.button(RU('Подобрать из встроенных'), { onclick: () => orderBank() });
     fromBank.disabled = ord.busy;
     card.appendChild(H('div', { class: 'lab-actions' }, go, fromBank));
     E.orderMsg = H('div', { class: 'lab-omsg', 'aria-live': 'polite' });
@@ -915,11 +916,11 @@
     if (!box) return;
     box.textContent = '';
     if (ord.busy) {
-      E.orderClock = H('span', { class: 'lab-oclock' }, Math.round((Date.now() - ord.t0) / 1000) + ' с');
+      E.orderClock = H('span', { class: 'lab-oclock' }, Math.round((Date.now() - ord.t0) / 1000) + RU(' с'));
       box.appendChild(H('div', { class: 'lab-obusy' },
         H('span', { class: 'lab-spin', 'aria-hidden': 'true' }),
         H('span', null, H('b', null, ord.step), E.orderClock),
-        H('button', { type: 'button', class: 'lab-mini', onclick: () => ord.abort && ord.abort.abort() }, 'Отменить')));
+        H('button', { type: 'button', class: 'lab-mini', onclick: () => ord.abort && ord.abort.abort() }, RU('Отменить'))));
       return;
     }
     const m = ord.msg;
@@ -931,8 +932,8 @@
     }
     if (m.offline) {
       kids.push(H('div', { class: 'lab-actions' },
-        DV.ui.button('Как запустить ИИ-наставника', { small: true, onclick: () => DV.assistant && DV.assistant.open(null) }),
-        DV.ui.button('Подобрать из встроенных', { small: true, kind: 'primary', onclick: () => orderBank() })));
+        DV.ui.button(RU('Как запустить ИИ-наставника'), { small: true, onclick: () => DV.assistant && DV.assistant.open(null) }),
+        DV.ui.button(RU('Подобрать из встроенных'), { small: true, kind: 'primary', onclick: () => orderBank() })));
     }
     box.appendChild(H('div', { class: 'lab-omsg-box ' + (m.kind || '') }, kids));
     // готовый заказ — теми же строками, что и в списке «Заказанные у ИИ»
@@ -940,8 +941,8 @@
     if (o) {
       const rows = orderList(o, done(), m.notes);
       if (rows) box.appendChild(H('div', { class: 'lab-obatch lab-obatch-new' }, orderHead(o, false), rows,
-        H('div', { class: 'lab-actions' }, DV.ui.button('Начать с первой', { kind: 'primary', small: true, onclick: () => openTask(o.items[0].id || o.items[0].ref) }),
-          DV.ui.button('Все заказанные задачи', { small: true, onclick: () => { Object.assign(listPref, { source: 'ordered', filter: 'all' }); DV.storage.set(LIST_KEY, listPref); openTask(null); } }))));
+        H('div', { class: 'lab-actions' }, DV.ui.button(RU('Начать с первой'), { kind: 'primary', small: true, onclick: () => openTask(o.items[0].id || o.items[0].ref) }),
+          DV.ui.button(RU('Все заказанные задачи'), { small: true, onclick: () => { Object.assign(listPref, { source: 'ordered', filter: 'all' }); DV.storage.set(LIST_KEY, listPref); openTask(null); } }))));
     }
   }
   function orderStep(text) {
@@ -957,34 +958,34 @@
     const snapshot = Object.assign({}, form);
     ord.msg = null;
     if (!DV.assistant || !DV.assistant.complete) {
-      ord.msg = { kind: 'bad', title: 'ИИ-наставник не загрузился', text: 'Обновите страницу или подберите задачи из встроенного набора.', offline: true };
+      ord.msg = { kind: 'bad', title: RU('ИИ-наставник не загрузился'), text: RU('Обновите страницу или подберите задачи из встроенного набора.'), offline: true };
       return renderTask();
     }
     ord.busy = true;
     ord.t0 = Date.now();
     ord.abort = new AbortController();
-    ord.step = 'Проверяю, запущен ли ИИ-наставник…';
+    ord.step = RU('Проверяю, запущен ли ИИ-наставник…');
     renderTask();
     const signal = ord.abort.signal;
     try {
       const st = DV.assistant.ping ? await DV.assistant.ping() : { online: true };
       if (!st.online) {
-        ord.msg = { kind: 'off', title: 'ИИ-наставник не запущен', text: st.forbidden ? 'Сервер работает, но не разрешает этот сайт. Откройте панель наставника — там команда запуска с нужным адресом.' : 'Задачи составляет ИИ через локальный claude-server. Запустите его (инструкция — в панели наставника) или возьмите задачи из встроенного набора.', offline: true };
+        ord.msg = { kind: 'off', title: RU('ИИ-наставник не запущен'), text: st.forbidden ? RU('Сервер работает, но не разрешает этот сайт. Откройте панель наставника — там команда запуска с нужным адресом.') : RU('Задачи составляет ИИ через локальный claude-server. Запустите его (инструкция — в панели наставника) или возьмите задачи из встроенного набора.'), offline: true };
         return;
       }
-      orderStep('ИИ составляет задачи…');
+      orderStep(RU('ИИ составляет задачи…'));
       const text = await DV.assistant.complete(G.messages(request), { jsonSchema: G.SCHEMA, signal });
       const raws = G.parse(text).slice(0, Math.max(snapshot.count, 1));
-      if (!raws.length) throw new SyntaxError('пустой список задач');
+      if (!raws.length) throw new SyntaxError(RU('пустой список задач'));
       const results = [];
       for (let i = 0; i < raws.length; i++) {
-        orderStep('Эмулятор прогоняет задачу ' + (i + 1) + ' из ' + raws.length + '…');
+        orderStep(RU('Эмулятор прогоняет задачу ') + (i + 1) + RU(' из ') + raws.length + '…');
         await yieldUI();
         results.push(checkRaw(raws[i], snapshot, i));
       }
       const bad = results.filter((r) => !r.ok);
       if (bad.length) {
-        orderStep('ИИ исправляет ' + bad.length + ' ' + G.plural(bad.length, 'задачу', 'задачи', 'задач') + ' по замечаниям эмулятора…');
+        orderStep(RU('ИИ исправляет ') + bad.length + ' ' + G.plural(bad.length, RU('задачу'), RU('задачи'), RU('задач')) + RU(' по замечаниям эмулятора…'));
         await Promise.all(bad.map(async (r) => {
           try {
             const fixed = G.parse(await DV.assistant.complete(G.fixMessages(request, r.raw, r.errors), { jsonSchema: G.SCHEMA, signal }))[0];
@@ -995,14 +996,14 @@
             else r.errors = again.errors;
           } catch (e) {
             if (e.name === 'AbortError') throw e;
-            r.errors = r.errors.concat('исправление не удалось: ' + (e.message || e));
+            r.errors = r.errors.concat(RU('исправление не удалось: ') + (e.message || e));
           }
         }));
       }
       const good = results.filter((r) => r.ok);
       const dropped = results.filter((r) => !r.ok);
       if (!good.length) {
-        ord.msg = { kind: 'bad', title: 'Ни одна задача не прошла проверку эмулятора', text: 'ИИ предложил задачи, которые эмулятор не смог воспроизвести. Попробуйте ещё раз или измените запрос.', list: dropped.map((r) => ({ title: r.spec.title || 'Задача ' + (r.i + 1), note: r.errors[0] })) };
+        ord.msg = { kind: 'bad', title: RU('Ни одна задача не прошла проверку эмулятора'), text: RU('ИИ предложил задачи, которые эмулятор не смог воспроизвести. Попробуйте ещё раз или измените запрос.'), list: dropped.map((r) => ({ title: r.spec.title || RU('Задача ') + (r.i + 1), note: r.errors[0] })) };
         return;
       }
       const at = Date.now();
@@ -1012,18 +1013,18 @@
       loadOrders();
       ord.msg = {
         kind: 'ok',
-        title: 'Готово: ' + good.length + ' ' + G.plural(good.length, 'задача', 'задачи', 'задач') + ', каждая проверена в эмуляторе',
-        text: [dropped.length ? 'Отброшено ' + dropped.length + ': эмулятор не смог их воспроизвести даже после исправления.' : '', raws.length < snapshot.count ? 'ИИ прислал ' + raws.length + ' из ' + snapshot.count + ' заказанных.' : ''].filter(Boolean).join(' '),
+        title: RU('Готово: ') + good.length + ' ' + G.plural(good.length, RU('задача'), RU('задачи'), RU('задач')) + RU(', каждая проверена в эмуляторе'),
+        text: [dropped.length ? RU('Отброшено ') + dropped.length + RU(': эмулятор не смог их воспроизвести даже после исправления.') : '', raws.length < snapshot.count ? RU('ИИ прислал ') + raws.length + RU(' из ') + snapshot.count + RU(' заказанных.') : ''].filter(Boolean).join(' '),
         order: batch.id,
-        notes: Object.fromEntries(batch.items.map((it, k) => [it.id, good[k].fixed ? 'исправлена ИИ после прогона' : ''])),
+        notes: Object.fromEntries(batch.items.map((it, k) => [it.id, good[k].fixed ? RU('исправлена ИИ после прогона') : ''])),
       };
       listPref.source = 'ordered';
       DV.storage.set(LIST_KEY, listPref);
     } catch (e) {
-      if (e.name === 'AbortError') ord.msg = { kind: 'muted', title: 'Заказ отменён' };
-      else if (e.kind === 'offline' || e.kind === 'forbidden') ord.msg = { kind: 'off', title: 'ИИ-наставник недоступен', text: e.message, offline: true };
-      else if (e instanceof SyntaxError) ord.msg = { kind: 'bad', title: 'ИИ ответил не по формату', text: 'Попробуйте ещё раз. Если повторяется — обновите claude-server: нужна поддержка json_schema (скачайте свежий архив в панели наставника). (' + e.message + ')' };
-      else ord.msg = { kind: 'bad', title: 'Не удалось заказать задачи', text: String(e.message || e) };
+      if (e.name === 'AbortError') ord.msg = { kind: 'muted', title: RU('Заказ отменён') };
+      else if (e.kind === 'offline' || e.kind === 'forbidden') ord.msg = { kind: 'off', title: RU('ИИ-наставник недоступен'), text: e.message, offline: true };
+      else if (e instanceof SyntaxError) ord.msg = { kind: 'bad', title: RU('ИИ ответил не по формату'), text: RU('Попробуйте ещё раз. Если повторяется — обновите claude-server: нужна поддержка json_schema (скачайте свежий архив в панели наставника). (') + e.message + ')' };
+      else ord.msg = { kind: 'bad', title: RU('Не удалось заказать задачи'), text: String(e.message || e) };
     } finally {
       ord.busy = false;
       ord.abort = null;
@@ -1044,12 +1045,12 @@
   /** Без ИИ: подборка встроенных задач под форму. */
   function orderBank() {
     const ids = G.bank(form, done());
-    if (!ids.length) return DV.ui.toast('Подходящих встроенных задач нет');
+    if (!ids.length) return DV.ui.toast(RU('Подходящих встроенных задач нет'));
     const at = Date.now();
     orders.push({ id: 'o' + at.toString(36), at, track: form.track, level: form.level, topics: form.topics, note: form.note, source: 'bank', items: ids.map((ref) => ({ ref })) });
     saveOrders();
     loadOrders();
-    ord.msg = { kind: 'ok', title: 'Подборка из встроенных задач: ' + ids.length, text: 'Темы и пожелания учитывает только ИИ; здесь — направление и сложность.', order: orders[orders.length - 1].id };
+    ord.msg = { kind: 'ok', title: RU('Подборка из встроенных задач: ') + ids.length, text: RU('Темы и пожелания учитывает только ИИ; здесь — направление и сложность.'), order: orders[orders.length - 1].id };
     listPref.source = 'ordered';
     DV.storage.set(LIST_KEY, listPref);
     renderTask();
@@ -1057,7 +1058,7 @@
 
   function deleteOrder(o) {
     const ids = o.items.map((it) => it.id).filter(Boolean);
-    if (examOn() && exam.ids.some((id) => ids.includes(id))) return DV.ui.toast('Это вопросы идущего экзамена — удалить заказ можно после него');
+    if (examOn() && exam.ids.some((id) => ids.includes(id))) return DV.ui.toast(RU('Это вопросы идущего экзамена — удалить заказ можно после него'));
     if (xready && xready.order === o.id) {
       xready = null;
       DV.storage.set(READY_KEY, null);
@@ -1070,7 +1071,7 @@
       cur = Object.assign({}, cur, { task: null, results: null, solvedAt: 0 });
       save(true);
     }
-    DV.ui.toast('Заказ удалён');
+    DV.ui.toast(RU('Заказ удалён'));
     renderTask();
   }
 
@@ -1078,18 +1079,18 @@
   function orderHead(o, withDelete) {
     let del = null;
     if (withDelete) {
-      del = H('button', { type: 'button', class: 'lab-mini', title: 'Удалить заказ' }, 'Удалить');
+      del = H('button', { type: 'button', class: 'lab-mini', title: RU('Удалить заказ') }, RU('Удалить'));
       let armed = 0;
       del.addEventListener('click', () => {
         if (Date.now() - armed < 4000) return deleteOrder(o);
         armed = Date.now();
-        del.textContent = 'Ещё раз — удалить';
-        setTimeout(() => del.isConnected && (del.textContent = 'Удалить'), 4000);
+        del.textContent = RU('Ещё раз — удалить');
+        setTimeout(() => del.isConnected && (del.textContent = RU('Удалить')), 4000);
       });
     }
-    const src = o.source === 'bank' ? 'из встроенных' : 'ИИ';
+    const src = o.source === 'bank' ? RU('из встроенных') : RU('ИИ');
     return H('div', { class: 'lab-ohead' },
-      H('span', null, H('span', { class: 'lab-otag' + (o.source === 'bank' ? ' bank' : '') }, src), fmtWhen(o.at) + ' · ' + G.TRACKS[o.track].label + ' · ' + (o.kind === 'exam' ? 'пробный экзамен' : LEVEL[o.level])), del);
+      H('span', null, H('span', { class: 'lab-otag' + (o.source === 'bank' ? ' bank' : '') }, src), fmtWhen(o.at) + ' · ' + G.TRACKS[o.track].label + ' · ' + (o.kind === 'exam' ? RU('пробный экзамен') : LEVEL[o.level])), del);
   }
   /** Задачи заказа строками списка (notes — пометки по id). */
   function orderList(o, d, notes, filter) {
@@ -1103,7 +1104,7 @@
   }
   /** Раздел «Заказанные задачи»: заказы от новых к старым. */
   function ordersSection(d, filter) {
-    const sec = H('section', { class: 'lab-group lab-orders' }, H('h2', null, 'Заказанные задачи'));
+    const sec = H('section', { class: 'lab-group lab-orders' }, H('h2', null, RU('Заказанные задачи')));
     for (const o of orders.slice().reverse()) {
       const ul = orderList(o, d, null, filter);
       if (!ul) continue;
@@ -1116,29 +1117,29 @@
   /* ------------------------------ проверка решения: ИИ или эмулятор ------------------------------ */
   function modeSwitch() {
     const m = checkMode();
-    const box = H('div', { class: 'lab-seg lab-mode', role: 'group', 'aria-label': 'Чем проверять' });
-    for (const [v, label, title] of [['auto', 'ИИ + эмулятор', 'ИИ оценивает решение по фактам эмулятора; если ИИ не запущен — проверяет эмулятор'], ['emu', 'Только эмулятор', 'Автоматические проверки эмулятора, без ИИ']]) {
+    const box = H('div', { class: 'lab-seg lab-mode', role: 'group', 'aria-label': RU('Чем проверять') });
+    for (const [v, label, title] of [['auto', RU('ИИ + эмулятор'), RU('ИИ оценивает решение по фактам эмулятора; если ИИ не запущен — проверяет эмулятор')], ['emu', RU('Только эмулятор'), RU('Автоматические проверки эмулятора, без ИИ')]]) {
       box.appendChild(H('button', { type: 'button', title, 'aria-pressed': String(v === m), onclick: () => {
         DV.storage.set(MODE_KEY, v);
         renderTask();
       } }, label));
     }
-    return H('div', { class: 'lab-field lab-modef' }, H('span', { class: 'lab-flabel' }, 'Проверка'), box);
+    return H('div', { class: 'lab-field lab-modef' }, H('span', { class: 'lab-flabel' }, RU('Проверка')), box);
   }
 
   /** Вердикт ИИ над фактами эмулятора. */
   function aiBox(t, res) {
     const a = res.ai;
     const box = H('section', { class: 'lab-sec lab-aiv ' + (a.verdict === 'pass' ? 'ok' : 'bad') + (res.stale ? ' stale' : '') });
-    box.appendChild(H('h2', null, 'Вердикт ИИ', res.stale ? H('small', null, 'кластер изменился — проверьте снова') : null));
-    box.appendChild(H('p', { class: 'lab-aiv-v' }, a.verdict === 'pass' ? 'Засчитано' : 'Пока не засчитано'));
+    box.appendChild(H('h2', null, RU('Вердикт ИИ'), res.stale ? H('small', null, RU('кластер изменился — проверьте снова')) : null));
+    box.appendChild(H('p', { class: 'lab-aiv-v' }, a.verdict === 'pass' ? RU('Засчитано') : RU('Пока не засчитано')));
     if (a.summary) box.appendChild(H('div', { class: 'lab-story', html: G.richHtml(a.summary) }));
-    if (a.verdict === 'pass' && !res.facts.every((f) => f.ok)) box.appendChild(H('p', { class: 'lab-warn' }, 'Эмулятор не подтвердил: ' + res.facts.filter((f) => !f.ok).map((f) => f.text).join('; ') + '. ИИ засчитал решение по своей оценке — посмотрите факты ниже.'));
-    if (a.next) box.appendChild(H('div', { class: 'lab-next' }, H('b', null, 'Что дальше'), H('div', { class: 'lab-story', html: G.richHtml(a.next) })));
+    if (a.verdict === 'pass' && !res.facts.every((f) => f.ok)) box.appendChild(H('p', { class: 'lab-warn' }, RU('Эмулятор не подтвердил: ') + res.facts.filter((f) => !f.ok).map((f) => f.text).join('; ') + RU('. ИИ засчитал решение по своей оценке — посмотрите факты ниже.')));
+    if (a.next) box.appendChild(H('div', { class: 'lab-next' }, H('b', null, RU('Что дальше')), H('div', { class: 'lab-story', html: G.richHtml(a.next) })));
     return box;
   }
   function factsBox(t, facts) {
-    const d = H('details', { class: 'lab-facts' }, H('summary', null, 'Проверка эмулятора: ' + facts.filter((f) => f.ok).length + ' из ' + facts.length));
+    const d = H('details', { class: 'lab-facts' }, H('summary', null, RU('Проверка эмулятора: ') + facts.filter((f) => f.ok).length + RU(' из ') + facts.length));
     const ul = H('ul', { class: 'lab-crit' });
     facts.forEach((f) => {
       ul.appendChild(H('li', { class: f.ok ? 'ok' : 'bad' },
@@ -1165,7 +1166,7 @@
       renderTask();
       try {
         const st = DV.assistant.ping ? await DV.assistant.ping() : { online: true };
-        if (!st.online) throw Object.assign(new Error('ИИ-наставник не запущен'), { kind: 'offline' });
+        if (!st.online) throw Object.assign(new Error(RU('ИИ-наставник не запущен')), { kind: 'offline' });
         let screen = segments.map((x) => x.t).join('');
         if (screen.length > 3000) screen = screen.slice(-3000);
         const text = await DV.assistant.complete(G.checkMessages(t, facts, term.hist, screen), { jsonSchema: G.CHECK_SCHEMA, signal: cur.checking.abort.signal });
@@ -1177,7 +1178,7 @@
         by = 'ai';
       } catch (e) {
         if (cur.checkToken !== token || cur.task !== t.id) return;
-        results.note = e.name === 'AbortError' ? 'Проверка ИИ отменена — результат эмулятора.' : (e.kind === 'offline' || e.kind === 'forbidden' ? 'ИИ-наставник не запущен' : 'ИИ не ответил (' + (e.message || e) + ')') + ' — проверил эмулятор.';
+        results.note = e.name === 'AbortError' ? RU('Проверка ИИ отменена — результат эмулятора.') : (e.kind === 'offline' || e.kind === 'forbidden' ? RU('ИИ-наставник не запущен') : RU('ИИ не ответил (') + (e.message || e) + ')') + RU(' — проверил эмулятор.');
       } finally {
         if (cur.checkToken === token) cur.checking = null;
       }
@@ -1193,7 +1194,7 @@
       DV.storage.set(DONE_KEY, d);
     }
     const n = results.filter((r) => r.ok).length;
-    DV.ui.toast(ok ? (by === 'ai' ? 'ИИ засчитал решение' : 'Все критерии выполнены') : 'Выполнено ' + n + ' из ' + results.length);
+    DV.ui.toast(ok ? (by === 'ai' ? RU('ИИ засчитал решение') : RU('Все критерии выполнены')) : RU('Выполнено ') + n + RU(' из ') + results.length);
     save();
     renderTask();
     renderCluster();
@@ -1225,7 +1226,7 @@
     const n = steps.length;
     E.histN.textContent = n ? String(n > 99 ? '99+' : n) : '';
     E.histN.hidden = !n;
-    E.histBtn.title = 'История шагов: ' + (n ? n + ' ' + G.plural(n, 'ответ', 'ответа', 'ответов') + ' ИИ' : 'пока пусто') + ' (Alt+Shift+N)';
+    E.histBtn.title = RU('История шагов: ') + (n ? n + ' ' + G.plural(n, RU('ответ'), RU('ответа'), RU('ответов')) + RU(' ИИ') : RU('пока пусто')) + ' (Alt+Shift+N)';
   }
   /** Ученик что-то сделал с шагом — отмечаем в истории (выполнен / вставлен / скопирован). */
   function stepUsed(entry, how) {
@@ -1276,23 +1277,23 @@
     stepS.entry = null;
     stepS.abort = new AbortController();
     const signal = stepS.abort.signal;
-    stepPhase('Проверяю, запущен ли ИИ-наставник…');
+    stepPhase(RU('Проверяю, запущен ли ИИ-наставник…'));
     try {
-      if (!DV.assistant || !DV.assistant.complete) throw Object.assign(new Error('ИИ-наставник не загрузился — обновите страницу.'), { kind: 'offline' });
+      if (!DV.assistant || !DV.assistant.complete) throw Object.assign(new Error(RU('ИИ-наставник не загрузился — обновите страницу.')), { kind: 'offline' });
       const st = DV.assistant.ping ? await DV.assistant.ping() : { online: true };
-      if (!st.online) throw Object.assign(new Error(st.forbidden ? 'Сервер работает, но не разрешает этот сайт. Откройте панель наставника — там команда запуска с нужным адресом.' : 'Шаги составляет ИИ через локальный claude-server. Запустите его — инструкция в панели наставника.'), { kind: 'offline' });
+      if (!st.online) throw Object.assign(new Error(st.forbidden ? RU('Сервер работает, но не разрешает этот сайт. Откройте панель наставника — там команда запуска с нужным адресом.') : RU('Шаги составляет ИИ через локальный claude-server. Запустите его — инструкция в панели наставника.')), { kind: 'offline' });
       const ctx = context();
       const t = cur.task ? byId(cur.task) : null;
       const ex = examOn();
       const prev = G.stepPrev(steps, ctx.key, 6);
       const ask = async (fix) => G.parseStep(await DV.assistant.complete(G.stepMessages({ ctx: ctx.text, solution: t ? t.solution : null, exam: ex, prev, fix }), { jsonSchema: G.STEP_SCHEMA, signal }));
-      stepPhase('ИИ разбирает, что уже сделано, и готовит следующий шаг…');
+      stepPhase(RU('ИИ разбирает, что уже сделано, и готовит следующий шаг…'));
       let step = await ask();
-      stepPhase('Эмулятор пробует шаг на копии кластера…');
+      stepPhase(RU('Эмулятор пробует шаг на копии кластера…'));
       await new Promise((r) => setTimeout(r, 0));
       let dry = G.dryRun(c, term.toJSON(), step.commands);
       if (!dry.ok) {
-        stepPhase('ИИ исправляет шаг по замечаниям эмулятора…');
+        stepPhase(RU('ИИ исправляет шаг по замечаниям эмулятора…'));
         const fix = dry.problems.join('\n') + '\n' + dry.runs.map((r) => '$ ' + r.cmd.split('\n')[0] + '\n' + (r.err || r.out).slice(0, 300)).join('\n');
         try {
           const again = await ask(fix);
@@ -1309,7 +1310,7 @@
       stepS.data = step;
       stepS.dry = dry;
       // в историю — каждый ответ: задача, время, проба, что ученик с ним сделал
-      const entry = G.stepRecord(step, dry, { key: ctx.key, task: cur.task, taskTitle: t ? t.title : 'Свободный режим', exam: ex, q: ex ? exam.at || 0 : null, of: ex ? exam.ids.length : null }, { fixed: stepS.fixed });
+      const entry = G.stepRecord(step, dry, { key: ctx.key, task: cur.task, taskTitle: t ? t.title : RU('Свободный режим'), exam: ex, q: ex ? exam.at || 0 : null, of: ex ? exam.ids.length : null }, { fixed: stepS.fixed });
       steps.push(entry);
       stepS.entry = entry;
       saveSteps();
@@ -1321,10 +1322,10 @@
         renderTask();
       }
     } catch (e) {
-      if (e.name === 'AbortError') stepS.err = { kind: 'muted', title: 'Отменено' };
-      else if (e.kind === 'offline' || e.kind === 'forbidden') stepS.err = { kind: 'off', title: 'ИИ-наставник недоступен', text: e.message, offline: true };
-      else if (e instanceof SyntaxError) stepS.err = { kind: 'bad', title: 'ИИ ответил не по формату', text: 'Попробуйте ещё раз. Если повторяется — обновите claude-server: нужна поддержка json_schema. (' + e.message + ')' };
-      else stepS.err = { kind: 'bad', title: 'Не удалось получить шаг', text: String(e.message || e) };
+      if (e.name === 'AbortError') stepS.err = { kind: 'muted', title: RU('Отменено') };
+      else if (e.kind === 'offline' || e.kind === 'forbidden') stepS.err = { kind: 'off', title: RU('ИИ-наставник недоступен'), text: e.message, offline: true };
+      else if (e instanceof SyntaxError) stepS.err = { kind: 'bad', title: RU('ИИ ответил не по формату'), text: RU('Попробуйте ещё раз. Если повторяется — обновите claude-server: нужна поддержка json_schema. (') + e.message + ')' };
+      else stepS.err = { kind: 'bad', title: RU('Не удалось получить шаг'), text: String(e.message || e) };
     } finally {
       stepS.busy = false;
       stepS.abort = null;
@@ -1351,30 +1352,30 @@
   async function stepCopy(cmds, entry) {
     const ok = await DV.ui.copyText(cmds.join('\n'));
     if (ok) stepUsed(entry, 'copy');
-    DV.ui.toast(ok ? 'Команды скопированы' : 'Не удалось скопировать');
+    DV.ui.toast(ok ? RU('Команды скопированы') : RU('Не удалось скопировать'));
     if (ok && stepS.view === 'hist') stepRender();
   }
   /** Содержимое шага — одно для свежего ответа и для записи истории. */
   function stepContent(d, dry, fixed) {
     const rich = (t) => H('div', { class: 'st-rich', html: G.richHtml(t) });
     const out = [];
-    if (d.done) out.push(H('p', { class: 'st-done' }, DV.ui.icon('check'), 'Похоже, задача уже решена — шаг ниже только проверяет это.'));
-    if (d.why) out.push(H('section', null, H('h3', null, 'Зачем этот шаг'), rich(d.why)));
+    if (d.done) out.push(H('p', { class: 'st-done' }, DV.ui.icon('check'), RU('Похоже, задача уже решена — шаг ниже только проверяет это.')));
+    if (d.why) out.push(H('section', null, H('h3', null, RU('Зачем этот шаг')), rich(d.why)));
     if (d.commands.length) {
       const cmds = H('div', { class: 'st-cmds' });
       for (const cmd of d.commands) cmds.appendChild(H('pre', { class: 'st-cmd' }, H('span', { class: 'ps', 'aria-hidden': 'true' }, '$ '), cmd));
-      out.push(H('section', null, H('h3', null, d.commands.length > 1 ? 'Команды (' + d.commands.length + ', по порядку)' : 'Команда'), cmds));
+      out.push(H('section', null, H('h3', null, d.commands.length > 1 ? RU('Команды (') + d.commands.length + RU(', по порядку)') : RU('Команда')), cmds));
     }
-    if (d.what) out.push(H('section', null, H('h3', null, 'Что делает команда'), rich(d.what)));
-    if (d.expect) out.push(H('section', null, H('h3', null, 'Что вы увидите'), rich(d.expect)));
-    if (d.caution) out.push(H('div', { class: 'st-caution' }, H('b', null, 'Осторожно'), rich(d.caution)));
+    if (d.what) out.push(H('section', null, H('h3', null, RU('Что делает команда')), rich(d.what)));
+    if (d.expect) out.push(H('section', null, H('h3', null, RU('Что вы увидите')), rich(d.expect)));
+    if (d.caution) out.push(H('div', { class: 'st-caution' }, H('b', null, RU('Осторожно')), rich(d.caution)));
     if (dry && dry.runs.length) {
       const det = H('details', { class: 'st-dry' + (dry.ok ? ' ok' : ' bad') },
-        H('summary', null, dry.ok ? 'Эмулятор попробовал шаг на копии кластера: команды выполняются' + (fixed ? ' (ИИ исправил шаг после пробы)' : '') : 'Эмулятор на копии кластера: ' + dry.problems.join('; ')));
-      for (const r of dry.runs) det.appendChild(H('pre', { class: 'st-out' }, '$ ' + r.cmd + '\n' + (((r.out || '') + (r.err || '')).trim() || '(вывода нет)')));
+        H('summary', null, dry.ok ? RU('Эмулятор попробовал шаг на копии кластера: команды выполняются') + (fixed ? RU(' (ИИ исправил шаг после пробы)') : '') : RU('Эмулятор на копии кластера: ') + dry.problems.join('; ')));
+      for (const r of dry.runs) det.appendChild(H('pre', { class: 'st-out' }, '$ ' + r.cmd + '\n' + (((r.out || '') + (r.err || '')).trim() || RU('(вывода нет)'))));
       out.push(det);
     }
-    if (d.after) out.push(H('p', { class: 'lab-note st-after' }, H('b', null, 'Дальше: '), d.after));
+    if (d.after) out.push(H('p', { class: 'lab-note st-after' }, H('b', null, RU('Дальше: ')), d.after));
     return out;
   }
   /** Каркас окна: шапка, тело, кнопки; фокус — на главную кнопку или на заданный элемент. */
@@ -1386,7 +1387,7 @@
         H('h2', { id: 'lab-step-title' }, head.title),
         head.sub ? H('small', null, head.sub) : null,
         head.tool || null,
-        H('button', { type: 'button', class: 'icon-btn st-x', title: 'Закрыть (Esc)', 'aria-label': 'Закрыть', onclick: () => stepClose() }, '×')),
+        H('button', { type: 'button', class: 'icon-btn st-x', title: RU('Закрыть (Esc)'), 'aria-label': RU('Закрыть'), onclick: () => stepClose() }, '×')),
       body, acts));
     const f = focus || acts.querySelector('.b1') || acts.lastChild;
     if (f) f.focus();
@@ -1397,30 +1398,30 @@
     const d = stepS.data;
     const body = H('div', { class: 'st-body' });
     const t = cur.task ? byId(cur.task) : null;
-    if (ex) body.appendChild(H('p', { class: 'lab-warn' }, 'Идёт пробный экзамен. Шаг от ИИ — это помощь: вопрос будет отмечен в итоге «с помощью ИИ». Баллы считаются как обычно — по кластеру.'));
+    if (ex) body.appendChild(H('p', { class: 'lab-warn' }, RU('Идёт пробный экзамен. Шаг от ИИ — это помощь: вопрос будет отмечен в итоге «с помощью ИИ». Баллы считаются как обычно — по кластеру.')));
     if (stepS.busy) {
-      E.stepClock = H('span', { class: 'lab-oclock' }, Math.round((Date.now() - stepS.t0) / 1000) + ' с');
+      E.stepClock = H('span', { class: 'lab-oclock' }, Math.round((Date.now() - stepS.t0) / 1000) + RU(' с'));
       body.appendChild(H('div', { class: 'lab-obusy' },
         H('span', { class: 'lab-spin', 'aria-hidden': 'true' }),
         H('span', null, H('b', null, stepS.phase), E.stepClock),
-        H('button', { type: 'button', class: 'lab-mini', onclick: () => stepS.abort && stepS.abort.abort() }, 'Отменить')));
-      body.appendChild(H('p', { class: 'lab-note' }, 'ИИ видит задачу, ваши команды, вывод терминала, файл в редакторе и состояние кластера — ничего копировать не нужно.'));
+        H('button', { type: 'button', class: 'lab-mini', onclick: () => stepS.abort && stepS.abort.abort() }, RU('Отменить'))));
+      body.appendChild(H('p', { class: 'lab-note' }, RU('ИИ видит задачу, ваши команды, вывод терминала, файл в редакторе и состояние кластера — ничего копировать не нужно.')));
     } else if (stepS.err) {
       const m = stepS.err;
       body.appendChild(H('div', { class: 'lab-omsg-box ' + m.kind }, H('b', null, m.title), m.text ? H('p', null, m.text) : null,
-        m.offline ? H('div', { class: 'lab-actions' }, DV.ui.button('Как запустить ИИ-наставника', { small: true, onclick: () => { stepClose(); DV.assistant && DV.assistant.open(null); } })) : null));
+        m.offline ? H('div', { class: 'lab-actions' }, DV.ui.button(RU('Как запустить ИИ-наставника'), { small: true, onclick: () => { stepClose(); DV.assistant && DV.assistant.open(null); } })) : null));
     } else if (d) {
       body.append(...stepContent(d, stepS.dry, stepS.fixed));
     }
     const acts = H('div', { class: 'st-actions' });
     if (d && d.commands.length && !stepS.busy) {
-      acts.appendChild(DV.ui.button('Вставить и выполнить', { kind: 'primary', icon: 'terminal', title: 'Ctrl+Enter', onclick: () => stepApply('run', d.commands, stepS.entry) }));
-      acts.appendChild(DV.ui.button('Вставить в терминал', { onclick: () => stepApply('paste', d.commands, stepS.entry) }));
-      acts.appendChild(DV.ui.button('Скопировать', { icon: 'copy', onclick: () => stepCopy(d.commands, stepS.entry) }));
+      acts.appendChild(DV.ui.button(RU('Вставить и выполнить'), { kind: 'primary', icon: 'terminal', title: 'Ctrl+Enter', onclick: () => stepApply('run', d.commands, stepS.entry) }));
+      acts.appendChild(DV.ui.button(RU('Вставить в терминал'), { onclick: () => stepApply('paste', d.commands, stepS.entry) }));
+      acts.appendChild(DV.ui.button(RU('Скопировать'), { icon: 'copy', onclick: () => stepCopy(d.commands, stepS.entry) }));
     }
-    if (d && d.done && t && !ex && !stepS.busy) acts.appendChild(DV.ui.button('Проверить задачу', { icon: 'check', onclick: () => { stepClose(); check(t); } }));
+    if (d && d.done && t && !ex && !stepS.busy) acts.appendChild(DV.ui.button(RU('Проверить задачу'), { icon: 'check', onclick: () => { stepClose(); check(t); } }));
     if (!stepS.busy && (d || stepS.err)) {
-      acts.appendChild(DV.ui.button(d ? 'Другой вариант' : 'Ещё раз', { icon: 'reset', onclick: () => {
+      acts.appendChild(DV.ui.button(d ? RU('Другой вариант') : RU('Ещё раз'), { icon: 'reset', onclick: () => {
         // заменённый шаг остаётся в истории (с пометкой), но ИИ его больше не считает сделанным
         if (d && stepS.entry) {
           stepS.entry.replaced = true;
@@ -1429,32 +1430,32 @@
         stepRequest();
       } }));
     }
-    acts.appendChild(DV.ui.button('Закрыть', { onclick: () => stepClose() }));
-    const where = t ? (ex ? 'Вопрос ' + (exam.at + 1) + ' из ' + exam.ids.length + ' · ' : '') + t.title : 'Свободный режим';
-    const tool = steps.length && !stepS.busy ? H('button', { type: 'button', class: 'st-tool', title: 'Все ответы «Следующего шага» (Alt+Shift+N)', onclick: () => histOpen() }, DV.ui.icon('history'), 'История', H('span', { class: 'n' }, String(steps.length))) : null;
-    stepFrame({ tool, kicker: 'Следующий шаг · ИИ-наставник' + (ex ? ' · экзамен' : ''), title: d ? d.title : stepS.busy ? 'Готовлю следующий шаг' : stepS.err ? stepS.err.title : 'Следующий шаг', sub: where }, body, acts, stepS.busy ? acts.lastChild : null);
+    acts.appendChild(DV.ui.button(RU('Закрыть'), { onclick: () => stepClose() }));
+    const where = t ? (ex ? RU('Вопрос ') + (exam.at + 1) + RU(' из ') + exam.ids.length + ' · ' : '') + t.title : RU('Свободный режим');
+    const tool = steps.length && !stepS.busy ? H('button', { type: 'button', class: 'st-tool', title: RU('Все ответы «Следующего шага» (Alt+Shift+N)'), onclick: () => histOpen() }, DV.ui.icon('history'), RU('История'), H('span', { class: 'n' }, String(steps.length))) : null;
+    stepFrame({ tool, kicker: RU('Следующий шаг · ИИ-наставник') + (ex ? RU(' · экзамен') : ''), title: d ? d.title : stepS.busy ? RU('Готовлю следующий шаг') : stepS.err ? stepS.err.title : RU('Следующий шаг'), sub: where }, body, acts, stepS.busy ? acts.lastChild : null);
   }
 
   /* ---- История шагов: список по задачам, поиск, запись целиком, повтор, файл ---- */
   const stepWhen = (at) => {
     const d = new Date(at);
     const now = new Date();
-    const hm = d.toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' });
-    if (d.toDateString() === now.toDateString()) return 'сегодня, ' + hm;
+    const hm = d.toLocaleTimeString(K.i18n.locale, { hour: '2-digit', minute: '2-digit' });
+    if (d.toDateString() === now.toDateString()) return RU('сегодня, ') + hm;
     const y = new Date(now);
     y.setDate(now.getDate() - 1);
-    if (d.toDateString() === y.toDateString()) return 'вчера, ' + hm;
-    return d.toLocaleDateString('ru-RU', { day: 'numeric', month: 'long', year: d.getFullYear() === now.getFullYear() ? undefined : 'numeric' }) + ', ' + hm;
+    if (d.toDateString() === y.toDateString()) return RU('вчера, ') + hm;
+    return d.toLocaleDateString(K.i18n.locale, { day: 'numeric', month: 'long', year: d.getFullYear() === now.getFullYear() ? undefined : 'numeric' }) + ', ' + hm;
   };
-  const groupTitle = (e) => (e.exam ? 'Экзамен · вопрос ' + ((e.q || 0) + 1) + (e.of ? ' из ' + e.of : '') + ' · ' : '') + e.taskTitle;
-  const USED_TEXT = { run: 'выполнен', paste: 'вставлен', copy: 'скопирован' };
+  const groupTitle = (e) => (e.exam ? RU('Экзамен · вопрос ') + ((e.q || 0) + 1) + (e.of ? RU(' из ') + e.of : '') + ' · ' : '') + e.taskTitle;
+  const USED_TEXT = { run: RU('выполнен'), paste: RU('вставлен'), copy: RU('скопирован') };
   function histTags(e) {
     const tags = [];
     for (const u of ['run', 'paste', 'copy']) if (e.used.includes(u)) tags.push(H('span', { class: 'sh-tag ok' }, USED_TEXT[u]));
-    if (e.step.done) tags.push(H('span', { class: 'sh-tag ok' }, 'задача решена'));
-    if (e.replaced) tags.push(H('span', { class: 'sh-tag' }, 'заменён другим вариантом'));
-    if (e.dry && !e.dry.ok) tags.push(H('span', { class: 'sh-tag warm' }, 'проба: есть замечания'));
-    if (e.exam) tags.push(H('span', { class: 'sh-tag warm' }, 'экзамен'));
+    if (e.step.done) tags.push(H('span', { class: 'sh-tag ok' }, RU('задача решена')));
+    if (e.replaced) tags.push(H('span', { class: 'sh-tag' }, RU('заменён другим вариантом')));
+    if (e.dry && !e.dry.ok) tags.push(H('span', { class: 'sh-tag warm' }, RU('проба: есть замечания')));
+    if (e.exam) tags.push(H('span', { class: 'sh-tag warm' }, RU('экзамен')));
     return tags;
   }
   function histDownload() {
@@ -1465,7 +1466,7 @@
     a.click();
     a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
-    DV.ui.toast('История сохранена в файл Markdown');
+    DV.ui.toast(RU('История сохранена в файл Markdown'));
   }
   function histRender() {
     const key = context().key;
@@ -1482,12 +1483,12 @@
     const found = G.stepFind(pool, histS.q);
     const body = H('div', { class: 'st-body' });
 
-    const seg = H('div', { class: 'sh-seg', role: 'tablist', 'aria-label': 'Какие шаги показать' });
-    for (const [k, label, n] of [['task', ex ? 'Этот вопрос' : 'Эта задача', mine.length], ['all', ex ? 'Весь экзамен' : 'Все задачи', base.length]]) {
+    const seg = H('div', { class: 'sh-seg', role: 'tablist', 'aria-label': RU('Какие шаги показать') });
+    for (const [k, label, n] of [['task', ex ? RU('Этот вопрос') : RU('Эта задача'), mine.length], ['all', ex ? RU('Весь экзамен') : RU('Все задачи'), base.length]]) {
       seg.appendChild(H('button', { type: 'button', role: 'tab', 'aria-selected': String(histS.filter === k), disabled: k === 'task' && !mine.length ? true : null,
         onclick: () => { histS.filter = k; stepRender(); } }, label, H('span', { class: 'n' }, String(n))));
     }
-    const search = H('input', { type: 'search', class: 'sh-q', placeholder: 'Поиск: команда, ресурс, слово…', 'aria-label': 'Поиск по истории шагов' });
+    const search = H('input', { type: 'search', class: 'sh-q', placeholder: RU('Поиск: команда, ресурс, слово…'), 'aria-label': RU('Поиск по истории шагов') });
     search.value = histS.q;
     search.addEventListener('input', () => {
       histS.q = search.value;
@@ -1500,16 +1501,16 @@
         q.setSelectionRange(pos, pos);
       }
     });
-    if (ex) body.appendChild(H('p', { class: 'lab-note' }, 'Идёт пробный экзамен: здесь только шаги этого экзамена. Вся остальная история откроется после него.'));
+    if (ex) body.appendChild(H('p', { class: 'lab-note' }, RU('Идёт пробный экзамен: здесь только шаги этого экзамена. Вся остальная история откроется после него.')));
     if (base.length) body.appendChild(H('div', { class: 'sh-tools' }, seg, search));
 
     if (!base.length) {
       body.appendChild(H('div', { class: 'sh-empty' },
         DV.ui.icon('history'),
-        H('b', null, ex ? 'На этом экзамене шагов от ИИ не было' : 'Пока нет ни одного шага'),
-        H('p', null, 'Нажмите «Следующий шаг» в шапке терминала (Alt+N) — каждый ответ ИИ появится здесь целиком: зачем шаг, команды, что они делают, что вы увидите. Из истории шаг можно снова вставить или выполнить.')));
+        H('b', null, ex ? RU('На этом экзамене шагов от ИИ не было') : RU('Пока нет ни одного шага')),
+        H('p', null, RU('Нажмите «Следующий шаг» в шапке терминала (Alt+N) — каждый ответ ИИ появится здесь целиком: зачем шаг, команды, что они делают, что вы увидите. Из истории шаг можно снова вставить или выполнить.'))));
     } else if (!found.length) {
-      body.appendChild(H('p', { class: 'sh-none' }, histS.q ? 'По запросу «' + histS.q.trim() + '» ничего не нашлось.' : 'В этой задаче шагов пока нет.'));
+      body.appendChild(H('p', { class: 'sh-none' }, histS.q ? RU('По запросу «') + histS.q.trim() + RU('» ничего не нашлось.') : RU('В этой задаче шагов пока нет.')));
     } else {
       // группы — по задачам (вопросам экзамена), свежие сверху; внутри — по порядку, как шло решение
       const groups = new Map();
@@ -1521,14 +1522,14 @@
       for (const [k, items] of order) {
         const all = steps.filter((x) => x.key === k);
         const g = H('section', { class: 'sh-group' + (k === key ? ' cur' : '') },
-          H('h3', null, H('span', null, groupTitle(items[0])), k === key ? H('span', { class: 'sh-here' }, 'сейчас') : null, H('span', { class: 'sh-cnt' }, items.length === all.length ? all.length + ' ' + G.plural(all.length, 'шаг', 'шага', 'шагов') : items.length + ' из ' + all.length)));
+          H('h3', null, H('span', null, groupTitle(items[0])), k === key ? H('span', { class: 'sh-here' }, RU('сейчас')) : null, H('span', { class: 'sh-cnt' }, items.length === all.length ? all.length + ' ' + G.plural(all.length, RU('шаг'), RU('шага'), RU('шагов')) : items.length + RU(' из ') + all.length)));
         const ol = H('ol', { class: 'sh-list' });
         for (const x of items) {
           const n = all.indexOf(x) + 1;
           ol.appendChild(H('li', null, H('button', { type: 'button', class: 'sh-row' + (x.replaced ? ' replaced' : ''), 'data-id': x.id, onclick: () => { histS.open = x.id; stepRender(); } },
             H('span', { class: 'sh-num' }, String(n)),
             H('span', { class: 'sh-main' },
-              H('b', null, x.step.title || 'Шаг'),
+              H('b', null, x.step.title || RU('Шаг')),
               x.step.commands.length ? H('code', null, '$ ' + x.step.commands[0].split('\n')[0] + (x.step.commands.length > 1 || x.step.commands[0].includes('\n') ? ' …' : '')) : null,
               H('span', { class: 'sh-meta' }, H('span', null, stepWhen(x.at)), ...histTags(x))),
             H('span', { class: 'sh-go', 'aria-hidden': 'true' }, DV.ui.icon('arrow')))));
@@ -1540,47 +1541,47 @@
 
     const acts = H('div', { class: 'st-actions' });
     if (histS.clear) {
-      acts.appendChild(H('span', { class: 'sh-confirm' }, 'Удалить все ' + steps.length + ' ' + G.plural(steps.length, 'шаг', 'шага', 'шагов') + ' из истории?'));
-      acts.appendChild(DV.ui.button('Да, очистить', { kind: 'primary', onclick: () => { steps = []; saveSteps(); histS.clear = false; histS.q = ''; DV.ui.toast('История шагов очищена'); stepRender(); } }));
-      acts.appendChild(DV.ui.button('Отмена', { onclick: () => { histS.clear = false; stepRender(); } }));
+      acts.appendChild(H('span', { class: 'sh-confirm' }, RU('Удалить все ') + steps.length + ' ' + G.plural(steps.length, RU('шаг'), RU('шага'), RU('шагов')) + RU(' из истории?')));
+      acts.appendChild(DV.ui.button(RU('Да, очистить'), { kind: 'primary', onclick: () => { steps = []; saveSteps(); histS.clear = false; histS.q = ''; DV.ui.toast(RU('История шагов очищена')); stepRender(); } }));
+      acts.appendChild(DV.ui.button(RU('Отмена'), { onclick: () => { histS.clear = false; stepRender(); } }));
     } else {
-      acts.appendChild(DV.ui.button('Следующий шаг', { kind: 'primary', icon: 'arrow', title: 'Alt+N', onclick: () => stepOpen() }));
+      acts.appendChild(DV.ui.button(RU('Следующий шаг'), { kind: 'primary', icon: 'arrow', title: 'Alt+N', onclick: () => stepOpen() }));
       if (steps.length && !ex) {
-        acts.appendChild(DV.ui.button('Скачать (.md)', { icon: 'file', title: 'Вся история одним файлом Markdown', onclick: histDownload }));
-        acts.appendChild(DV.ui.button('Очистить историю', { onclick: () => { histS.clear = true; stepRender(); } }));
+        acts.appendChild(DV.ui.button(RU('Скачать (.md)'), { icon: 'file', title: RU('Вся история одним файлом Markdown'), onclick: histDownload }));
+        acts.appendChild(DV.ui.button(RU('Очистить историю'), { onclick: () => { histS.clear = true; stepRender(); } }));
       }
-      acts.appendChild(DV.ui.button('Закрыть', { onclick: () => stepClose() }));
+      acts.appendChild(DV.ui.button(RU('Закрыть'), { onclick: () => stepClose() }));
     }
-    const sub = steps.length ? steps.length + ' ' + G.plural(steps.length, 'ответ', 'ответа', 'ответов') + ' ИИ · хранятся в этом браузере, последние ' + G.STEP_HIST.max : 'Ответы ИИ хранятся в этом браузере';
+    const sub = steps.length ? steps.length + ' ' + G.plural(steps.length, RU('ответ'), RU('ответа'), RU('ответов')) + RU(' ИИ · хранятся в этом браузере, последние ') + G.STEP_HIST.max : RU('Ответы ИИ хранятся в этом браузере');
     const want = histS.focus;
     histS.focus = null;
     const focus = want === 'q' ? search : want ? body.querySelector('.sh-row[data-id="' + want + '"]') : body.querySelector('.sh-row') || acts.querySelector('.b1');
-    stepFrame({ kicker: 'История шагов · ИИ-наставник', title: 'Все ответы «Следующего шага»', sub }, body, acts, focus);
+    stepFrame({ kicker: RU('История шагов · ИИ-наставник'), title: RU('Все ответы «Следующего шага»'), sub }, body, acts, focus);
   }
   /** Одна запись истории целиком: тот же вид, что у свежего шага, и те же кнопки. */
   function histEntry(e, key) {
     const all = steps.filter((x) => x.key === e.key);
     const n = all.indexOf(e);
     const body = H('div', { class: 'st-body' });
-    const del = H('button', { type: 'button', class: 'sh-del', title: 'Удалить этот шаг из истории', onclick: () => { steps = steps.filter((x) => x.id !== e.id); saveSteps(); histS.open = null; DV.ui.toast('Шаг удалён из истории'); stepRender(); } }, 'Удалить');
-    const meta = H('p', { class: 'sh-meta sh-meta-top' }, H('span', null, 'Шаг ' + (n + 1) + ' из ' + all.length + ' · ' + stepWhen(e.at)), ...histTags(e), del);
+    const del = H('button', { type: 'button', class: 'sh-del', title: RU('Удалить этот шаг из истории'), onclick: () => { steps = steps.filter((x) => x.id !== e.id); saveSteps(); histS.open = null; DV.ui.toast(RU('Шаг удалён из истории')); stepRender(); } }, RU('Удалить'));
+    const meta = H('p', { class: 'sh-meta sh-meta-top' }, H('span', null, RU('Шаг ') + (n + 1) + RU(' из ') + all.length + ' · ' + stepWhen(e.at)), ...histTags(e), del);
     body.appendChild(meta);
-    if (e.key !== key) body.appendChild(H('p', { class: 'lab-warn' }, 'Этот шаг ИИ составил для другой задачи' + (e.exam ? ' (вопрос пробного экзамена)' : '') + '. Перед выполнением убедитесь, что он подходит к текущему кластеру.'));
-    else if (n < all.length - 1) body.appendChild(H('p', { class: 'lab-note' }, 'Это не последний шаг задачи: после него были ещё ' + (all.length - 1 - n) + '. Повторное выполнение может ничего не изменить или дать ошибку «уже существует».'));
+    if (e.key !== key) body.appendChild(H('p', { class: 'lab-warn' }, RU('Этот шаг ИИ составил для другой задачи') + (e.exam ? RU(' (вопрос пробного экзамена)') : '') + RU('. Перед выполнением убедитесь, что он подходит к текущему кластеру.')));
+    else if (n < all.length - 1) body.appendChild(H('p', { class: 'lab-note' }, RU('Это не последний шаг задачи: после него были ещё ') + (all.length - 1 - n) + RU('. Повторное выполнение может ничего не изменить или дать ошибку «уже существует».')));
     body.append(...stepContent(e.step, e.dry, e.fixed));
     const nav = H('div', { class: 'sh-nav' });
-    if (n > 0) nav.appendChild(H('button', { type: 'button', class: 'lab-mini', onclick: () => { histS.open = all[n - 1].id; stepRender(); } }, '‹ Шаг ' + n));
-    if (n < all.length - 1) nav.appendChild(H('button', { type: 'button', class: 'lab-mini next', onclick: () => { histS.open = all[n + 1].id; stepRender(); } }, 'Шаг ' + (n + 2) + ' ›'));
+    if (n > 0) nav.appendChild(H('button', { type: 'button', class: 'lab-mini', onclick: () => { histS.open = all[n - 1].id; stepRender(); } }, RU('‹ Шаг ') + n));
+    if (n < all.length - 1) nav.appendChild(H('button', { type: 'button', class: 'lab-mini next', onclick: () => { histS.open = all[n + 1].id; stepRender(); } }, RU('Шаг ') + (n + 2) + ' ›'));
     if (nav.childNodes.length) body.appendChild(nav);
     const acts = H('div', { class: 'st-actions' });
     if (e.step.commands.length) {
-      acts.appendChild(DV.ui.button('Вставить и выполнить', { kind: 'primary', icon: 'terminal', title: 'Ctrl+Enter', onclick: () => stepApply('run', e.step.commands, e) }));
-      acts.appendChild(DV.ui.button('Вставить в терминал', { onclick: () => stepApply('paste', e.step.commands, e) }));
-      acts.appendChild(DV.ui.button('Скопировать', { icon: 'copy', onclick: () => stepCopy(e.step.commands, e) }));
+      acts.appendChild(DV.ui.button(RU('Вставить и выполнить'), { kind: 'primary', icon: 'terminal', title: 'Ctrl+Enter', onclick: () => stepApply('run', e.step.commands, e) }));
+      acts.appendChild(DV.ui.button(RU('Вставить в терминал'), { onclick: () => stepApply('paste', e.step.commands, e) }));
+      acts.appendChild(DV.ui.button(RU('Скопировать'), { icon: 'copy', onclick: () => stepCopy(e.step.commands, e) }));
     }
-    acts.appendChild(DV.ui.button('Закрыть', { onclick: () => stepClose() }));
-    const back = H('button', { type: 'button', class: 'st-back', title: 'Esc', onclick: () => { histS.open = null; histS.focus = e.id; stepRender(); } }, '‹ Вся история');
-    stepFrame({ back, kicker: 'История шагов · ' + groupTitle(e), title: e.step.title || 'Шаг', sub: null }, body, acts);
+    acts.appendChild(DV.ui.button(RU('Закрыть'), { onclick: () => stepClose() }));
+    const back = H('button', { type: 'button', class: 'st-back', title: 'Esc', onclick: () => { histS.open = null; histS.focus = e.id; stepRender(); } }, RU('‹ Вся история'));
+    stepFrame({ back, kicker: RU('История шагов · ') + groupTitle(e), title: e.step.title || RU('Шаг'), sub: null }, body, acts);
   }
 
   /* =================================================================================
@@ -1602,10 +1603,10 @@
 
   function examSetup() {
     const card = H('div', { class: 'lab-card' }, back(),
-      H('span', { class: 'kicker' }, 'Как на экзамене CNCF'),
-      H('h1', null, 'Пробный экзамен'),
-      H('div', { class: 'lab-story', html: '<p>Случайный набор задач из разных глав, общий таймер и только терминал. У каждого вопроса свой кластер: переходите между вопросами в любом порядке — состояние каждого кластера сохраняется, как при смене контекста на настоящем экзамене.</p><ul><li>подсказок, решений и кнопки «Проверить» нет, карта кластера скрыта;</li><li>вопрос можно отметить, чтобы вернуться к нему;</li><li>итог — после «Завершить» или по таймеру: за каждый критерий задачи — часть её баллов, вес задачи пропорционален её объёму;</li><li>проходной балл — как у CNCF: CKA 66 %, CKS 67 %.</li></ul>' }));
-    card.appendChild(H('h2', { class: 'lab-xh' }, 'Из встроенных задач'));
+      H('span', { class: 'kicker' }, RU('Как на экзамене CNCF')),
+      H('h1', null, RU('Пробный экзамен')),
+      H('div', { class: 'lab-story', html: RU('<p>Случайный набор задач из разных глав, общий таймер и только терминал. У каждого вопроса свой кластер: переходите между вопросами в любом порядке — состояние каждого кластера сохраняется, как при смене контекста на настоящем экзамене.</p><ul><li>подсказок, решений и кнопки «Проверить» нет, карта кластера скрыта;</li><li>вопрос можно отметить, чтобы вернуться к нему;</li><li>итог — после «Завершить» или по таймеру: за каждый критерий задачи — часть её баллов, вес задачи пропорционален её объёму;</li><li>проходной балл — как у CNCF: CKA 66 %, CKS 67 %.</li></ul>') }));
+    card.appendChild(H('h2', { class: 'lab-xh' }, RU('Из встроенных задач')));
     const opts = H('div', { class: 'lab-exopts' });
     for (const tr of ['cka', 'cks']) {
       const cfg = K.tasks.EXAM[tr];
@@ -1614,20 +1615,20 @@
       const approx = Math.round((avg * cfg.size * 1.25) / 5) * 5;
       opts.appendChild(H('button', { type: 'button', class: 'lab-free lab-exopt', onclick: () => examStart(tr) },
         DV.ui.icon('clock'),
-        H('span', null, H('b', null, TRACK_LONG[tr]), H('small', null, cfg.size + ' задач · около ' + approx + ' мин · проходной ' + cfg.pass + ' %'))));
+        H('span', null, H('b', null, TRACK_LONG[tr]), H('small', null, cfg.size + RU(' задач · около ') + approx + RU(' мин · проходной ') + cfg.pass + ' %'))));
     }
     card.appendChild(opts);
     card.appendChild(examAIBox());
-    card.appendChild(H('p', { class: 'lab-note' }, cur.task || segments.length ? 'Текущий сеанс (задача или свободный режим) сохранится и вернётся после экзамена.' : 'После экзамена вернётся обычный режим.'));
+    card.appendChild(H('p', { class: 'lab-note' }, cur.task || segments.length ? RU('Текущий сеанс (задача или свободный режим) сохранится и вернётся после экзамена.') : RU('После экзамена вернётся обычный режим.')));
     const hist = DV.storage.get(EXAMS_KEY, []) || [];
     if (hist.length) {
       const ul = H('ul', { class: 'lab-crit lab-exhist' });
       for (const h of hist.slice().reverse()) {
         ul.appendChild(H('li', { class: h.pass ? 'ok' : 'bad' },
           H('span', { class: 'dot', 'aria-hidden': 'true' }, h.pass ? DV.ui.icon('check') : '×'),
-          H('span', null, TRACK[h.track] + (h.ai ? ' · от ИИ' : '') + ' — ' + h.score + ' %' + (h.pass ? ', сдан' : ', не сдан') + (h.helped ? ' · шагов ИИ: ' + h.helped : ''), H('small', { class: 'when' }, new Date(h.at).toLocaleString('ru-RU', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' }) + ' · ' + h.n + ' задач · ' + fmtDur(h.used)))));
+          H('span', null, TRACK[h.track] + (h.ai ? RU(' · от ИИ') : '') + ' — ' + h.score + ' %' + (h.pass ? RU(', сдан') : RU(', не сдан')) + (h.helped ? RU(' · шагов ИИ: ') + h.helped : ''), H('small', { class: 'when' }, new Date(h.at).toLocaleString(K.i18n.locale, { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' }) + ' · ' + h.n + RU(' задач · ') + fmtDur(h.used)))));
       }
-      card.appendChild(H('section', { class: 'lab-sec' }, H('h2', null, 'Ваши экзамены'), ul));
+      card.appendChild(H('section', { class: 'lab-sec' }, H('h2', null, RU('Ваши экзамены')), ul));
     }
     return card;
   }
@@ -1650,8 +1651,8 @@
 
   function examAIBox() {
     const box = H('section', { class: 'lab-sec lab-xai' },
-      H('h2', { class: 'lab-xh' }, 'Новый экзамен от ИИ'),
-      H('p', { class: 'lab-note' }, 'ИИ составит новые задачи по доменам программы CNCF — столько вопросов на домен, сколько требует его вес. Эмулятор прогонит каждую задачу, прежде чем включить её в экзамен; неверные ИИ исправит, а если не выйдет — вопрос займёт встроенная задача того же направления. Условия вы увидите только после начала, как на настоящем экзамене.'));
+      H('h2', { class: 'lab-xh' }, RU('Новый экзамен от ИИ')),
+      H('p', { class: 'lab-note' }, RU('ИИ составит новые задачи по доменам программы CNCF — столько вопросов на домен, сколько требует его вес. Эмулятор прогонит каждую задачу, прежде чем включить её в экзамен; неверные ИИ исправит, а если не выйдет — вопрос займёт встроенная задача того же направления. Условия вы увидите только после начала, как на настоящем экзамене.')));
     if (xready && !xai.busy) box.appendChild(readyCard());
     const re = (patch) => {
       Object.assign(xform, patch);
@@ -1659,9 +1660,9 @@
       renderTask();
     };
     const sizes = G.EXAM_SIZES[xform.track];
-    box.appendChild(seg('Экзамен', [['cka', 'CKA'], ['cks', 'CKS']], xform.track, (v) => re({ track: v })));
-    box.appendChild(seg('Объём', [['full', 'Полный · ' + sizes.full + ' ' + G.plural(sizes.full, 'вопрос', 'вопроса', 'вопросов')], ['short', 'Короткий · ' + sizes.short + ' вопроса']], xform.size, (v) => re({ size: v })));
-    box.appendChild(seg('Сложность', Object.entries(G.EXAM_MIX), xform.mix, (v) => re({ mix: v })));
+    box.appendChild(seg(RU('Экзамен'), [['cka', 'CKA'], ['cks', 'CKS']], xform.track, (v) => re({ track: v })));
+    box.appendChild(seg(RU('Объём'), [['full', RU('Полный · ') + sizes.full + ' ' + G.plural(sizes.full, RU('вопрос'), RU('вопроса'), RU('вопросов'))], ['short', RU('Короткий · ') + sizes.short + RU(' вопроса')]], xform.size, (v) => re({ size: v })));
+    box.appendChild(seg(RU('Сложность'), Object.entries(G.EXAM_MIX), xform.mix, (v) => re({ mix: v })));
     // план: домены, их вес и сложность вопросов
     const plan = G.examPlan(xform.track, sizes[xform.size], xform.mix, 1);
     const rows = H('ul', { class: 'lab-xplan' });
@@ -1670,17 +1671,17 @@
       rows.appendChild(H('li', { class: mine.length ? null : 'off' },
         H('span', { class: 'w' }, G.WEIGHTS[xform.track][id] + ' %'),
         H('span', { class: 'd' }, domainName(xform.track, id)),
-        H('span', { class: 'q' }, mine.length ? mine.map((p) => stars(p.level)) : H('small', null, 'нет вопроса'))));
+        H('span', { class: 'q' }, mine.length ? mine.map((p) => stars(p.level)) : H('small', null, RU('нет вопроса')))));
     }
-    box.appendChild(H('div', { class: 'lab-field' }, H('span', { class: 'lab-flabel' }, 'План', H('small', null, 'вес домена в программе · вопросы и их сложность')), rows));
-    const note = H('textarea', { class: 'lab-input', rows: 2, maxlength: 1500, placeholder: 'Например: больше задач на узлы и kubelet; с ловушками в YAML; без Helm', 'aria-label': 'Пожелания к экзамену' });
+    box.appendChild(H('div', { class: 'lab-field' }, H('span', { class: 'lab-flabel' }, RU('План'), H('small', null, RU('вес домена в программе · вопросы и их сложность'))), rows));
+    const note = H('textarea', { class: 'lab-input', rows: 2, maxlength: 1500, placeholder: RU('Например: больше задач на узлы и kubelet; с ловушками в YAML; без Helm'), 'aria-label': RU('Пожелания к экзамену') });
     note.value = xform.note;
     note.addEventListener('input', () => {
       xform.note = note.value;
       DV.storage.set(XFORM_KEY, xform);
     });
-    box.appendChild(H('label', { class: 'lab-field' }, H('span', { class: 'lab-flabel' }, 'Пожелания'), note));
-    const go = DV.ui.button(xai.busy ? 'ИИ составляет экзамен…' : xready ? 'Составить другой' : 'Составить экзамен', { kind: xready ? null : 'primary', icon: 'arrow', onclick: () => examAI() });
+    box.appendChild(H('label', { class: 'lab-field' }, H('span', { class: 'lab-flabel' }, RU('Пожелания')), note));
+    const go = DV.ui.button(xai.busy ? RU('ИИ составляет экзамен…') : xready ? RU('Составить другой') : RU('Составить экзамен'), { kind: xready ? null : 'primary', icon: 'arrow', onclick: () => examAI() });
     go.disabled = xai.busy;
     box.appendChild(H('div', { class: 'lab-actions' }, go));
     E.xmsg = H('div', { class: 'lab-omsg', 'aria-live': 'polite' });
@@ -1694,11 +1695,11 @@
     if (!box) return;
     box.textContent = '';
     if (xai.busy) {
-      E.xClock = H('span', { class: 'lab-oclock' }, Math.round((Date.now() - xai.t0) / 1000) + ' с');
+      E.xClock = H('span', { class: 'lab-oclock' }, Math.round((Date.now() - xai.t0) / 1000) + RU(' с'));
       box.appendChild(H('div', { class: 'lab-obusy' },
         H('span', { class: 'lab-spin', 'aria-hidden': 'true' }),
         H('span', null, H('b', null, xai.step), E.xClock),
-        H('button', { type: 'button', class: 'lab-mini', onclick: () => xai.abort && xai.abort.abort() }, 'Отменить')));
+        H('button', { type: 'button', class: 'lab-mini', onclick: () => xai.abort && xai.abort.abort() }, RU('Отменить'))));
       return;
     }
     const m = xai.msg;
@@ -1707,8 +1708,8 @@
       if (m.text) kids.push(H('p', null, m.text));
       if (m.offline) {
         kids.push(H('div', { class: 'lab-actions' },
-          DV.ui.button('Как запустить ИИ-наставника', { small: true, onclick: () => DV.assistant && DV.assistant.open(null) }),
-          DV.ui.button('Экзамен из встроенных задач', { small: true, kind: 'primary', onclick: () => examStart(xform.track) })));
+          DV.ui.button(RU('Как запустить ИИ-наставника'), { small: true, onclick: () => DV.assistant && DV.assistant.open(null) }),
+          DV.ui.button(RU('Экзамен из встроенных задач'), { small: true, kind: 'primary', onclick: () => examStart(xform.track) })));
       }
       box.appendChild(H('div', { class: 'lab-omsg-box ' + (m.kind || '') }, kids));
     }
@@ -1722,19 +1723,19 @@
     const ul = H('ol', { class: 'lab-xq' });
     for (const x of r.slots) {
       ul.appendChild(H('li', null,
-        H('span', { class: 'd' }, domainName(r.track, x.domain), x.filled ? H('small', null, 'встроенная задача вместо не прошедшей проверку') : x.fixed ? H('small', null, 'исправлена ИИ после прогона') : null),
-        H('span', { class: 'm' }, '~' + byId(x.id).minutes + ' мин'), stars(byId(x.id).level)));
+        H('span', { class: 'd' }, domainName(r.track, x.domain), x.filled ? H('small', null, RU('встроенная задача вместо не прошедшей проверку')) : x.fixed ? H('small', null, RU('исправлена ИИ после прогона')) : null),
+        H('span', { class: 'm' }, '~' + byId(x.id).minutes + RU(' мин')), stars(byId(x.id).level)));
     }
     return H('div', { class: 'lab-xready' },
       H('div', { class: 'lab-xready-h' },
-        H('span', { class: 'lab-otag' }, 'ИИ'),
-        H('b', null, 'Экзамен готов: ' + TRACK[r.track] + ' · ' + r.ids.length + ' ' + G.plural(r.ids.length, 'вопрос', 'вопроса', 'вопросов') + ' · ' + r.minutes + ' мин · проходной ' + r.pass + ' %')),
-      H('p', { class: 'lab-note' }, 'Составлено ' + fmtWhen(r.at) + '. От ИИ — ' + ai + (filled ? ', встроенных на замену — ' + filled : '') + (fixed ? ', исправлено после прогона — ' + fixed : '') + '. Каждая задача проверена в эмуляторе: поломка воспроизводится, эталонное решение проходит все критерии.'),
+        H('span', { class: 'lab-otag' }, RU('ИИ')),
+        H('b', null, RU('Экзамен готов: ') + TRACK[r.track] + ' · ' + r.ids.length + ' ' + G.plural(r.ids.length, RU('вопрос'), RU('вопроса'), RU('вопросов')) + ' · ' + r.minutes + RU(' мин · проходной ') + r.pass + ' %')),
+      H('p', { class: 'lab-note' }, RU('Составлено ') + fmtWhen(r.at) + RU('. От ИИ — ') + ai + (filled ? RU(', встроенных на замену — ') + filled : '') + (fixed ? RU(', исправлено после прогона — ') + fixed : '') + RU('. Каждая задача проверена в эмуляторе: поломка воспроизводится, эталонное решение проходит все критерии.')),
       ul,
       H('div', { class: 'lab-actions' },
-        DV.ui.button('Начать экзамен', { kind: 'primary', icon: 'clock', onclick: () => startReady() }),
-        DV.ui.button('Отложить', { small: true, onclick: () => { xready = null; DV.storage.set(READY_KEY, null); DV.ui.toast('Экзамен отложен: его задачи — в «Заказанных у ИИ»'); renderTask(); } })),
-      H('p', { class: 'lab-note' }, 'После экзамена задачи останутся в «Заказанных у ИИ» — их можно разобрать с подсказками и решением.'));
+        DV.ui.button(RU('Начать экзамен'), { kind: 'primary', icon: 'clock', onclick: () => startReady() }),
+        DV.ui.button(RU('Отложить'), { small: true, onclick: () => { xready = null; DV.storage.set(READY_KEY, null); DV.ui.toast(RU('Экзамен отложен: его задачи — в «Заказанных у ИИ»')); renderTask(); } })),
+      H('p', { class: 'lab-note' }, RU('После экзамена задачи останутся в «Заказанных у ИИ» — их можно разобрать с подсказками и решением.')));
   }
   function xStep(text) {
     xai.step = text;
@@ -1744,7 +1745,7 @@
     if (!xready || !xready.ids.every(byId)) {
       xready = null;
       DV.storage.set(READY_KEY, null);
-      DV.ui.toast('Задачи этого экзамена больше недоступны — составьте новый');
+      DV.ui.toast(RU('Задачи этого экзамена больше недоступны — составьте новый'));
       return renderTask();
     }
     const r = xready;
@@ -1761,19 +1762,19 @@
     const plan = G.examPlan(snap.track, size, snap.mix, 1);
     xai.msg = null;
     if (!DV.assistant || !DV.assistant.complete) {
-      xai.msg = { kind: 'bad', title: 'ИИ-наставник не загрузился', text: 'Обновите страницу или начните экзамен из встроенных задач.', offline: true };
+      xai.msg = { kind: 'bad', title: RU('ИИ-наставник не загрузился'), text: RU('Обновите страницу или начните экзамен из встроенных задач.'), offline: true };
       return renderTask();
     }
     xai.busy = true;
     xai.t0 = Date.now();
     xai.abort = new AbortController();
-    xai.step = 'Проверяю, запущен ли ИИ-наставник…';
+    xai.step = RU('Проверяю, запущен ли ИИ-наставник…');
     renderTask();
     const signal = xai.abort.signal;
     try {
       const st = DV.assistant.ping ? await DV.assistant.ping() : { online: true };
       if (!st.online) {
-        xai.msg = { kind: 'off', title: 'ИИ-наставник не запущен', text: st.forbidden ? 'Сервер работает, но не разрешает этот сайт. Откройте панель наставника — там команда запуска с нужным адресом.' : 'Экзамен составляет ИИ через локальный claude-server. Запустите его (инструкция — в панели наставника) или начните экзамен из встроенных задач.', offline: true };
+        xai.msg = { kind: 'off', title: RU('ИИ-наставник не запущен'), text: st.forbidden ? RU('Сервер работает, но не разрешает этот сайт. Откройте панель наставника — там команда запуска с нужным адресом.') : RU('Экзамен составляет ИИ через локальный claude-server. Запустите его (инструкция — в панели наставника) или начните экзамен из встроенных задач.'), offline: true };
         return;
       }
       const recent = orderTitles();
@@ -1782,7 +1783,7 @@
       for (let i = 0; i < plan.length; i += 3) chunks.push(plan.slice(i, i + 3).map((x, k) => Object.assign({ i: i + k }, x)));
       const got = new Array(plan.length).fill(null);
       let n = 0;
-      xStep('ИИ составляет задачи: 0 из ' + plan.length + '…');
+      xStep(RU('ИИ составляет задачи: 0 из ') + plan.length + '…');
       let formatErr = null;
       const runChunk = async (ch) => {
         const req = G.examRequestText(snap.track, ch, snap.note, recent);
@@ -1795,19 +1796,19 @@
         }
         ch.forEach((x, k) => (got[x.i] = { raw: raws[k] || null, req }));
         n += Math.min(raws.length, ch.length);
-        xStep('ИИ составляет задачи: получено ' + n + ' из ' + plan.length + '…');
+        xStep(RU('ИИ составляет задачи: получено ') + n + RU(' из ') + plan.length + '…');
       };
       for (let i = 0; i < chunks.length; i += 2) await Promise.all(chunks.slice(i, i + 2).map(runChunk));
       const results = [];
       for (let i = 0; i < plan.length; i++) {
-        xStep('Эмулятор прогоняет вопрос ' + (i + 1) + ' из ' + plan.length + '…');
+        xStep(RU('Эмулятор прогоняет вопрос ') + (i + 1) + RU(' из ') + plan.length + '…');
         await yieldUI();
         const g = got[i];
-        results.push(g.raw ? Object.assign(checkRaw(g.raw, { track: snap.track, level: plan[i].level }, i), { req: g.req }) : { ok: false, missing: true, errors: ['ИИ не прислал задачу'], i });
+        results.push(g.raw ? Object.assign(checkRaw(g.raw, { track: snap.track, level: plan[i].level }, i), { req: g.req }) : { ok: false, missing: true, errors: [RU('ИИ не прислал задачу')], i });
       }
       const bad = results.filter((r) => !r.ok && !r.missing);
       if (bad.length) {
-        xStep('ИИ исправляет ' + bad.length + ' ' + G.plural(bad.length, 'задачу', 'задачи', 'задач') + ' по замечаниям эмулятора…');
+        xStep(RU('ИИ исправляет ') + bad.length + ' ' + G.plural(bad.length, RU('задачу'), RU('задачи'), RU('задач')) + RU(' по замечаниям эмулятора…'));
         for (let i = 0; i < bad.length; i += 3) {
           await Promise.all(bad.slice(i, i + 3).map(async (r) => {
             try {
@@ -1824,8 +1825,8 @@
       }
       if (!results.some((r) => r.ok)) {
         xai.msg = formatErr
-          ? { kind: 'bad', title: 'ИИ ответил не по формату', text: 'Попробуйте ещё раз. Если повторяется — обновите claude-server: нужна поддержка json_schema (свежий архив — в панели наставника). (' + (formatErr.message || formatErr) + ')' }
-          : { kind: 'bad', title: 'Ни одна задача не прошла проверку эмулятора', text: 'Попробуйте ещё раз или начните экзамен из встроенных задач.' };
+          ? { kind: 'bad', title: RU('ИИ ответил не по формату'), text: RU('Попробуйте ещё раз. Если повторяется — обновите claude-server: нужна поддержка json_schema (свежий архив — в панели наставника). (') + (formatErr.message || formatErr) + ')' }
+          : { kind: 'bad', title: RU('Ни одна задача не прошла проверку эмулятора'), text: RU('Попробуйте ещё раз или начните экзамен из встроенных задач.') };
         return;
       }
       // экзамен: задачи ИИ на своих местах, пустые места — встроенные задачи близкой сложности
@@ -1856,14 +1857,14 @@
       xready = { v: VERSION, at, track: snap.track, ids, slots, order: oid, minutes: Math.ceil((ids.reduce((sum, id) => sum + byId(id).minutes, 0) * 1.25) / 5) * 5, pass: K.tasks.EXAM[snap.track].pass };
       DV.storage.set(READY_KEY, xready);
     } catch (e) {
-      if (e.name === 'AbortError') xai.msg = { kind: 'muted', title: 'Составление экзамена отменено' };
-      else if (e.kind === 'offline' || e.kind === 'forbidden') xai.msg = { kind: 'off', title: 'ИИ-наставник недоступен', text: e.message, offline: true };
-      else xai.msg = { kind: 'bad', title: 'Не удалось составить экзамен', text: String(e.message || e) };
+      if (e.name === 'AbortError') xai.msg = { kind: 'muted', title: RU('Составление экзамена отменено') };
+      else if (e.kind === 'offline' || e.kind === 'forbidden') xai.msg = { kind: 'off', title: RU('ИИ-наставник недоступен'), text: e.message, offline: true };
+      else xai.msg = { kind: 'bad', title: RU('Не удалось составить экзамен'), text: String(e.message || e) };
     } finally {
       xai.busy = false;
       xai.abort = null;
       if (side === 'task' && viewTask === '__exam' && !examOn()) renderTask();
-      else DV.ui.toast(xready && !xai.msg ? 'Экзамен от ИИ готов — откройте «Пробный экзамен»' : (xai.msg && xai.msg.title) || 'Экзамен от ИИ: готово');
+      else DV.ui.toast(xready && !xai.msg ? RU('Экзамен от ИИ готов — откройте «Пробный экзамен»') : (xai.msg && xai.msg.title) || RU('Экзамен от ИИ: готово'));
     }
   }
 
@@ -1901,8 +1902,8 @@
     } else {
       c = K.tasks.prepare(t, exam.seeds[id]);
       term = new K.Term(c);
-      write('Пробный экзамен ' + TRACK[exam.track] + (exam.ai ? ' от ИИ' : '') + ' · вопрос ' + (i + 1) + ' из ' + exam.ids.length + ' · свой кластер\n', 'dim');
-      write('Задача: ' + t.title + '\n\n', 'a-blue');
+      write(RU('Пробный экзамен ') + TRACK[exam.track] + (exam.ai ? RU(' от ИИ') : '') + RU(' · вопрос ') + (i + 1) + RU(' из ') + exam.ids.length + RU(' · свой кластер\n'), 'dim');
+      write(RU('Задача: ') + t.title + '\n\n', 'a-blue');
     }
     exam.visited[id] = true;
     cur = { task: id, started: exam.started, hints: 0, solution: false, results: null, solvedAt: 0 };
@@ -1927,45 +1928,45 @@
     const t = byId(exam.ids[exam.at]);
     const w = examWeights();
     const card = H('div', { class: 'lab-card lab-exam' });
-    E.examClock = H('b', { class: 'lab-exclock', role: 'timer', 'aria-label': 'Осталось времени' }, fmtClock(examLeft()));
+    E.examClock = H('b', { class: 'lab-exclock', role: 'timer', 'aria-label': RU('Осталось времени') }, fmtClock(examLeft()));
     card.appendChild(H('div', { class: 'lab-exhead' },
-      H('span', { class: 'kicker' }, 'Пробный экзамен ' + TRACK[exam.track] + (exam.ai ? ' · от ИИ' : '')),
+      H('span', { class: 'kicker' }, RU('Пробный экзамен ') + TRACK[exam.track] + (exam.ai ? RU(' · от ИИ') : '')),
       H('span', { class: 'lab-exleft' }, DV.ui.icon('clock'), E.examClock)));
-    const nav = H('div', { class: 'lab-exnav', role: 'group', 'aria-label': 'Вопросы' });
+    const nav = H('div', { class: 'lab-exnav', role: 'group', 'aria-label': RU('Вопросы') });
     exam.ids.forEach((id, i) => {
       const cls = [i === exam.at ? 'cur' : '', exam.flags[id] ? 'flag' : '', exam.visited[id] ? 'seen' : ''].filter(Boolean).join(' ');
-      nav.appendChild(H('button', { type: 'button', class: cls || null, 'aria-current': i === exam.at ? 'step' : null, title: byId(id).title + (exam.flags[id] ? ' (отмечен)' : ''), onclick: () => examGo(i) }, String(i + 1)));
+      nav.appendChild(H('button', { type: 'button', class: cls || null, 'aria-current': i === exam.at ? 'step' : null, title: byId(id).title + (exam.flags[id] ? RU(' (отмечен)') : ''), onclick: () => examGo(i) }, String(i + 1)));
     });
     card.appendChild(nav);
-    card.appendChild(H('div', { class: 'lab-meta' }, H('span', null, 'Вопрос ' + (exam.at + 1) + ' из ' + n), H('span', null, 'вес ' + w(t.id) + ' %'), stars(t.level)));
+    card.appendChild(H('div', { class: 'lab-meta' }, H('span', null, RU('Вопрос ') + (exam.at + 1) + RU(' из ') + n), H('span', null, RU('вес ') + w(t.id) + ' %'), stars(t.level)));
     card.appendChild(H('h1', null, t.title));
     card.appendChild(H('div', { class: 'lab-story', html: t.story }));
-    const flag = DV.ui.button(exam.flags[t.id] ? 'Снять отметку' : 'Отметить, чтобы вернуться', { small: true, onclick: () => {
+    const flag = DV.ui.button(exam.flags[t.id] ? RU('Снять отметку') : RU('Отметить, чтобы вернуться'), { small: true, onclick: () => {
       exam.flags[t.id] = !exam.flags[t.id];
       if (!exam.flags[t.id]) delete exam.flags[t.id];
       save();
       renderTask();
     } });
     const row = H('div', { class: 'lab-actions' },
-      DV.ui.button('← Назад', { small: true, onclick: () => examGo(exam.at - 1) }),
-      DV.ui.button('Дальше →', { small: true, onclick: () => examGo(exam.at + 1) }),
+      DV.ui.button(RU('← Назад'), { small: true, onclick: () => examGo(exam.at - 1) }),
+      DV.ui.button(RU('Дальше →'), { small: true, onclick: () => examGo(exam.at + 1) }),
       flag);
     if (exam.at === 0) row.firstChild.disabled = true;
     if (exam.at === n - 1) row.children[1].disabled = true;
     card.appendChild(row);
-    const fin = DV.ui.button('Завершить экзамен', { kind: 'primary', icon: 'check' });
+    const fin = DV.ui.button(RU('Завершить экзамен'), { kind: 'primary', icon: 'check' });
     let armed = 0;
     fin.addEventListener('click', () => {
       if (Date.now() - armed < 4000) return examFinish('done');
       armed = Date.now();
       const left = exam.ids.filter((id) => !exam.visited[id]).length;
-      fin.lastChild.textContent = left ? 'Не открыто вопросов: ' + left + '. Нажмите ещё раз' : 'Нажмите ещё раз — работа будет проверена';
+      fin.lastChild.textContent = left ? RU('Не открыто вопросов: ') + left + RU('. Нажмите ещё раз') : RU('Нажмите ещё раз — работа будет проверена');
       setTimeout(() => {
-        if (fin.isConnected) fin.lastChild.textContent = 'Завершить экзамен';
+        if (fin.isConnected) fin.lastChild.textContent = RU('Завершить экзамен');
       }, 4000);
     });
-    card.appendChild(H('section', { class: 'lab-sec' }, H('h2', null, 'Сдать работу'),
-      H('p', { class: 'lab-note' }, 'Проверка всех вопросов — только в конце. По истечении времени экзамен завершится сам.'),
+    card.appendChild(H('section', { class: 'lab-sec' }, H('h2', null, RU('Сдать работу')),
+      H('p', { class: 'lab-note' }, RU('Проверка всех вопросов — только в конце. По истечении времени экзамен завершится сам.')),
       H('div', { class: 'lab-actions' }, fin)));
     return card;
   }
@@ -1980,13 +1981,13 @@
       const t = byId(id);
       const st = exam.states[id];
       if (!st) {
-        results[id] = t.checks.map((ch) => ({ text: ch.text, ok: false, why: 'вопрос не открывался' }));
+        results[id] = t.checks.map((ch) => ({ text: ch.text, ok: false, why: RU('вопрос не открывался') }));
         continue;
       }
       try {
         results[id] = K.tasks.runChecks(K.Cluster.fromJSON(st.cluster), t);
       } catch (e) {
-        results[id] = t.checks.map((ch) => ({ text: ch.text, ok: false, why: 'кластер не читается' }));
+        results[id] = t.checks.map((ch) => ({ text: ch.text, ok: false, why: RU('кластер не читается') }));
       }
     }
     const sc = K.tasks.examScore(exam.ids, results, byId);
@@ -2016,29 +2017,29 @@
     renderCluster(true);
     scrollDown();
     examTick();
-    DV.ui.toast(reason === 'time' ? 'Время вышло — экзамен завершён' : 'Экзамен завершён');
+    DV.ui.toast(reason === 'time' ? RU('Время вышло — экзамен завершён') : RU('Экзамен завершён'));
   }
 
   function examResult() {
     const f = exam.finished;
     const card = H('div', { class: 'lab-card' }, back(),
-      H('span', { class: 'kicker' }, 'Пробный экзамен ' + TRACK[exam.track] + (exam.ai ? ' · от ИИ' : '') + (f.reason === 'time' ? ' · время вышло' : '')),
+      H('span', { class: 'kicker' }, RU('Пробный экзамен ') + TRACK[exam.track] + (exam.ai ? RU(' · от ИИ') : '') + (f.reason === 'time' ? RU(' · время вышло') : '')),
       H('div', { class: 'lab-exscore ' + (f.pass ? 'ok' : 'bad'), role: 'status' },
         H('b', null, String(f.score), H('i', null, '%')),
-        H('span', null, f.pass ? 'Сдан' : 'Не сдан', H('small', null, 'проходной балл ' + exam.pass + ' % · время ' + fmtDur(f.used) + ' из ' + exam.minutes + ' мин'))));
+        H('span', null, f.pass ? RU('Сдан') : RU('Не сдан'), H('small', null, RU('проходной балл ') + exam.pass + RU(' % · время ') + fmtDur(f.used) + RU(' из ') + exam.minutes + RU(' мин')))));
     const w = examWeights();
     exam.ids.forEach((id, i) => {
       const t = byId(id);
       const pct = f.per[id];
       card.appendChild(H('section', { class: 'lab-sec lab-exres' },
-        H('h2', null, 'Вопрос ' + (i + 1) + ' · ' + pct + ' % · вес ' + w(id) + ' %' + (exam.helped && exam.helped[id] ? ' · с помощью ИИ: шагов ' + exam.helped[id] : '')),
+        H('h2', null, RU('Вопрос ') + (i + 1) + ' · ' + pct + RU(' % · вес ') + w(id) + ' %' + (exam.helped && exam.helped[id] ? RU(' · с помощью ИИ: шагов ') + exam.helped[id] : '')),
         H('p', { class: 'lab-extitle' }, t.title, ' ', chapterLink(t)),
         criteria(t, f.results[id]).lastChild,
-        H('button', { type: 'button', class: 'lab-mini', onclick: () => openTask(id) }, DV.ui.icon('terminal'), pct === 100 ? 'Открыть задачу' : 'Разобрать с подсказками')));
+        H('button', { type: 'button', class: 'lab-mini', onclick: () => openTask(id) }, DV.ui.icon('terminal'), pct === 100 ? RU('Открыть задачу') : RU('Разобрать с подсказками'))));
     });
     card.appendChild(H('div', { class: 'lab-actions' },
-      DV.ui.button('Новый экзамен', { kind: 'primary', icon: 'reset', onclick: () => examClose(true) }),
-      DV.ui.button('К задачам', { onclick: () => examClose(false) })));
+      DV.ui.button(RU('Новый экзамен'), { kind: 'primary', icon: 'reset', onclick: () => examClose(true) }),
+      DV.ui.button(RU('К задачам'), { onclick: () => examClose(false) })));
     return card;
   }
   function examClose(again) {
@@ -2084,15 +2085,15 @@
     const keepScroll = E.side.scrollTop;
     box.textContent = '';
     box.appendChild(H('div', { class: 'lab-maphead' },
-      H('div', null, H('span', { class: 'kicker' }, 'Карта кластера'), H('h1', null, 'Узлы и поды')),
-      H('span', { class: 'lab-clock', title: 'Время в кластере (UTC)' }, DV.ui.icon('clock'), new Date(c.time).toISOString().slice(11, 19))));
-    box.appendChild(H('p', { class: 'lab-note' }, 'То же, что показывают kubectl get nodes и kubectl get pods -A. Обновляется само.'));
+      H('div', null, H('span', { class: 'kicker' }, RU('Карта кластера')), H('h1', null, RU('Узлы и поды'))),
+      H('span', { class: 'lab-clock', title: RU('Время в кластере (UTC)') }, DV.ui.icon('clock'), new Date(c.time).toISOString().slice(11, 19))));
+    box.appendChild(H('p', { class: 'lab-note' }, RU('То же, что показывают kubectl get nodes и kubectl get pods -A. Обновляется само.')));
     if (!c.apiUp()) {
-      box.appendChild(H('div', { class: 'lab-down', role: 'status' }, H('b', null, 'API-сервер не отвечает'), H('p', null, 'kubectl не работает, поэтому карта пуста. Разбирайтесь на узле controlplane: crictl ps -a, журнал kubelet, манифесты в /etc/kubernetes/manifests.')));
+      box.appendChild(H('div', { class: 'lab-down', role: 'status' }, H('b', null, RU('API-сервер не отвечает')), H('p', null, RU('kubectl не работает, поэтому карта пуста. Разбирайтесь на узле controlplane: crictl ps -a, журнал kubelet, манифесты в /etc/kubernetes/manifests.'))));
       E.side.scrollTop = keepScroll;
       return;
     }
-    box.appendChild(H('label', { class: 'lab-toggle' }, H('input', { type: 'checkbox', checked: showSystem, onchange: (e) => { showSystem = e.target.checked; renderCluster(true); } }), 'Системные поды (kube-system, ingress-nginx…)'));
+    box.appendChild(H('label', { class: 'lab-toggle' }, H('input', { type: 'checkbox', checked: showSystem, onchange: (e) => { showSystem = e.target.checked; renderCluster(true); } }), RU('Системные поды (kube-system, ingress-nginx…)')));
     const pods = c.list('Pod').filter((p) => showSystem || !SYS.includes(p.metadata.namespace));
     const nodes = c.list('Node');
     const grid = H('div', { class: 'lab-nodes' });
@@ -2106,23 +2107,23 @@
       for (const tt of n.spec.taints || []) if (!/control-plane|unschedulable/.test(tt.key)) tags.push(tt.key + (tt.value ? '=' + tt.value : '') + ':' + tt.effect);
       const ul = H('ul', { class: 'lab-pods' });
       for (const p of mine.sort((a, b) => (a.metadata.namespace + a.metadata.name).localeCompare(b.metadata.namespace + b.metadata.name))) ul.appendChild(podItem(p));
-      grid.appendChild(H('div', { class: 'lab-node ' + (st === 'Ready' ? 'ok' : 'bad'), role: 'group', 'aria-label': 'Узел ' + n.metadata.name },
+      grid.appendChild(H('div', { class: 'lab-node ' + (st === 'Ready' ? 'ok' : 'bad'), role: 'group', 'aria-label': RU('Узел ') + n.metadata.name },
         H('div', { class: 'lab-nh' },
           H('span', { class: 'dot', 'aria-hidden': 'true' }),
           H('b', null, n.metadata.name),
           H('span', { class: 'role' }, cp ? 'control-plane' : 'worker'),
           H('span', { class: 'st' }, st + (n.spec.unschedulable ? ',SchedulingDisabled' : ''))),
         tags.filter((x) => x !== 'SchedulingDisabled').length ? H('p', { class: 'taints' }, 'taints: ' + tags.filter((x) => x !== 'SchedulingDisabled').join(', ')) : null,
-        mine.length ? ul : H('p', { class: 'lab-empty' }, 'подов нет')));
+        mine.length ? ul : H('p', { class: 'lab-empty' }, RU('подов нет'))));
     }
     const lost = pods.filter((p) => !p.spec.nodeName);
     if (lost.length) {
       const ul = H('ul', { class: 'lab-pods' });
       for (const p of lost) ul.appendChild(podItem(p));
-      grid.appendChild(H('div', { class: 'lab-node pend', role: 'group', 'aria-label': 'Поды без узла' }, H('div', { class: 'lab-nh' }, H('span', { class: 'dot', 'aria-hidden': 'true' }), H('b', null, 'Не назначены на узел'), H('span', { class: 'st' }, 'Pending')), ul));
+      grid.appendChild(H('div', { class: 'lab-node pend', role: 'group', 'aria-label': RU('Поды без узла') }, H('div', { class: 'lab-nh' }, H('span', { class: 'dot', 'aria-hidden': 'true' }), H('b', null, RU('Не назначены на узел')), H('span', { class: 'st' }, 'Pending')), ul));
     }
     box.appendChild(grid);
-    box.appendChild(H('div', { class: 'lab-legend', 'aria-hidden': 'true' }, H('span', { class: 'ok' }, 'работает'), H('span', { class: 'warn' }, 'запускается / не готов'), H('span', { class: 'bad' }, 'ошибка'), H('span', { class: 'done' }, 'завершён')));
+    box.appendChild(H('div', { class: 'lab-legend', 'aria-hidden': 'true' }, H('span', { class: 'ok' }, RU('работает')), H('span', { class: 'warn' }, RU('запускается / не готов')), H('span', { class: 'bad' }, RU('ошибка')), H('span', { class: 'done' }, RU('завершён'))));
     E.side.scrollTop = keepScroll;
   }
   function podItem(p) {
@@ -2148,13 +2149,13 @@
     if (!c) return;
     if (examOn()) {
       examStash();
-      if (!DV.storage.set(EXAM_KEY, exam)) console.warn('[lab] не удалось сохранить экзамен (localStorage переполнен?)');
+      if (!DV.storage.set(EXAM_KEY, exam)) console.warn(RU('[lab] не удалось сохранить экзамен (localStorage переполнен?)'));
       dirty = false;
       return;
     }
     const segs = segments.slice(-600);
     const ok = DV.storage.set(STATE_KEY, { v: VERSION, cur: Object.assign({}, cur, { results: null, checking: null, checkToken: 0 }), cluster: c.toJSON(), term: term.toJSON(), screen: segs });
-    if (!ok) console.warn('[lab] не удалось сохранить состояние (localStorage недоступен или переполнен)');
+    if (!ok) console.warn(RU('[lab] не удалось сохранить состояние (localStorage недоступен или переполнен)'));
     dirty = false;
   }
   function restore() {
@@ -2166,10 +2167,10 @@
       cur = Object.assign({ task: null, started: Date.now(), hints: 0, solution: false, results: null, solvedAt: 0 }, s.cur);
       if (cur.task && !byId(cur.task)) cur.task = null;
       for (const seg of s.screen || []) write(seg.t, seg.k);
-      write('\n— сеанс восстановлен —\n\n', 'dim');
+      write(RU('\n— сеанс восстановлен —\n\n'), 'dim');
       return true;
     } catch (e) {
-      console.warn('[lab] сохранённое состояние не читается — новый кластер', e);
+      console.warn(RU('[lab] сохранённое состояние не читается — новый кластер'), e);
       return false;
     }
   }
@@ -2186,43 +2187,43 @@
   }
 
   function build() {
-    const head = DV.page.header(null);
+    const head = DV.page.header(null, { alt: { ru: 'lab/', en: 'en/lab/', uz: 'uz/lab/' } });
     E.out = H('pre', { class: 'term-out', 'aria-live': 'off' });
     E.ps = H('span', { class: 'term-ps', 'aria-hidden': 'true' });
-    E.input = H('textarea', { class: 'term-in', rows: 1, spellcheck: 'false', autocapitalize: 'off', autocomplete: 'off', autocorrect: 'off', 'aria-label': 'Команда терминала', enterkeyhint: 'send' });
+    E.input = H('textarea', { class: 'term-in', rows: 1, spellcheck: 'false', autocapitalize: 'off', autocomplete: 'off', autocorrect: 'off', 'aria-label': RU('Команда терминала'), enterkeyhint: 'send' });
     E.screen = H('div', { class: 'term-screen', onclick: () => {
       const sel = root.getSelection && String(root.getSelection());
       if (!sel) E.input.focus({ preventScroll: true });
     } }, E.out, H('div', { class: 'term-line' }, E.ps, E.input));
     E.where = H('b', null);
     E.ns = H('span', { class: 'ns' });
-    const keys = H('div', { class: 'term-keys', role: 'toolbar', 'aria-label': 'Клавиши терминала' });
-    for (const [label, act, title] of [['Tab', () => complete(), 'Дополнить'], ['↑', () => history(-1), 'Предыдущая команда'], ['↓', () => history(1), 'Следующая команда'], ['Ctrl+C', () => interrupt(), 'Прервать ввод'], ['|', '|'], ['-', '-'], ['--', '--'], ['/', '/'], ['~', '~'], ['$do', '$do'], ['-n', '-n ']]) {
+    const keys = H('div', { class: 'term-keys', role: 'toolbar', 'aria-label': RU('Клавиши терминала') });
+    for (const [label, act, title] of [['Tab', () => complete(), RU('Дополнить')], ['↑', () => history(-1), RU('Предыдущая команда')], ['↓', () => history(1), RU('Следующая команда')], ['Ctrl+C', () => interrupt(), RU('Прервать ввод')], ['|', '|'], ['-', '-'], ['--', '--'], ['/', '/'], ['~', '~'], ['$do', '$do'], ['-n', '-n ']]) {
       keys.appendChild(H('button', { type: 'button', title: title || null, onmousedown: (e) => e.preventDefault(), onclick: () => {
         if (typeof act === 'function') act();
         else typeIn(act);
         E.input.focus();
       } }, label));
     }
-    const termEl = H('section', { class: 'lab-term', 'aria-label': 'Терминал' },
+    const termEl = H('section', { class: 'lab-term', 'aria-label': RU('Терминал') },
       H('div', { class: 'term-bar' },
         H('span', { class: 'term-dots', 'aria-hidden': 'true' }, H('i'), H('i'), H('i')),
         H('span', { class: 'term-where' }, E.where, E.ns),
-        E.timer = H('span', { class: 'term-timer', role: 'timer', 'aria-label': 'Осталось времени экзамена', hidden: true }),
+        E.timer = H('span', { class: 'term-timer', role: 'timer', 'aria-label': RU('Осталось времени экзамена'), hidden: true }),
         H('span', { class: 'term-tools' },
-          E.stepBtn = H('button', { type: 'button', class: 'term-btn term-step', title: 'ИИ предложит и объяснит следующее действие, команду можно вставить в терминал (Alt+N)', onclick: () => stepOpen() }, DV.ui.icon('arrow'), H('span', { class: 'full' }, 'Следующий шаг'), H('span', { class: 'short' }, 'Шаг')),
-          E.histBtn = H('button', { type: 'button', class: 'term-btn term-hist', 'aria-label': 'История шагов', onclick: () => histOpen() }, DV.ui.icon('history'), E.histN = H('span', { class: 'n', hidden: true })),
-          H('button', { type: 'button', class: 'term-btn', title: 'Очистить экран (Ctrl+L)', onclick: () => { clearScreen(); E.input.focus(); } }, 'clear'))),
+          E.stepBtn = H('button', { type: 'button', class: 'term-btn term-step', title: RU('ИИ предложит и объяснит следующее действие, команду можно вставить в терминал (Alt+N)'), onclick: () => stepOpen() }, DV.ui.icon('arrow'), H('span', { class: 'full' }, RU('Следующий шаг')), H('span', { class: 'short' }, RU('Шаг'))),
+          E.histBtn = H('button', { type: 'button', class: 'term-btn term-hist', 'aria-label': RU('История шагов'), onclick: () => histOpen() }, DV.ui.icon('history'), E.histN = H('span', { class: 'n', hidden: true })),
+          H('button', { type: 'button', class: 'term-btn', title: RU('Очистить экран (Ctrl+L)'), onclick: () => { clearScreen(); E.input.focus(); } }, 'clear'))),
       E.screen,
       keys);
 
-    E.tabTask = H('button', { type: 'button', role: 'tab', class: 'lab-tab', onclick: () => { side = 'task'; renderSide(); } }, 'Задача');
-    E.tabCluster = H('button', { type: 'button', role: 'tab', class: 'lab-tab', onclick: () => { side = 'cluster'; renderSide(); } }, 'Кластер');
+    E.tabTask = H('button', { type: 'button', role: 'tab', class: 'lab-tab', onclick: () => { side = 'task'; renderSide(); } }, RU('Задача'));
+    E.tabCluster = H('button', { type: 'button', role: 'tab', class: 'lab-tab', onclick: () => { side = 'cluster'; renderSide(); } }, RU('Кластер'));
     E.panelTask = H('div', { class: 'lab-panel', role: 'tabpanel' });
     E.panelCluster = H('div', { class: 'lab-panel', role: 'tabpanel' });
-    E.side = H('aside', { class: 'lab-side', 'aria-label': 'Задачи и кластер' }, H('div', { class: 'lab-tabs', role: 'tablist' }, E.tabTask, E.tabCluster), E.panelTask, E.panelCluster);
-    E.mswitch = H('div', { class: 'lab-switch', role: 'tablist', 'aria-label': 'Вид' });
-    for (const [v, label] of [['task', 'Задача'], ['term', 'Терминал'], ['cluster', 'Кластер']]) {
+    E.side = H('aside', { class: 'lab-side', 'aria-label': RU('Задачи и кластер') }, H('div', { class: 'lab-tabs', role: 'tablist' }, E.tabTask, E.tabCluster), E.panelTask, E.panelCluster);
+    E.mswitch = H('div', { class: 'lab-switch', role: 'tablist', 'aria-label': RU('Вид') });
+    for (const [v, label] of [['task', RU('Задача')], ['term', RU('Терминал')], ['cluster', RU('Кластер')]]) {
       E.mswitch.appendChild(H('button', { type: 'button', role: 'tab', 'data-v': v, onclick: () => {
         if (v === 'term') showTerm();
         else {
@@ -2238,10 +2239,10 @@
     // редактор
     E.edName = H('b', null);
     E.edHelp = H('span', { class: 'help' });
-    E.edText = H('textarea', { class: 'ed-text', spellcheck: 'false', autocapitalize: 'off', autocomplete: 'off', autocorrect: 'off', wrap: 'off', 'aria-label': 'Текст файла', onkeydown: edKey, onkeyup: edPos, onclick: edPos });
+    E.edText = H('textarea', { class: 'ed-text', spellcheck: 'false', autocapitalize: 'off', autocomplete: 'off', autocorrect: 'off', wrap: 'off', 'aria-label': RU('Текст файла'), onkeydown: edKey, onkeyup: edPos, onclick: edPos });
     E.edMsg = H('span', { class: 'msg', role: 'status' });
     E.edPos = H('span', { class: 'pos' });
-    E.edCmd = H('input', { class: 'ed-cmd', type: 'text', spellcheck: 'false', autocapitalize: 'off', 'aria-label': 'Команда редактора', hidden: true, onkeydown: (e) => {
+    E.edCmd = H('input', { class: 'ed-cmd', type: 'text', spellcheck: 'false', autocapitalize: 'off', 'aria-label': RU('Команда редактора'), hidden: true, onkeydown: (e) => {
       if (e.key === 'Enter') {
         e.preventDefault();
         edCommand(E.edCmd.value);
@@ -2251,18 +2252,18 @@
         E.edText.focus();
       }
     } });
-    E.edWrite = DV.ui.button('Сохранить', { small: true, onclick: () => edSave(false) });
-    E.ed = H('div', { class: 'lab-ed', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Редактор', hidden: true },
+    E.edWrite = DV.ui.button(RU('Сохранить'), { small: true, onclick: () => edSave(false) });
+    E.ed = H('div', { class: 'lab-ed', role: 'dialog', 'aria-modal': 'true', 'aria-label': RU('Редактор'), hidden: true },
       H('div', { class: 'ed-box' },
         H('div', { class: 'ed-head' }, E.edName, E.edHelp),
         E.edText,
         H('div', { class: 'ed-status' }, E.edCmd, E.edMsg, E.edPos),
         H('div', { class: 'ed-actions' },
-          DV.ui.button('Сохранить и выйти', { kind: 'primary', small: true, onclick: () => edSave(true) }),
+          DV.ui.button(RU('Сохранить и выйти'), { kind: 'primary', small: true, onclick: () => edSave(true) }),
           E.edWrite,
-          DV.ui.button('Выйти без сохранения', { small: true, onclick: () => edQuit(true) }),
+          DV.ui.button(RU('Выйти без сохранения'), { small: true, onclick: () => edQuit(true) }),
           // наставник видит текст в редакторе сам — спросить можно, не закрывая файл
-          DV.ui.button('Спросить ИИ', { small: true, title: 'ИИ-наставник видит этот файл (Alt+I)', onclick: () => DV.assistant && DV.assistant.open(null) }))));
+          DV.ui.button(RU('Спросить ИИ'), { small: true, title: RU('ИИ-наставник видит этот файл (Alt+I)'), onclick: () => DV.assistant && DV.assistant.open(null) }))));
 
     doc.body.prepend(DV.page.skipLink(E.lab), head);
     E.step = H('div', { class: 'lab-step', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'lab-step-title', hidden: true, onclick: (e) => { if (e.target === E.step) stepClose(); } });
@@ -2320,9 +2321,9 @@
 
   function tick() {
     examTick();
-    if (ord.busy && E.orderClock && E.orderClock.isConnected) E.orderClock.textContent = Math.round((Date.now() - ord.t0) / 1000) + ' с';
-    if (xai.busy && E.xClock && E.xClock.isConnected) E.xClock.textContent = Math.round((Date.now() - xai.t0) / 1000) + ' с';
-    if (stepS.busy && E.stepClock && E.stepClock.isConnected) E.stepClock.textContent = Math.round((Date.now() - stepS.t0) / 1000) + ' с';
+    if (ord.busy && E.orderClock && E.orderClock.isConnected) E.orderClock.textContent = Math.round((Date.now() - ord.t0) / 1000) + RU(' с');
+    if (xai.busy && E.xClock && E.xClock.isConnected) E.xClock.textContent = Math.round((Date.now() - xai.t0) / 1000) + RU(' с');
+    if (stepS.busy && E.stepClock && E.stepClock.isConnected) E.stepClock.textContent = Math.round((Date.now() - stepS.t0) / 1000) + RU(' с');
     if (!c || doc.hidden) return;
     c.tick(1);
     renderCluster();
@@ -2343,10 +2344,10 @@
     if (examOn()) {
       try {
         examLoad(Math.min(exam.at || 0, exam.ids.length - 1));
-        write('— экзамен продолжается —\n\n', 'dim');
+        write(RU('— экзамен продолжается —\n\n'), 'dim');
         restored = true;
       } catch (e) {
-        console.warn('[lab] экзамен не читается', e);
+        console.warn(RU('[lab] экзамен не читается'), e);
         exam = null;
       }
     }
@@ -2387,19 +2388,19 @@
   /** Состояние кластера коротко — то, что ученик сам увидел бы через kubectl get (без системных подов). */
   function clusterBrief() {
     if (!c) return '';
-    if (!c.apiUp()) return 'API-сервер не отвечает: kubectl не работает (ученик видит ошибку подключения).';
+    if (!c.apiUp()) return RU('API-сервер не отвечает: kubectl не работает (ученик видит ошибку подключения).');
     const out = [];
     const nodes = c.list('Node').map((n) => n.metadata.name + ' ' + K.print.nodeStatus(n) + (n.spec.unschedulable ? ',SchedulingDisabled' : '') +
       ((n.spec.taints || []).filter((t) => !/control-plane|unschedulable/.test(t.key)).map((t) => ' taint ' + t.key + (t.value ? '=' + t.value : '') + ':' + t.effect).join('')));
-    out.push('Узлы: ' + nodes.join('; ') + '.');
+    out.push(RU('Узлы: ') + nodes.join('; ') + '.');
     const pods = c.list('Pod').filter((p) => !SYS.includes(p.metadata.namespace));
     if (pods.length) {
-      out.push('Поды (без системных), namespace/имя готовность статус узел:');
-      for (const p of pods.slice(0, 30)) out.push('- ' + p.metadata.namespace + '/' + p.metadata.name + ' ' + K.print.podReady(p) + ' ' + K.print.podStatus(p) + ' ' + (p.spec.nodeName || '<не назначен>'));
-      if (pods.length > 30) out.push('- … ещё ' + (pods.length - 30));
-    } else out.push('Подов вне системных namespace нет.');
+      out.push(RU('Поды (без системных), namespace/имя готовность статус узел:'));
+      for (const p of pods.slice(0, 30)) out.push('- ' + p.metadata.namespace + '/' + p.metadata.name + ' ' + K.print.podReady(p) + ' ' + K.print.podStatus(p) + ' ' + (p.spec.nodeName || RU('<не назначен>')));
+      if (pods.length > 30) out.push(RU('- … ещё ') + (pods.length - 30));
+    } else out.push(RU('Подов вне системных namespace нет.'));
     const nss = c.list('Namespace').map((n) => n.metadata.name).filter((n) => !SYS.includes(n) && !/^kube-|^default$/.test(n));
-    if (nss.length) out.push('Пользовательские namespace: ' + nss.join(', ') + '.');
+    if (nss.length) out.push(RU('Пользовательские namespace: ') + nss.join(', ') + '.');
     let text = out.join('\n');
     if (text.length > 1600) text = text.slice(0, 1590) + '\n…';
     return text;
@@ -2414,61 +2415,61 @@
     const t = cur.task ? byId(cur.task) : null;
     const ex = examOn();
     const summary = [];
-    const lines = ['Эмулятор Kubernetes ' + K.K8S_VERSION + ' в браузере: кластер из узлов controlplane, node01, node02. Всё ниже наставник получает автоматически — ученику не нужно это копировать.'];
+    const lines = [RU('Эмулятор Kubernetes ') + K.K8S_VERSION + RU(' в браузере: кластер из узлов controlplane, node01, node02. Всё ниже наставник получает автоматически — ученику не нужно это копировать.')];
     if (ex) {
       const n = exam.ids.length;
       const id = exam.ids[exam.at || 0];
       const seen = exam.ids.filter((x) => exam.visited[x]).length;
-      lines.push('Идёт пробный экзамен ' + TRACK[exam.track] + (exam.ai ? ' (задачи составил ИИ)' : '') + ': вопрос ' + ((exam.at || 0) + 1) + ' из ' + n + ', вес ' + examWeights()(id) + ' %, осталось ' + fmtClock(examLeft()) + ', открыто вопросов ' + seen + ' из ' + n + (exam.flags[id] ? ', вопрос отмечен для возврата' : '') + '. Проходной балл ' + exam.pass + ' %, частичный зачёт по критериям. Только общие подсказки, без готовых команд решения.');
-      summary.push('Экзамен ' + TRACK[exam.track] + ': вопрос ' + ((exam.at || 0) + 1) + ' из ' + n + ', осталось ' + fmtClock(examLeft()));
+      lines.push(RU('Идёт пробный экзамен ') + TRACK[exam.track] + (exam.ai ? RU(' (задачи составил ИИ)') : '') + RU(': вопрос ') + ((exam.at || 0) + 1) + RU(' из ') + n + RU(', вес ') + examWeights()(id) + RU(' %, осталось ') + fmtClock(examLeft()) + RU(', открыто вопросов ') + seen + RU(' из ') + n + (exam.flags[id] ? RU(', вопрос отмечен для возврата') : '') + RU('. Проходной балл ') + exam.pass + RU(' %, частичный зачёт по критериям. Только общие подсказки, без готовых команд решения.'));
+      summary.push(RU('Экзамен ') + TRACK[exam.track] + RU(': вопрос ') + ((exam.at || 0) + 1) + RU(' из ') + n + RU(', осталось ') + fmtClock(examLeft()));
     }
     if (t) {
-      lines.push('', 'Задача: «' + t.title + '» (' + TRACK_LONG[t.track] + ', сложность: ' + LEVEL[t.level] + ').', 'Условие: ' + plain(t.story), 'Что проверяется:');
+      lines.push('', RU('Задача: «') + t.title + '» (' + TRACK_LONG[t.track] + RU(', сложность: ') + LEVEL[t.level] + ').', RU('Условие: ') + plain(t.story), RU('Что проверяется:'));
       t.checks.forEach((ch, i) => {
         const r = !ex && cur.results && !cur.results.stale ? cur.results[i] : null;
-        lines.push('- ' + ch.text + (r ? (r.ok ? ' — выполнено' : ' — не выполнено' + (r.why ? ' (' + r.why + ')' : '')) : ''));
+        lines.push('- ' + ch.text + (r ? (r.ok ? RU(' — выполнено') : RU(' — не выполнено') + (r.why ? ' (' + r.why + ')' : '')) : ''));
       });
-      if (cur.solvedAt) lines.push('Задача решена.');
+      if (cur.solvedAt) lines.push(RU('Задача решена.'));
       if (!ex) {
-        if (cur.hints) lines.push('Ученик открыл подсказки: ' + t.hints.slice(0, cur.hints).map(plain).join(' | '));
-        lines.push('Эталонное решение (для наставника; целиком — только если ученик просит): ' + t.solution.join(' ; '));
+        if (cur.hints) lines.push(RU('Ученик открыл подсказки: ') + t.hints.slice(0, cur.hints).map(plain).join(' | '));
+        lines.push(RU('Эталонное решение (для наставника; целиком — только если ученик просит): ') + t.solution.join(' ; '));
       }
-      summary.push((ex ? 'условие и критерии' : 'задача «' + clipText(t.title, 40) + '», критерии'));
+      summary.push((ex ? RU('условие и критерии') : RU('задача «') + clipText(t.title, 40) + RU('», критерии')));
     } else if (viewTask && byId(viewTask)) {
       const v = byId(viewTask);
-      lines.push('', 'Ученик читает задачу «' + v.title + '», но ещё не начал её: ' + plain(v.story));
-      summary.push('задача «' + clipText(v.title, 40) + '» (не начата)');
+      lines.push('', RU('Ученик читает задачу «') + v.title + RU('», но ещё не начал её: ') + plain(v.story));
+      summary.push(RU('задача «') + clipText(v.title, 40) + RU('» (не начата)'));
     } else {
-      lines.push('', 'Задача не выбрана: свободная работа в терминале.');
-      summary.push('свободный режим');
+      lines.push('', RU('Задача не выбрана: свободная работа в терминале.'));
+      summary.push(RU('свободный режим'));
     }
     if (editor) {
       let body = E.edText ? E.edText.value : editor.text;
       if (body.length > CTX_EDITOR) body = body.slice(0, CTX_EDITOR) + '\n…';
       const dirty = (E.edText ? E.edText.value : editor.text) !== editor.base;
-      lines.push('', 'Сейчас открыт редактор (' + (editor.req.type === 'edit' ? 'kubectl edit' : editor.nano ? 'nano' : 'vim') + '): ' + editor.req.path + (editor.req.isNew ? ' (новый файл)' : '') + (dirty ? ', есть несохранённые изменения' : '') + '. Текст в редакторе:', '```', body.replace(/\s+$/, ''), '```');
-      summary.push('файл в редакторе');
+      lines.push('', RU('Сейчас открыт редактор (') + (editor.req.type === 'edit' ? 'kubectl edit' : editor.nano ? 'nano' : 'vim') + '): ' + editor.req.path + (editor.req.isNew ? RU(' (новый файл)') : '') + (dirty ? RU(', есть несохранённые изменения') : '') + RU('. Текст в редакторе:'), '```', body.replace(/\s+$/, ''), '```');
+      summary.push(RU('файл в редакторе'));
     }
-    if (term) lines.push('', 'Терминал: ' + E.where.textContent + (E.ns.hidden ? '' : ', ' + E.ns.textContent) + '.');
+    if (term) lines.push('', RU('Терминал: ') + E.where.textContent + (E.ns.hidden ? '' : ', ' + E.ns.textContent) + '.');
     let screen = segments.map((x) => x.t).join('');
     if (screen.length > CTX_SCREEN) screen = '…' + screen.slice(-CTX_SCREEN).replace(/^[^\n]*\n/, '');
     if (screen.trim()) {
-      lines.push('Последний вывод терминала:', '```', screen.replace(/\s+$/, ''), '```');
-      summary.push('вывод терминала');
+      lines.push(RU('Последний вывод терминала:'), '```', screen.replace(/\s+$/, ''), '```');
+      summary.push(RU('вывод терминала'));
     }
     const hist = term && term.hist ? term.hist.slice(-20) : [];
     if (hist.length) {
-      lines.push('', 'Последние команды ученика' + (ex ? ' в этом вопросе' : '') + ' (по порядку):', hist.map((h) => '$ ' + clipText(h, 200)).join('\n'));
-      summary.push('команды: ' + (term.hist.length > 20 ? 'последние 20' : hist.length));
+      lines.push('', RU('Последние команды ученика') + (ex ? RU(' в этом вопросе') : '') + RU(' (по порядку):'), hist.map((h) => '$ ' + clipText(h, 200)).join('\n'));
+      summary.push(RU('команды: ') + (term.hist.length > 20 ? RU('последние 20') : hist.length));
     }
     const cb = clusterBrief();
     if (cb) {
-      lines.push('', 'Состояние кластера сейчас (как в kubectl get):', cb);
-      summary.push('состояние кластера');
+      lines.push('', RU('Состояние кластера сейчас (как в kubectl get):'), cb);
+      summary.push(RU('состояние кластера'));
     }
     // key — у каждой задачи и у каждого вопроса пробного экзамена свой диалог с наставником
     const key = ex ? 'exam-' + exam.started + '-' + (exam.at || 0) : cur.task || 'free';
-    return { title: t ? t.title : 'Эмулятор Kubernetes', text: lines.join('\n'), exam: ex, key, summary };
+    return { title: t ? t.title : RU('Эмулятор Kubernetes'), text: lines.join('\n'), exam: ex, key, summary };
   }
 
   DV.app = { init, context, get cluster() { return c; }, get term() { return term; }, submit, start, openTask, check: () => cur.task && !examOn() && check(byId(cur.task)), examStart, examGo, examFinish: () => examFinish('done'), get exam() { return exam; }, orderAI, orderBank, get orders() { return orders; }, examAI, startReady, get examReady() { return xready; } };

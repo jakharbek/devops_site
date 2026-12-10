@@ -14,6 +14,7 @@
   'use strict';
   const DV = root.DV || (root.DV = {});
   const K = DV.k8s || (DV.k8s = {});
+  const RU = (s, v) => (K.RU ? K.RU(s, v) : s); // перевод: lab/engine/i18n.js
   const U = K.util;
 
   const HOST_CMDS = ['kubectl', 'k', 'alias', 'unalias', 'history', 'clear', 'cd', 'pwd', 'export', 'source', '.', 'ssh', 'exit', 'logout', 'sudo', 'systemctl', 'service', 'journalctl', 'crictl', 'etcdctl', 'etcdutl', 'kubeadm', 'kubelet', 'ps', 'ss', 'netstat', 'ip', 'vim', 'vi', 'nano', 'watch', 'man', 'help', 'cat', 'ls', 'mkdir', 'rm', 'cp', 'mv', 'touch', 'echo', 'grep', 'head', 'tail', 'wc', 'sort', 'uniq', 'cut', 'tr', 'sed', 'awk', 'base64', 'curl', 'wget', 'nslookup', 'dig', 'ping', 'nc', 'date', 'sleep', 'hostname', 'whoami', 'id', 'uname', 'env', 'printenv', 'which', 'chmod', 'chown', 'df', 'free', 'tee', 'stat', 'find', 'diff', 'openssl', 'apt', 'apt-get', 'true', 'false', 'test', 'printf', 'seq', 'basename', 'dirname', 'yes', 'tree', 'less', 'more', 'jq', 'yq', 'helm', 'reboot'];
@@ -89,7 +90,7 @@
         try {
           this.podLine(line, res, out, err);
         } catch (e) {
-          err('эмулятор: внутренняя ошибка (' + e.message + ')\n');
+          err(RU('эмулятор: внутренняя ошибка (') + e.message + ')\n');
         }
         return res;
       }
@@ -108,7 +109,7 @@
       try {
         this.hostRun(src, res, out, err);
       } catch (e) {
-        err('эмулятор: внутренняя ошибка при выполнении команды (' + e.message + '). Сообщите автору сайта, какую команду вы ввели.\n');
+        err(RU('эмулятор: внутренняя ошибка при выполнении команды (') + e.message + RU('). Сообщите автору сайта, какую команду вы ввели.\n'));
         if (typeof console !== 'undefined') console.error(e);
       }
       return res;
@@ -259,7 +260,7 @@
             this.leave(io.out);
             return 0;
           }
-          io.err('Это корневой терминал controlplane — выйти из него нельзя. Чтобы начать заново, нажмите «Сбросить кластер».\n');
+          io.err(RU('Это корневой терминал controlplane — выйти из него нельзя. Чтобы начать заново, нажмите «Сбросить кластер».\n'));
           return 0;
         case 'ssh': {
           const target = argv.slice(1).filter((a) => !a.startsWith('-'))[0];
@@ -303,7 +304,7 @@
         case 'more': {
           const file = argv.slice(1).find((a) => !a.startsWith('-') && !a.startsWith('+'));
           if (!file) {
-            io.err(name + ': в эмуляторе укажите файл: ' + name + ' файл.yaml\n');
+            io.err(name + RU(': в эмуляторе укажите файл: ') + name + RU(' файл.yaml\n'));
             return 1;
           }
           const p = P(file);
@@ -354,7 +355,7 @@
             io.out('Kubernetes ' + K.K8S_VERSION + '\n');
             return 0;
           }
-          io.err('kubelet уже управляется systemd: используйте systemctl status kubelet и journalctl -u kubelet\n');
+          io.err(RU('kubelet уже управляется systemd: используйте systemctl status kubelet и journalctl -u kubelet\n'));
           return 1;
         case 'ps':
           return this.ps(argv.slice(1), io);
@@ -367,17 +368,17 @@
           const rest = argv.slice(1).filter((a, i, arr) => !/^-n$/.test(a) && !/^-n\d/.test(a) && !(i > 0 && arr[i - 1] === '-n') && !/^-d$/.test(a));
           io.out('Every 2.0s: ' + rest.join(' ') + '    ' + f.host + ': ' + K.dateStr(c.time) + '\n\n');
           const r = this.hostCmd(rest, io, sh, res);
-          io.err('\n(эмулятор: watch выполняет команду один раз — повторите её, чтобы увидеть изменения)\n');
+          io.err(RU('\n(эмулятор: watch выполняет команду один раз — повторите её, чтобы увидеть изменения)\n'));
           return r;
         }
         case 'man':
         case 'help':
-          io.out('Подсказка эмулятора: kubectl <команда> --help нет, но есть kubectl explain <ресурс>. Документация Kubernetes открыта на экзамене: kubernetes.io/docs\n');
+          io.out(RU('Подсказка эмулятора: kubectl <команда> --help нет, но есть kubectl explain <ресурс>. Документация Kubernetes открыта на экзамене: kubernetes.io/docs\n'));
           return 0;
         case 'reboot':
         case 'shutdown':
         case 'poweroff':
-          io.err('Failed to ' + name + ': эмулятор не перезагружает узлы. Перезапустите службу: systemctl restart kubelet\n');
+          io.err('Failed to ' + name + RU(': эмулятор не перезагружает узлы. Перезапустите службу: systemctl restart kubelet\n'));
           return 1;
         case 'openssl':
           return this.openssl(argv.slice(1), io);
@@ -889,7 +890,7 @@
         io.out('[preflight] Running pre-flight checks.\n[upgrade/config] Reading configuration from the "kubeadm-config" ConfigMap in namespace "kube-system"...\n[upgrade] Running cluster health checks\n[upgrade] Fetching available versions to upgrade to\n[upgrade/versions] Cluster version: ' + K.K8S_VERSION + '\n[upgrade/versions] kubeadm version: ' + K.K8S_VERSION + '\n[upgrade/versions] Target version: ' + K.K8S_VERSION + '\n\nAwesome, you\'re up-to-date! Enjoy!\n');
         return 0;
       }
-      io.err('kubeadm ' + (sub || '') + ': в эмуляторе доступны version, token create|list|delete, certs check-expiration, upgrade plan\n');
+      io.err('kubeadm ' + (sub || '') + RU(': в эмуляторе доступны version, token create|list|delete, certs check-expiration, upgrade plan\n'));
       return 1;
     }
 
@@ -961,7 +962,7 @@
       const i = args.indexOf('-in');
       const file = i >= 0 ? args[i + 1] : null;
       if (args[0] !== 'x509' || !file) {
-        io.err('openssl: в эмуляторе доступно openssl x509 -in файл.crt -noout -text | -subject | -enddate\n');
+        io.err(RU('openssl: в эмуляторе доступно openssl x509 -in файл.crt -noout -text | -subject | -enddate\n'));
         return 1;
       }
       const t = fs.read(K.norm(file, this.frame.cwd));
@@ -1036,7 +1037,7 @@
         if (/kubectl|^k\b/.test(t) && !/not found/.test(r.err)) err('');
         out(r.out);
         err(r.err || 'sh: ' + t.split(/\s+/)[0] + ': not found\n');
-        err('(вы внутри контейнера ' + f.pod + ' — выйдите командой exit, чтобы вернуться на узел)\n');
+        err(RU('(вы внутри контейнера ') + f.pod + RU(' — выйдите командой exit, чтобы вернуться на узел)\n'));
         return;
       }
       const r = c.execIn(pod, f.container, [], { shell: true, script: line, cwd: f.cwd });

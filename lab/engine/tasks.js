@@ -10,6 +10,7 @@
   'use strict';
   const DV = root.DV || (root.DV = {});
   const K = DV.k8s || (DV.k8s = {});
+  const RU = (s, v) => (K.RU ? K.RU(s, v) : s); // перевод: lab/engine/i18n.js
   const U = K.util;
 
   /* ------------------------------ помощники ------------------------------ */
@@ -23,18 +24,18 @@
   const get = (c, kind, ns, name) => c.get(kind, ns, name);
   function deployReady(c, ns, name, n) {
     const d = c.get('Deployment', ns, name);
-    if (!d) return 'Deployment ' + ns + '/' + name + ' не найден';
+    if (!d) return 'Deployment ' + ns + '/' + name + RU(' не найден');
     const st = d.status || {};
     const want = n === undefined ? d.spec.replicas : n;
-    if (d.spec.replicas !== want) return 'replicas = ' + d.spec.replicas + ', а нужно ' + want;
-    if ((st.readyReplicas || 0) < want || (st.updatedReplicas || 0) < want || (st.replicas || 0) !== want) return 'готово ' + (st.readyReplicas || 0) + ' из ' + want + ' подов';
+    if (d.spec.replicas !== want) return 'replicas = ' + d.spec.replicas + RU(', а нужно ') + want;
+    if ((st.readyReplicas || 0) < want || (st.updatedReplicas || 0) < want || (st.replicas || 0) !== want) return RU('готово ') + (st.readyReplicas || 0) + RU(' из ') + want + RU(' подов');
     return true;
   }
   function podRunning(c, ns, name) {
     const p = c.get('Pod', ns, name);
-    if (!p) return 'под ' + ns + '/' + name + ' не найден';
-    if (p.metadata.deletionTimestamp) return 'под удаляется';
-    if (!c.podIsReady(p)) return 'под не готов: ' + K.print.podStatus(p);
+    if (!p) return RU('под ') + ns + '/' + name + RU(' не найден');
+    if (p.metadata.deletionTimestamp) return RU('под удаляется');
+    if (!c.podIsReady(p)) return RU('под не готов: ') + K.print.podStatus(p);
     return true;
   }
   /** HTTP-запрос из временного «клиента» в кластере (busybox в namespace ns). */
@@ -46,12 +47,12 @@
         try {
           c.create({ apiVersion: 'v1', kind: 'Pod', metadata: { name, namespace: ns, labels: { 'lab.local/check': 'true' } }, spec: { containers: [{ name: 'c', image: 'busybox:1.36', command: ['sleep', '86400'] }], terminationGracePeriodSeconds: 0 } }, { namespace: ns });
         } catch (e) {
-          return { err: 'не удалось запустить проверочный под: ' + e.message };
+          return { err: RU('не удалось запустить проверочный под: ') + e.message };
         }
       }
       for (let i = 0; i < 30 && !c.podIsReady(c.get('Pod', ns, name)); i++) c.tick(1);
       probe = c.get('Pod', ns, name);
-      if (!c.podIsReady(probe)) return { err: 'проверочный под не запустился' };
+      if (!c.podIsReady(probe)) return { err: RU('проверочный под не запустился') };
     }
     const r = c.execIn(probe, 'c', ['wget', '-qO-', '-T', '2', url], { probe: true });
     const cleanup = () => {
@@ -59,7 +60,7 @@
       if (p) c.drop(p);
     };
     cleanup();
-    return r.code === 0 ? { body: r.out } : { err: (r.err || '').trim() || 'код ' + r.code };
+    return r.code === 0 ? { body: r.out } : { err: (r.err || '').trim() || RU('код ') + r.code };
   }
   function can(c, user, verb, resource, ns, group) {
     const u = K.Cluster.user(user);
@@ -87,7 +88,7 @@
   const nodeReady = (c, name) => {
     const n = c.get('Node', '', name);
     const r = n && (n.status.conditions || []).find((x) => x.type === 'Ready');
-    return r && r.status === 'True' ? true : 'узел ' + name + ' не Ready';
+    return r && r.status === 'True' ? true : RU('узел ') + name + RU(' не Ready');
   };
   const yes = (cond, why) => (cond ? true : why);
   /** helm в задачах: та же реализация, что в терминале (на controlplane, cwd /root). */
@@ -118,15 +119,15 @@
       try {
         c.create({ apiVersion: 'v1', kind: 'Pod', metadata: { name, namespace: ns, labels: { 'lab.local/check': 'true' } }, spec: { containers: [{ name: 'c', image: 'busybox:1.36', command: ['sleep', '86400'] }], terminationGracePeriodSeconds: 0 } }, { namespace: ns });
       } catch (e) {
-        return { err: 'не удалось запустить проверочный под: ' + e.message };
+        return { err: RU('не удалось запустить проверочный под: ') + e.message };
       }
     }
     for (let i = 0; i < 30 && !c.podIsReady(c.get('Pod', ns, name)); i++) c.tick(1);
     const probe = c.get('Pod', ns, name);
-    if (!c.podIsReady(probe)) return { err: 'проверочный под не запустился' };
+    if (!c.podIsReady(probe)) return { err: RU('проверочный под не запустился') };
     const r = c.execIn(probe, 'c', ['wget', '-qO-', '-T', '2', '--header', 'Host: ' + host, url], { probe: true });
     c.drop(probe);
-    return r.code === 0 ? { body: r.out } : { err: (r.err || '').trim() || 'код ' + r.code };
+    return r.code === 0 ? { body: r.out } : { err: (r.err || '').trim() || RU('код ') + r.code };
   }
 
   /* =================================================================================
@@ -143,7 +144,7 @@
       },
       checks: [
         { text: 'Deployment shop/web: 3 из 3 подов готовы', test: (c) => deployReady(c, 'shop', 'web', 3) },
-        { text: 'Образ контейнера — nginx:1.27', test: (c) => yes(((c.get('Deployment', 'shop', 'web') || {}).spec || { template: { spec: { containers: [{}] } } }).template.spec.containers[0].image === 'nginx:1.27', 'образ другой') },
+        { text: 'Образ контейнера — nginx:1.27', test: (c) => yes(((c.get('Deployment', 'shop', 'web') || {}).spec || { template: { spec: { containers: [{}] } } }).template.spec.containers[0].image === 'nginx:1.27', RU('образ другой')) },
       ],
       hints: ['Посмотрите события пода: <code>kubectl -n shop describe pod</code> — раздел Events внизу.', 'ErrImagePull / ImagePullBackOff с «repository does not exist» — опечатка в имени образа.', '<code>kubectl -n shop set image deploy/web nginx=nginx:1.27</code>'],
       solution: ['kubectl -n shop set image deploy/web nginx=nginx:1.27', 'kubectl -n shop rollout status deploy/web'],
@@ -157,11 +158,11 @@
       },
       checks: [
         { text: 'Deployment shop/api: 2 из 2 подов готовы', test: (c) => deployReady(c, 'shop', 'api', 2) },
-        { text: 'Образ не изменён (registry.lab.local/shop/api:1.0)', test: (c) => yes((c.get('Deployment', 'shop', 'api') || { spec: { template: { spec: { containers: [{}] } } } }).spec.template.spec.containers[0].image === 'registry.lab.local/shop/api:1.0', 'образ изменён') },
+        { text: 'Образ не изменён (registry.lab.local/shop/api:1.0)', test: (c) => yes((c.get('Deployment', 'shop', 'api') || { spec: { template: { spec: { containers: [{}] } } } }).spec.template.spec.containers[0].image === 'registry.lab.local/shop/api:1.0', RU('образ изменён')) },
         { text: 'API отвечает: http://api.shop:8080/healthz', test: (c) => {
-          if (!c.get('Service', 'shop', 'api')) return 'нет Service api — создайте его (kubectl expose)';
+          if (!c.get('Service', 'shop', 'api')) return RU('нет Service api — создайте его (kubectl expose)');
           const r = http(c, 'shop', 'http://api.shop:8080/healthz');
-          return r.err ? 'запрос не прошёл: ' + r.err : true;
+          return r.err ? RU('запрос не прошёл: ') + r.err : true;
         } },
       ],
       hints: ['Начните с журнала: <code>kubectl -n shop logs deploy/api</code> (или с флагом <code>-p</code> — журнал прошлого запуска).', 'Приложение пишет, что не задана переменная <code>DB_HOST</code>. Её значение — имя Service базы.', '<code>kubectl -n shop set env deploy/api DB_HOST=postgres</code>, затем <code>kubectl -n shop expose deploy api --port=8080</code>.'],
@@ -176,10 +177,10 @@
       },
       checks: [
         { text: 'Под shop-web готов (READY 1/1)', test: (c) => podRunning(c, 'default', 'shop-web') },
-        { text: 'У пода есть readinessProbe (её нельзя просто удалить)', test: (c) => yes(((c.get('Pod', 'default', 'shop-web') || { spec: { containers: [{}] } }).spec.containers[0]).readinessProbe, 'readinessProbe удалена') },
+        { text: 'У пода есть readinessProbe (её нельзя просто удалить)', test: (c) => yes(((c.get('Pod', 'default', 'shop-web') || { spec: { containers: [{}] } }).spec.containers[0]).readinessProbe, RU('readinessProbe удалена')) },
         { text: 'У Service shop-web есть адрес в Endpoints', test: (c) => {
           const e = c.get('Endpoints', 'default', 'shop-web');
-          return yes(e && (e.subsets || []).some((s) => (s.addresses || []).length), 'Endpoints пусты');
+          return yes(e && (e.subsets || []).some((s) => (s.addresses || []).length), RU('Endpoints пусты'));
         } },
       ],
       hints: ['<code>kubectl describe pod shop-web</code>: в Events будет «Readiness probe failed».', 'nginx слушает порт 80, а проба стучится в 8080. Пробу пода нельзя изменить «на ходу» — под пересоздают.', '<code>kubectl get pod shop-web -o yaml &gt; p.yaml</code>, поправьте порт в <code>readinessProbe</code>, затем <code>kubectl replace --force -f p.yaml</code>.'],
@@ -197,7 +198,7 @@
         { text: 'Лимит памяти — 256Mi, запрос — 64Mi', test: (c) => {
           const d = c.get('Deployment', 'batch', 'worker');
           const r = d ? d.spec.template.spec.containers[0].resources || {} : {};
-          return yes((r.limits || {}).memory === '256Mi' && (r.requests || {}).memory === '64Mi', 'сейчас limits.memory=' + ((r.limits || {}).memory || '—') + ', requests.memory=' + ((r.requests || {}).memory || '—'));
+          return yes((r.limits || {}).memory === '256Mi' && (r.requests || {}).memory === '64Mi', RU('сейчас limits.memory=') + ((r.limits || {}).memory || '—') + ', requests.memory=' + ((r.requests || {}).memory || '—'));
         } },
       ],
       hints: ['<code>kubectl -n batch describe pod</code>: Last State: Terminated, Reason: <b>OOMKilled</b>, Exit Code 137.', 'Процессу нужно больше памяти, чем разрешает лимит.', '<code>kubectl -n batch set resources deploy/worker --limits=memory=256Mi --requests=memory=64Mi</code>'],
@@ -216,8 +217,8 @@
       },
       checks: [
         { text: 'Deployment frontend: 3 из 3 готовы', test: (c) => deployReady(c, 'default', 'frontend', 3) },
-        { text: 'Образ — nginx:1.27', test: (c) => yes((c.get('Deployment', 'default', 'frontend') || { spec: { template: { spec: { containers: [{}] } } } }).spec.template.spec.containers[0].image === 'nginx:1.27', 'образ другой') },
-        { text: 'Это новая ревизия (откат, а не пересоздание)', test: (c) => yes(Number(((c.get('Deployment', 'default', 'frontend') || {}).metadata.annotations || {})['deployment.kubernetes.io/revision']) >= 3, 'ревизия не изменилась — используйте kubectl rollout undo') },
+        { text: 'Образ — nginx:1.27', test: (c) => yes((c.get('Deployment', 'default', 'frontend') || { spec: { template: { spec: { containers: [{}] } } } }).spec.template.spec.containers[0].image === 'nginx:1.27', RU('образ другой')) },
+        { text: 'Это новая ревизия (откат, а не пересоздание)', test: (c) => yes(Number(((c.get('Deployment', 'default', 'frontend') || {}).metadata.annotations || {})['deployment.kubernetes.io/revision']) >= 3, RU('ревизия не изменилась — используйте kubectl rollout undo')) },
       ],
       hints: ['<code>kubectl rollout history deploy/frontend</code> — список ревизий.', '<code>kubectl rollout undo deploy/frontend</code> возвращает предыдущую.'],
       solution: ['kubectl rollout undo deploy/frontend', 'kubectl rollout status deploy/frontend'],
@@ -230,14 +231,14 @@
       checks: [
         { text: 'ConfigMap app-config с двумя ключами', test: (c) => {
           const m = c.get('ConfigMap', 'default', 'app-config');
-          return yes(m && (m.data || {}).APP_MODE === 'production' && (m.data || {}).APP_COLOR === 'blue', 'нет ConfigMap или неверные значения');
+          return yes(m && (m.data || {}).APP_MODE === 'production' && (m.data || {}).APP_COLOR === 'blue', RU('нет ConfigMap или неверные значения'));
         } },
         { text: 'Под app работает', test: (c) => podRunning(c, 'default', 'app') },
         { text: 'В контейнере есть APP_MODE=production и APP_COLOR=blue', test: (c) => {
           const p = c.get('Pod', 'default', 'app');
-          if (!p || !c.podIsReady(p)) return 'под не готов';
+          if (!p || !c.podIsReady(p)) return RU('под не готов');
           const r = c.execIn(p, p.spec.containers[0].name, ['env'], { probe: true });
-          return yes(/APP_MODE=production/.test(r.out) && /APP_COLOR=blue/.test(r.out), 'переменных нет в окружении контейнера');
+          return yes(/APP_MODE=production/.test(r.out) && /APP_COLOR=blue/.test(r.out), RU('переменных нет в окружении контейнера'));
         } },
       ],
       hints: ['<code>kubectl create cm app-config --from-literal=APP_MODE=production --from-literal=APP_COLOR=blue</code>', 'Заготовка пода: <code>kubectl run app --image=busybox:1.36 $do -- sleep 3600 &gt; app.yaml</code>', 'В контейнер добавьте <code>envFrom: [{configMapRef: {name: app-config}}]</code>.'],
@@ -251,19 +252,19 @@
       checks: [
         { text: 'Secret db-creds с ключом password', test: (c) => {
           const s = c.get('Secret', 'default', 'db-creds');
-          return yes(s && U.b64dec((s.data || {}).password || '') === 'S3cr3t!', 'нет секрета или другое значение');
+          return yes(s && U.b64dec((s.data || {}).password || '') === 'S3cr3t!', RU('нет секрета или другое значение'));
         } },
         { text: 'Под db-client работает', test: (c) => podRunning(c, 'default', 'db-client') },
         { text: '/etc/creds/password внутри контейнера содержит пароль', test: (c) => {
           const p = c.get('Pod', 'default', 'db-client');
-          if (!p || !c.podIsReady(p)) return 'под не готов';
+          if (!p || !c.podIsReady(p)) return RU('под не готов');
           const r = c.execIn(p, p.spec.containers[0].name, ['cat', '/etc/creds/password'], { probe: true });
-          return yes(r.out.trim() === 'S3cr3t!', 'файл не найден или содержимое другое');
+          return yes(r.out.trim() === 'S3cr3t!', RU('файл не найден или содержимое другое'));
         } },
         { text: 'Том смонтирован только для чтения', test: (c) => {
           const p = c.get('Pod', 'default', 'db-client');
           const vm = p && (p.spec.containers[0].volumeMounts || []).find((m) => m.mountPath === '/etc/creds');
-          return yes(vm && vm.readOnly, 'нет readOnly: true у volumeMounts');
+          return yes(vm && vm.readOnly, RU('нет readOnly: true у volumeMounts'));
         } },
       ],
       hints: ["<code>kubectl create secret generic db-creds --from-literal=password='S3cr3t!'</code> (восклицательный знак — в одинарных кавычках).", 'В поде: <code>volumes: [{name: creds, secret: {secretName: db-creds}}]</code>, в контейнере: <code>volumeMounts: [{name: creds, mountPath: /etc/creds, readOnly: true}]</code>.'],
@@ -278,7 +279,7 @@
       },
       checks: [
         { text: 'Под report работает', test: (c) => podRunning(c, 'default', 'report') },
-        { text: 'Init-контейнер wait-db сохранён', test: (c) => yes(((c.get('Pod', 'default', 'report') || { spec: {} }).spec.initContainers || []).some((x) => x.name === 'wait-db'), 'init-контейнер удалён') },
+        { text: 'Init-контейнер wait-db сохранён', test: (c) => yes(((c.get('Pod', 'default', 'report') || { spec: {} }).spec.initContainers || []).some((x) => x.name === 'wait-db'), RU('init-контейнер удалён')) },
       ],
       hints: ['<code>kubectl logs report -c wait-db</code> — журнал init-контейнера.', 'В команде опечатка в имени сервиса: <code>report-dbb</code>.', 'Сохраните YAML, исправьте имя и пересоздайте под: <code>kubectl replace --force -f …</code>.'],
       solution: ['kubectl get pod report -o yaml > /root/report.yaml', "sed -i 's/report-dbb/report-db/' /root/report.yaml", 'kubectl replace --force -f /root/report.yaml', 'sleep 15'],
@@ -289,7 +290,7 @@
       story: '<p>Создайте <b>статический</b> под <code>static-web</code> (образ <code>nginx:1.27</code>) на узле <code>node01</code>. Он должен запускаться kubelet\'ом узла, а не через API.</p>',
       setup() {},
       checks: [
-        { text: 'Манифест лежит в /etc/kubernetes/manifests на node01', test: (c) => yes(c.hostFs('node01').list('/etc/kubernetes/manifests').some((f) => /\.ya?ml$/.test(f) && /static-web/.test(c.hostFs('node01').read('/etc/kubernetes/manifests/' + f) || '')), 'на node01 нет манифеста') },
+        { text: 'Манифест лежит в /etc/kubernetes/manifests на node01', test: (c) => yes(c.hostFs('node01').list('/etc/kubernetes/manifests').some((f) => /\.ya?ml$/.test(f) && /static-web/.test(c.hostFs('node01').read('/etc/kubernetes/manifests/' + f) || '')), RU('на node01 нет манифеста')) },
         { text: 'Зеркальный под static-web-node01 работает', test: (c) => podRunning(c, 'default', 'static-web-node01') },
       ],
       hints: ['Каталог статических подов задаёт <code>staticPodPath</code> в <code>/var/lib/kubelet/config.yaml</code> узла.', '<code>ssh node01</code>, затем положите манифест в <code>/etc/kubernetes/manifests/</code>. Заготовку дайте kubectl на controlplane: <code>k run static-web --image=nginx:1.27 $do</code>.'],
@@ -306,7 +307,7 @@
       },
       checks: [
         { text: 'Под data/analytics работает', test: (c) => podRunning(c, 'data', 'analytics') },
-        { text: 'requests.memory = 512Mi', test: (c) => yes((((c.get('Pod', 'data', 'analytics') || { spec: { containers: [{}] } }).spec.containers[0].resources || {}).requests || {}).memory === '512Mi', 'запрос памяти другой') },
+        { text: 'requests.memory = 512Mi', test: (c) => yes((((c.get('Pod', 'data', 'analytics') || { spec: { containers: [{}] } }).spec.containers[0].resources || {}).requests || {}).memory === '512Mi', RU('запрос памяти другой')) },
       ],
       hints: ['<code>kubectl -n data describe pod analytics</code>: FailedScheduling «Insufficient memory».', 'Ресурсы контейнера в существующем поде менять нельзя — пересоздайте под (get -o yaml → правка → replace --force).'],
       solution: ['kubectl -n data get pod analytics -o yaml > /root/analytics.yaml', "sed -i 's/memory: 16Gi/memory: 512Mi/' /root/analytics.yaml", 'kubectl replace --force -f /root/analytics.yaml', 'sleep 10'],
@@ -324,9 +325,9 @@
         { text: 'Под monitor работает на node02', test: (c) => {
           const r = podRunning(c, 'default', 'monitor');
           if (r !== true) return r;
-          return yes(c.get('Pod', 'default', 'monitor').spec.nodeName === 'node02', 'под на другом узле');
+          return yes(c.get('Pod', 'default', 'monitor').spec.nodeName === 'node02', RU('под на другом узле'));
         } },
-        { text: 'Taint dedicated=monitoring:NoSchedule на месте', test: (c) => yes((c.get('Node', '', 'node02').spec.taints || []).some((t) => t.key === 'dedicated' && t.value === 'monitoring' && t.effect === 'NoSchedule'), 'taint удалён') },
+        { text: 'Taint dedicated=monitoring:NoSchedule на месте', test: (c) => yes((c.get('Node', '', 'node02').spec.taints || []).some((t) => t.key === 'dedicated' && t.value === 'monitoring' && t.effect === 'NoSchedule'), RU('taint удалён')) },
       ],
       hints: ['Toleration разрешает поду встать на узел с taint, но не притягивает его туда.', 'Нужны оба: <code>tolerations</code> и <code>nodeSelector: {kubernetes.io/hostname: node02}</code> (или nodeName).'],
       solution: ["cat <<'EOF' | kubectl apply -f -\napiVersion: v1\nkind: Pod\nmetadata:\n  name: monitor\nspec:\n  nodeSelector:\n    kubernetes.io/hostname: node02\n  tolerations:\n  - key: dedicated\n    operator: Equal\n    value: monitoring\n    effect: NoSchedule\n  containers:\n  - name: monitor\n    image: nginx:1.27\nEOF", 'sleep 10'],
@@ -342,9 +343,9 @@
         { text: 'Под ssd-cache работает на node01', test: (c) => {
           const r = podRunning(c, 'default', 'ssd-cache');
           if (r !== true) return r;
-          return yes(c.get('Pod', 'default', 'ssd-cache').spec.nodeName === 'node01', 'под на другом узле');
+          return yes(c.get('Pod', 'default', 'ssd-cache').spec.nodeName === 'node01', RU('под на другом узле'));
         } },
-        { text: 'Метка disktype=ssd только на node01', test: (c) => yes(c.list('Node').filter((n) => (n.metadata.labels || {}).disktype === 'ssd').map((n) => n.metadata.name).join() === 'node01', 'метка не на том узле') },
+        { text: 'Метка disktype=ssd только на node01', test: (c) => yes(c.list('Node').filter((n) => (n.metadata.labels || {}).disktype === 'ssd').map((n) => n.metadata.name).join() === 'node01', RU('метка не на том узле')) },
       ],
       hints: ['<code>kubectl describe pod ssd-cache</code>: «didn\'t match Pod\'s node affinity/selector».', '<code>kubectl label node node01 disktype=ssd</code>'],
       solution: ['kubectl label node node01 disktype=ssd', 'sleep 10'],
@@ -357,10 +358,10 @@
         kube(c, 'apiVersion: apps/v1\nkind: Deployment\nmetadata: {name: shop}\nspec:\n  replicas: 4\n  selector: {matchLabels: {app: shop}}\n  template:\n    metadata: {labels: {app: shop}}\n    spec:\n      containers:\n      - {name: nginx, image: "nginx:1.27"}\n');
       },
       checks: [
-        { text: 'node02 помечен как SchedulingDisabled', test: (c) => yes(c.get('Node', '', 'node02').spec.unschedulable, 'узел не cordon') },
+        { text: 'node02 помечен как SchedulingDisabled', test: (c) => yes(c.get('Node', '', 'node02').spec.unschedulable, RU('узел не cordon')) },
         { text: 'На node02 нет подов, кроме DaemonSet и статических', test: (c) => {
           const left = c.list('Pod').filter((p) => p.spec.nodeName === 'node02' && !p.metadata.deletionTimestamp && !((p.metadata.ownerReferences || [])[0] || {}).kind !== 'DaemonSet' === false && ((p.metadata.ownerReferences || [])[0] || {}).kind !== 'DaemonSet' && !p._static);
-          return yes(!left.length, 'остались: ' + left.map((p) => p.metadata.name).join(', '));
+          return yes(!left.length, RU('остались: ') + left.map((p) => p.metadata.name).join(', '));
         } },
         { text: 'Deployment shop: 4 из 4 готовы', test: (c) => deployReady(c, 'default', 'shop', 4) },
       ],
@@ -380,11 +381,11 @@
         { text: 'У Service catalog два адреса в Endpoints', test: (c) => {
           const e = c.get('Endpoints', 'shop', 'catalog');
           const n = e ? (e.subsets || []).reduce((a, s) => a + (s.addresses || []).length, 0) : 0;
-          return yes(n === 2, 'адресов: ' + n);
+          return yes(n === 2, RU('адресов: ') + n);
         } },
         { text: 'http://catalog.shop отвечает', test: (c) => {
           const r = http(c, 'shop', 'http://catalog.shop');
-          return r.err ? r.err : yes(/nginx/.test(r.body), 'ответ не от nginx');
+          return r.err ? r.err : yes(/nginx/.test(r.body), RU('ответ не от nginx'));
         } },
       ],
       hints: ['<code>kubectl -n shop get ep catalog</code> — пусто? Сравните селектор Service с метками подов: <code>kubectl -n shop get po --show-labels</code>.', '<code>kubectl -n shop edit svc catalog</code> или <code>kubectl -n shop patch svc catalog -p \'{"spec":{"selector":{"app":"catalog"}}}\'</code>'],
@@ -402,7 +403,7 @@
           const r = http(c, 'shop', 'http://api.shop:8080/healthz');
           return r.err ? r.err : true;
         } },
-        { text: 'Порт Service по-прежнему 8080', test: (c) => yes(((c.get('Service', 'shop', 'api') || { spec: { ports: [{}] } }).spec.ports[0]).port === 8080, 'порт Service изменён') },
+        { text: 'Порт Service по-прежнему 8080', test: (c) => yes(((c.get('Service', 'shop', 'api') || { spec: { ports: [{}] } }).spec.ports[0]).port === 8080, RU('порт Service изменён')) },
       ],
       hints: ['Посмотрите, на каком порту слушает приложение: <code>kubectl -n shop logs deploy/api</code>.', 'Версия 2.0 слушает 8081, а <code>targetPort</code> Service — 8080. Можно указать порт по имени: <code>targetPort: http</code>.'],
       solution: ['kubectl -n shop patch svc api --type=json -p \'[{"op":"replace","path":"/spec/ports/0/targetPort","value":"http"}]\''],
@@ -417,11 +418,11 @@
       checks: [
         { text: 'Service hello-np типа NodePort с nodePort 30100', test: (c) => {
           const s = c.get('Service', 'default', 'hello-np');
-          return yes(s && s.spec.type === 'NodePort' && (s.spec.ports || []).some((p) => p.nodePort === 30100 && p.port === 80), 'нет Service или другие порты');
+          return yes(s && s.spec.type === 'NodePort' && (s.spec.ports || []).some((p) => p.nodePort === 30100 && p.port === 80), RU('нет Service или другие порты'));
         } },
         { text: 'Узел отвечает на :30100', test: (c) => {
           const r = c.connect({ node: 'controlplane' }, '172.30.2.2', 30100);
-          return yes(r.ok, 'соединение: ' + (r.err || 'нет ответа'));
+          return yes(r.ok, RU('соединение: ') + (r.err || RU('нет ответа')));
         } },
       ],
       hints: ['<code>kubectl expose deploy hello --name=hello-np --type=NodePort --port=80</code> выберет случайный nodePort.', 'Нужный порт задайте в YAML: <code>ports: [{port: 80, targetPort: 80, nodePort: 30100}]</code> (сгенерируйте заготовку с <code>$do</code>).'],
@@ -440,7 +441,7 @@
         { text: 'CoreDNS: 2 из 2 готовы', test: (c) => deployReady(c, 'kube-system', 'coredns', 2) },
         { text: 'Имя kubernetes.default разрешается из пода', test: (c) => {
           const r = http(c, 'default', 'http://kubernetes.default:443/');
-          return /bad address|resolve/.test(r.err || '') ? 'DNS не отвечает' : true;
+          return /bad address|resolve/.test(r.err || '') ? RU('DNS не отвечает') : true;
         } },
       ],
       hints: ['DNS кластера — поды CoreDNS в <code>kube-system</code>: <code>kubectl -n kube-system get deploy,po -l k8s-app=kube-dns</code>.', 'Кто-то уменьшил число реплик CoreDNS до нуля. Верните 2.'],
@@ -454,25 +455,25 @@
         kube(c, 'apiVersion: v1\nkind: Namespace\nmetadata: {name: prod}\n---\napiVersion: networking.k8s.io/v1\nkind: NetworkPolicy\nmetadata: {name: default-deny, namespace: prod}\nspec:\n  podSelector: {}\n  policyTypes: [Ingress]\n---\napiVersion: v1\nkind: Pod\nmetadata: {name: db, namespace: prod, labels: {app: db}}\nspec:\n  containers: [{name: redis, image: "redis:7.4", ports: [{containerPort: 6379}]}]\n---\napiVersion: v1\nkind: Pod\nmetadata: {name: api, namespace: prod, labels: {app: api}}\nspec:\n  containers: [{name: c, image: "busybox:1.36", command: [sleep, "86400"]}]\n---\napiVersion: v1\nkind: Pod\nmetadata: {name: intruder, namespace: prod, labels: {app: other}}\nspec:\n  containers: [{name: c, image: "busybox:1.36", command: [sleep, "86400"]}]\n');
       },
       checks: [
-        { text: 'NetworkPolicy allow-api-to-db есть', test: (c) => yes(c.get('NetworkPolicy', 'prod', 'allow-api-to-db'), 'политики нет') },
+        { text: 'NetworkPolicy allow-api-to-db есть', test: (c) => yes(c.get('NetworkPolicy', 'prod', 'allow-api-to-db'), RU('политики нет')) },
         { text: 'api → db:6379 разрешено', test: (c) => {
           const db = c.get('Pod', 'prod', 'db');
           const api = c.get('Pod', 'prod', 'api');
-          if (!db || !api) return 'поды db/api удалены';
-          return yes(c.connect({ pod: api }, db.status.podIP, 6379).ok, 'соединение не проходит');
+          if (!db || !api) return RU('поды db/api удалены');
+          return yes(c.connect({ pod: api }, db.status.podIP, 6379).ok, RU('соединение не проходит'));
         } },
         { text: 'intruder → db:6379 запрещено', test: (c) => {
           const db = c.get('Pod', 'prod', 'db');
           const x = c.get('Pod', 'prod', 'intruder');
-          if (!db || !x) return 'поды удалены';
-          return yes(!c.connect({ pod: x }, db.status.podIP, 6379).ok, 'чужой под тоже подключается');
+          if (!db || !x) return RU('поды удалены');
+          return yes(!c.connect({ pod: x }, db.status.podIP, 6379).ok, RU('чужой под тоже подключается'));
         } },
         { text: 'api → db на другой порт запрещено', test: (c) => {
           const db = c.get('Pod', 'prod', 'db');
           const api = c.get('Pod', 'prod', 'api');
-          if (!db || !api) return 'поды удалены';
+          if (!db || !api) return RU('поды удалены');
           const r = c.connect({ pod: api }, db.status.podIP, 6380);
-          return yes(!r.ok && r.err === 'timeout', 'политика открывает лишние порты');
+          return yes(!r.ok && r.err === 'timeout', RU('политика открывает лишние порты'));
         } },
       ],
       hints: ['Политика выбирает поды-получатели: <code>podSelector: {matchLabels: {app: db}}</code>.', 'В <code>ingress.from</code> — <code>podSelector: {matchLabels: {app: api}}</code>, в <code>ingress.ports</code> — <code>{protocol: TCP, port: 6379}</code>.'],
@@ -488,19 +489,19 @@
       checks: [
         { text: 'Ingress shop с классом nginx', test: (c) => {
           const i = c.get('Ingress', 'default', 'shop');
-          return yes(i && i.spec.ingressClassName === 'nginx', 'нет Ingress или класс не nginx');
+          return yes(i && i.spec.ingressClassName === 'nginx', RU('нет Ingress или класс не nginx'));
         } },
         { text: 'Правило shop.lab.local / → shop-web:80', test: (c) => {
           const i = c.get('Ingress', 'default', 'shop');
           const r = i && (i.spec.rules || []).find((x) => x.host === 'shop.lab.local');
           const p = r && ((r.http || {}).paths || []).find((x) => x.path === '/');
-          return yes(p && p.backend.service && p.backend.service.name === 'shop-web' && (p.backend.service.port || {}).number === 80, 'правило не найдено');
+          return yes(p && p.backend.service && p.backend.service.name === 'shop-web' && (p.backend.service.port || {}).number === 80, RU('правило не найдено'));
         } },
         { text: 'Запрос через контроллер Ingress отвечает', test: (c) => {
           const ctrl = c.list('Pod', 'ingress-nginx').find((p) => c.podIsReady(p));
-          if (!ctrl) return 'контроллер Ingress не работает';
+          if (!ctrl) return RU('контроллер Ingress не работает');
           const r = c.ingressRoute(ctrl, '/', { host: 'shop.lab.local' });
-          return yes(r && r.status === 200, r && r.status === 404 ? 'маршрут не найден (404)' : 'контроллер ответил ' + (r && r.status));
+          return yes(r && r.status === 200, r && r.status === 404 ? RU('маршрут не найден (404)') : RU('контроллер ответил ') + (r && r.status));
         } },
       ],
       hints: ['<code>kubectl create ingress shop --class=nginx --rule="shop.lab.local/*=shop-web:80"</code> — звёздочка даёт pathType Prefix.'],
@@ -518,9 +519,9 @@
       checks: [
         { text: 'PVC uploads-data: Bound, 1Gi, класс local-path', test: (c) => {
           const p = c.get('PersistentVolumeClaim', 'default', 'uploads-data');
-          if (!p) return 'PVC нет';
-          if (p.spec.storageClassName !== 'local-path') return 'класс: ' + (p.spec.storageClassName || '—');
-          return yes(p.status.phase === 'Bound' && p.spec.resources.requests.storage === '1Gi', 'статус ' + p.status.phase);
+          if (!p) return RU('PVC нет');
+          if (p.spec.storageClassName !== 'local-path') return RU('класс: ') + (p.spec.storageClassName || '—');
+          return yes(p.status.phase === 'Bound' && p.spec.resources.requests.storage === '1Gi', RU('статус ') + p.status.phase);
         } },
         { text: 'Под uploads работает', test: (c) => podRunning(c, 'default', 'uploads') },
       ],
@@ -535,16 +536,16 @@
       checks: [
         { text: 'PV logs-pv: 2Gi, RWO, manual, Retain', test: (c) => {
           const v = c.get('PersistentVolume', '', 'logs-pv');
-          return yes(v && v.spec.capacity.storage === '2Gi' && (v.spec.accessModes || []).includes('ReadWriteOnce') && v.spec.storageClassName === 'manual' && v.spec.persistentVolumeReclaimPolicy === 'Retain' && v.spec.hostPath && v.spec.hostPath.path === '/mnt/logs', 'PV нет или параметры другие');
+          return yes(v && v.spec.capacity.storage === '2Gi' && (v.spec.accessModes || []).includes('ReadWriteOnce') && v.spec.storageClassName === 'manual' && v.spec.persistentVolumeReclaimPolicy === 'Retain' && v.spec.hostPath && v.spec.hostPath.path === '/mnt/logs', RU('PV нет или параметры другие'));
         } },
         { text: 'PVC logs-pvc привязан к logs-pv', test: (c) => {
           const p = c.get('PersistentVolumeClaim', 'default', 'logs-pvc');
-          return yes(p && p.status.phase === 'Bound' && p.spec.volumeName === 'logs-pv', 'PVC не Bound к logs-pv');
+          return yes(p && p.status.phase === 'Bound' && p.spec.volumeName === 'logs-pv', RU('PVC не Bound к logs-pv'));
         } },
         { text: 'Под logger работает и монтирует /var/log/app', test: (c) => {
           const r = podRunning(c, 'default', 'logger');
           if (r !== true) return r;
-          return yes((c.get('Pod', 'default', 'logger').spec.containers[0].volumeMounts || []).some((m) => m.mountPath === '/var/log/app'), 'нет точки монтирования');
+          return yes((c.get('Pod', 'default', 'logger').spec.containers[0].volumeMounts || []).some((m) => m.mountPath === '/var/log/app'), RU('нет точки монтирования'));
         } },
       ],
       hints: ['Шаблон PV — в документации: «Configure a Pod to Use a PersistentVolume for Storage».', 'PVC привяжется к PV, если совпадают класс и режим доступа, а размер PV не меньше запроса.'],
@@ -563,7 +564,7 @@
       },
       checks: [
         { text: 'node01 Ready', test: (c) => nodeReady(c, 'node01') },
-        { text: 'kubelet на node01 включён в автозапуск (enabled)', test: (c) => yes(c.hosts.node01.svc.kubelet.enabled, 'служба disabled') },
+        { text: 'kubelet на node01 включён в автозапуск (enabled)', test: (c) => yes(c.hosts.node01.svc.kubelet.enabled, RU('служба disabled')) },
       ],
       hints: ['<code>ssh node01</code>, затем <code>systemctl status kubelet</code>.', '<code>systemctl enable --now kubelet</code> — включить и сразу запустить.'],
       solution: ['ssh node01 systemctl enable --now kubelet', 'sleep 20', 'kubectl get nodes'],
@@ -583,7 +584,7 @@
       },
       checks: [
         { text: 'node02 Ready', test: (c) => nodeReady(c, 'node02') },
-        { text: 'kubelet использует /var/lib/kubelet/config.yaml', test: (c) => yes(c.kubeletConfigPath('node02') === '/var/lib/kubelet/config.yaml', 'путь к конфигурации: ' + c.kubeletConfigPath('node02')) },
+        { text: 'kubelet использует /var/lib/kubelet/config.yaml', test: (c) => yes(c.kubeletConfigPath('node02') === '/var/lib/kubelet/config.yaml', RU('путь к конфигурации: ') + c.kubeletConfigPath('node02')) },
       ],
       hints: ['<code>ssh node02</code>, <code>journalctl -u kubelet | tail</code> — kubelet пишет, какой файл не нашёл.', 'Путь задан в drop-in <code>/usr/lib/systemd/system/kubelet.service.d/10-kubeadm.conf</code>.', 'После правки unit-файла: <code>systemctl daemon-reload &amp;&amp; systemctl restart kubelet</code>.'],
       solution: ["ssh node02 \"sed -i 's#confg.yaml#config.yaml#' /usr/lib/systemd/system/kubelet.service.d/10-kubeadm.conf\"", 'ssh node02 systemctl daemon-reload', 'ssh node02 systemctl restart kubelet', 'sleep 20'],
@@ -599,8 +600,8 @@
         c.tick(30);
       },
       checks: [
-        { text: 'API-сервер отвечает', test: (c) => yes(c.apiUp(), 'kube-apiserver не работает') },
-        { text: '--etcd-servers=https://127.0.0.1:2379', test: (c) => yes(manifestFlags(c, 'kube-apiserver').flags['etcd-servers'] === 'https://127.0.0.1:2379', 'флаг другой') },
+        { text: 'API-сервер отвечает', test: (c) => yes(c.apiUp(), RU('kube-apiserver не работает')) },
+        { text: '--etcd-servers=https://127.0.0.1:2379', test: (c) => yes(manifestFlags(c, 'kube-apiserver').flags['etcd-servers'] === 'https://127.0.0.1:2379', RU('флаг другой')) },
       ],
       hints: ['kubectl не работает — смотрите контейнеры на узле: <code>crictl ps -a | grep apiserver</code>, затем <code>crictl logs &lt;id&gt;</code>.', 'Журнал говорит о недоступном etcd. Сравните порт в <code>--etcd-servers</code> с тем, где слушает etcd (<code>ss -tlnp | grep etcd</code>).', 'После правки манифеста kubelet сам перезапустит под — подождите 30–60 секунд.'],
       solution: ["sed -i 's#127.0.0.1:2397#127.0.0.1:2379#' /etc/kubernetes/manifests/kube-apiserver.yaml", 'sleep 30', 'kubectl get nodes'],
@@ -618,7 +619,7 @@
         c.tick(5);
       },
       checks: [
-        { text: 'kube-scheduler работает', test: (c) => yes(c.componentUp('kube-scheduler'), 'планировщик не работает') },
+        { text: 'kube-scheduler работает', test: (c) => yes(c.componentUp('kube-scheduler'), RU('планировщик не работает')) },
         { text: 'Под probe работает', test: (c) => podRunning(c, 'default', 'probe') },
       ],
       hints: ['Pending без событий FailedScheduling — значит, планировщик даже не смотрел под.', '<code>kubectl -n kube-system get po</code> и <code>crictl ps -a | grep scheduler</code>. В манифесте <code>/etc/kubernetes/manifests/kube-scheduler.yaml</code> — опечатка в команде.'],
@@ -630,7 +631,7 @@
       story: '<p>Сделайте снимок etcd в файл <code>/opt/etcd-backup.db</code> на <code>controlplane</code>. Сертификаты etcd — в <code>/etc/kubernetes/pki/etcd/</code>.</p>',
       setup() {},
       checks: [
-        { text: 'Файл /opt/etcd-backup.db — снимок etcd', test: (c) => yes(/^ETCD-SNAPSHOT /.test(file(c, 'controlplane', '/opt/etcd-backup.db') || ''), 'файла нет или это не снимок') },
+        { text: 'Файл /opt/etcd-backup.db — снимок etcd', test: (c) => yes(/^ETCD-SNAPSHOT /.test(file(c, 'controlplane', '/opt/etcd-backup.db') || ''), RU('файла нет или это не снимок')) },
       ],
       hints: ['<code>etcdctl snapshot save</code> требует адрес и три сертификата: <code>--cacert</code>, <code>--cert</code>, <code>--key</code>.', 'Пути удобно взять из манифеста: <code>grep file /etc/kubernetes/manifests/etcd.yaml</code>.'],
       solution: ['etcdctl --endpoints=https://127.0.0.1:2379 --cacert=/etc/kubernetes/pki/etcd/ca.crt --cert=/etc/kubernetes/pki/etcd/server.crt --key=/etc/kubernetes/pki/etcd/server.key snapshot save /opt/etcd-backup.db'],
@@ -647,8 +648,8 @@
         c.tick(20);
       },
       checks: [
-        { text: 'etcd работает из /var/lib/etcd-restore', test: (c) => yes(c.cp.etcdDir === '/var/lib/etcd-restore' && c.componentUp('etcd'), 'etcd работает из ' + c.cp.etcdDir) },
-        { text: 'API-сервер отвечает', test: (c) => yes(c.apiUp(), 'API не отвечает') },
+        { text: 'etcd работает из /var/lib/etcd-restore', test: (c) => yes(c.cp.etcdDir === '/var/lib/etcd-restore' && c.componentUp('etcd'), RU('etcd работает из ') + c.cp.etcdDir) },
+        { text: 'API-сервер отвечает', test: (c) => yes(c.apiUp(), RU('API не отвечает')) },
         { text: 'Deployment billing вернулся и готов', test: (c) => deployReady(c, 'default', 'billing', 2) },
       ],
       hints: ['Восстановление: <code>etcdutl snapshot restore /opt/cluster-backup.db --data-dir /var/lib/etcd-restore</code>.', 'Затем в <code>/etc/kubernetes/manifests/etcd.yaml</code> замените путь тома <code>hostPath: /var/lib/etcd</code> на новый каталог.', 'API-сервер перезапустится вместе с etcd — подождите минуту.'],
@@ -662,10 +663,10 @@
         kube(c, 'apiVersion: v1\nkind: Namespace\nmetadata: {name: ci}\n');
       },
       checks: [
-        { text: 'ServiceAccount ci/deployer есть', test: (c) => yes(c.get('ServiceAccount', 'ci', 'deployer'), 'нет SA') },
-        { text: 'deployer может create/update/patch deployments в ci', test: (c) => yes(['get', 'list', 'create', 'update', 'patch'].every((v) => can(c, 'system:serviceaccount:ci:deployer', v, 'deployments', 'ci')), 'не все действия разрешены') },
-        { text: 'deployer не может удалять deployments', test: (c) => yes(!can(c, 'system:serviceaccount:ci:deployer', 'delete', 'deployments', 'ci'), 'delete разрешён') },
-        { text: 'deployer не видит Secret и не работает в других namespace', test: (c) => yes(!can(c, 'system:serviceaccount:ci:deployer', 'get', 'secrets', 'ci') && !can(c, 'system:serviceaccount:ci:deployer', 'create', 'deployments', 'default'), 'лишние права') },
+        { text: 'ServiceAccount ci/deployer есть', test: (c) => yes(c.get('ServiceAccount', 'ci', 'deployer'), RU('нет SA')) },
+        { text: 'deployer может create/update/patch deployments в ci', test: (c) => yes(['get', 'list', 'create', 'update', 'patch'].every((v) => can(c, 'system:serviceaccount:ci:deployer', v, 'deployments', 'ci')), RU('не все действия разрешены')) },
+        { text: 'deployer не может удалять deployments', test: (c) => yes(!can(c, 'system:serviceaccount:ci:deployer', 'delete', 'deployments', 'ci'), RU('delete разрешён')) },
+        { text: 'deployer не видит Secret и не работает в других namespace', test: (c) => yes(!can(c, 'system:serviceaccount:ci:deployer', 'get', 'secrets', 'ci') && !can(c, 'system:serviceaccount:ci:deployer', 'create', 'deployments', 'default'), RU('лишние права')) },
       ],
       hints: ['<code>kubectl -n ci create role deployer-role --verb=get,list,create,update,patch --resource=deployments</code>', '<code>kubectl -n ci create rolebinding deployer-rb --role=deployer-role --serviceaccount=ci:deployer</code>', 'Проверка: <code>kubectl auth can-i delete deploy -n ci --as=system:serviceaccount:ci:deployer</code>.'],
       solution: ['kubectl -n ci create sa deployer', 'kubectl -n ci create role deployer-role --verb=get,list,create,update,patch --resource=deployments', 'kubectl -n ci create rolebinding deployer-rb --role=deployer-role --serviceaccount=ci:deployer'],
@@ -676,9 +677,9 @@
       story: '<p>Пользователь <code>jane</code> из команды поддержки должен <b>просматривать</b> поды и узлы во всех namespace (get, list, watch), но не изменять их. Создайте ClusterRole <code>pod-node-viewer</code> и ClusterRoleBinding <code>jane-viewer</code>.</p>',
       setup() {},
       checks: [
-        { text: 'jane может list pods во всех namespace', test: (c) => yes(can(c, 'jane', 'list', 'pods', 'kube-system') && can(c, 'jane', 'watch', 'pods', 'default'), 'нет прав на pods') },
-        { text: 'jane может get nodes', test: (c) => yes(can(c, 'jane', 'get', 'nodes', ''), 'нет прав на nodes') },
-        { text: 'jane не может удалять поды', test: (c) => yes(!can(c, 'jane', 'delete', 'pods', 'default'), 'delete разрешён') },
+        { text: 'jane может list pods во всех namespace', test: (c) => yes(can(c, 'jane', 'list', 'pods', 'kube-system') && can(c, 'jane', 'watch', 'pods', 'default'), RU('нет прав на pods')) },
+        { text: 'jane может get nodes', test: (c) => yes(can(c, 'jane', 'get', 'nodes', ''), RU('нет прав на nodes')) },
+        { text: 'jane не может удалять поды', test: (c) => yes(!can(c, 'jane', 'delete', 'pods', 'default'), RU('delete разрешён')) },
       ],
       hints: ['<code>kubectl create clusterrole pod-node-viewer --verb=get,list,watch --resource=pods,nodes</code>', '<code>kubectl create clusterrolebinding jane-viewer --clusterrole=pod-node-viewer --user=jane</code>'],
       solution: ['kubectl create clusterrole pod-node-viewer --verb=get,list,watch --resource=pods,nodes', 'kubectl create clusterrolebinding jane-viewer --clusterrole=pod-node-viewer --user=jane', 'kubectl auth can-i list pods -A --as=jane'],
@@ -692,7 +693,7 @@
       },
       checks: [
         { text: 'Deployment team-a/app: 2 из 2 готовы', test: (c) => deployReady(c, 'team-a', 'app', 2) },
-        { text: 'Квота не изменена', test: (c) => yes(((c.get('ResourceQuota', 'team-a', 'team-quota') || { spec: { hard: {} } }).spec.hard['requests.cpu']) === '1', 'квота изменена или удалена') },
+        { text: 'Квота не изменена', test: (c) => yes(((c.get('ResourceQuota', 'team-a', 'team-quota') || { spec: { hard: {} } }).spec.hard['requests.cpu']) === '1', RU('квота изменена или удалена')) },
       ],
       hints: ['Почему нет подов? Смотрите события ReplicaSet: <code>kubectl -n team-a describe rs</code>.', '«failed quota: must specify limits.cpu…» — при квоте на ресурсы каждый под обязан их указать.', '<code>kubectl -n team-a set resources deploy app --requests=cpu=100m,memory=128Mi --limits=cpu=200m,memory=256Mi</code>'],
       solution: ['kubectl -n team-a set resources deploy app --requests=cpu=100m,memory=128Mi --limits=cpu=200m,memory=256Mi', 'kubectl -n team-a rollout status deploy app'],
@@ -705,7 +706,7 @@
       checks: [
         { text: '/opt/node-ips.txt содержит три IP по одному в строке', test: (c) => {
           const t = (file(c, 'controlplane', '/opt/node-ips.txt') || '').trim().split(/\s+/);
-          return yes(t.join(',') === '172.30.1.2,172.30.2.2,172.30.2.3', 'содержимое: ' + t.join(' '));
+          return yes(t.join(',') === '172.30.1.2,172.30.2.2,172.30.2.3', RU('содержимое: ') + t.join(' '));
         } },
       ],
       hints: ['<code>kubectl get nodes -o jsonpath=\'{.items[*].status.addresses[?(@.type=="InternalIP")].address}\'</code> даст их через пробел.', 'По строкам — через <code>{range .items[*]}…{"\\n"}{end}</code> или <code>| tr \' \' \'\\n\'</code>.'],
@@ -721,9 +722,9 @@
       checks: [
         { text: 'HPA catalog: min 2, max 6, CPU 70 %', test: (c) => {
           const h = c.get('HorizontalPodAutoscaler', 'default', 'catalog');
-          if (!h) return 'HPA нет';
+          if (!h) return RU('HPA нет');
           const m = (h.spec.metrics || [])[0];
-          return yes(h.spec.minReplicas === 2 && h.spec.maxReplicas === 6 && m && m.resource && m.resource.target.averageUtilization === 70 && h.spec.scaleTargetRef.name === 'catalog', 'параметры другие');
+          return yes(h.spec.minReplicas === 2 && h.spec.maxReplicas === 6 && m && m.resource && m.resource.target.averageUtilization === 70 && h.spec.scaleTargetRef.name === 'catalog', RU('параметры другие'));
         } },
       ],
       hints: ['<code>kubectl autoscale deploy catalog --min=2 --max=6 --cpu-percent=70</code>'],
@@ -739,15 +740,15 @@
       checks: [
         { text: 'Релиз web/frontend установлен (deployed) из чарта nginx-1.3.2', test: (c) => {
           const r = release(c, 'web', 'frontend');
-          if (!r) return 'релиза frontend в namespace web нет';
-          if (r.info.status !== 'deployed') return 'статус релиза — ' + r.info.status;
-          return yes(r.chart.metadata.version === '1.3.2', 'версия чарта ' + r.chart.metadata.version + ', а нужна 1.3.2');
+          if (!r) return RU('релиза frontend в namespace web нет');
+          if (r.info.status !== 'deployed') return RU('статус релиза — ') + r.info.status;
+          return yes(r.chart.metadata.version === '1.3.2', RU('версия чарта ') + r.chart.metadata.version + RU(', а нужна 1.3.2'));
         } },
         { text: 'Deployment web/frontend-nginx: 3 из 3 подов готовы', test: (c) => deployReady(c, 'web', 'frontend-nginx', 3) },
         { text: 'Service web/frontend-nginx — NodePort 30090', test: (c) => {
           const s = c.get('Service', 'web', 'frontend-nginx');
-          if (!s) return 'Service нет';
-          return yes(s.spec.type === 'NodePort' && s.spec.ports[0].nodePort === 30090, 'тип ' + s.spec.type + ', nodePort ' + (s.spec.ports[0].nodePort || '—'));
+          if (!s) return RU('Service нет');
+          return yes(s.spec.type === 'NodePort' && s.spec.ports[0].nodePort === 30090, RU('тип ') + s.spec.type + ', nodePort ' + (s.spec.ports[0].nodePort || '—'));
         } },
       ],
       hints: ['<code>helm repo add lab https://charts.lab.local</code>, затем <code>helm search repo lab/nginx --versions</code>.', 'Посмотрите параметры: <code>helm show values lab/nginx --version 1.3.2</code> — нужны <code>replicaCount</code>, <code>service.type</code> и <code>service.nodePort</code>.', 'Namespace создаст флаг <code>--create-namespace</code>.'],
@@ -766,15 +767,15 @@
       checks: [
         { text: 'Последняя ревизия релиза shop/api — откат (Rollback to 1) в статусе deployed', test: (c) => {
           const r = release(c, 'shop', 'api');
-          if (!r) return 'релиза нет';
-          if (r.info.status !== 'deployed') return 'статус ' + r.info.status;
-          return yes(/^Rollback to 1$/.test(r.info.description), 'последняя ревизия ' + r.version + ': «' + r.info.description + '»');
+          if (!r) return RU('релиза нет');
+          if (r.info.status !== 'deployed') return RU('статус ') + r.info.status;
+          return yes(/^Rollback to 1$/.test(r.info.description), RU('последняя ревизия ') + r.version + ': «' + r.info.description + '»');
         } },
         { text: 'Deployment shop/api-nginx: 2 из 2 подов готовы на образе nginx:1.29.3', test: (c) => {
           const d = c.get('Deployment', 'shop', 'api-nginx');
-          if (!d) return 'Deployment нет';
+          if (!d) return RU('Deployment нет');
           const img = d.spec.template.spec.containers[0].image;
-          return img !== 'nginx:1.29.3' ? 'образ ' + img : deployReady(c, 'shop', 'api-nginx', 2);
+          return img !== 'nginx:1.29.3' ? RU('образ ') + img : deployReady(c, 'shop', 'api-nginx', 2);
         } },
       ],
       hints: ['История релиза: <code>helm -n shop history api</code>. Какая ревизия была рабочей?', '<code>helm -n shop get values api --revision 2</code> покажет, что изменили.', '<code>helm -n shop rollback api 1</code>'],
@@ -794,22 +795,22 @@
       checks: [
         { text: 'Есть /root/app/overlays/prod/kustomization.yaml, база не изменена', test: (c) => {
           const fs = c.hostFs('controlplane');
-          if (fs.read('/root/app/overlays/prod/kustomization.yaml') === null) return 'файла overlay нет';
-          return yes(/image: nginx:1\.27/.test(fs.read('/root/app/base/deployment.yaml') || '') && /replicas: 1/.test(fs.read('/root/app/base/deployment.yaml') || ''), 'база изменена — правки должны быть в overlay');
+          if (fs.read('/root/app/overlays/prod/kustomization.yaml') === null) return RU('файла overlay нет');
+          return yes(/image: nginx:1\.27/.test(fs.read('/root/app/base/deployment.yaml') || '') && /replicas: 1/.test(fs.read('/root/app/base/deployment.yaml') || ''), RU('база изменена — правки должны быть в overlay'));
         } },
         { text: 'Deployment prod/prod-web: 3 из 3 подов на nginx:1.28', test: (c) => {
           const d = c.get('Deployment', 'prod', 'prod-web');
-          if (!d) return 'Deployment prod/prod-web нет';
+          if (!d) return RU('Deployment prod/prod-web нет');
           const img = d.spec.template.spec.containers[0].image;
-          return img !== 'nginx:1.28' ? 'образ ' + img : deployReady(c, 'prod', 'prod-web', 3);
+          return img !== 'nginx:1.28' ? RU('образ ') + img : deployReady(c, 'prod', 'prod-web', 3);
         } },
         { text: 'Метка env=prod у Deployment и в селекторе Service prod/prod-web; у сервиса есть endpoints', test: (c) => {
           const d = c.get('Deployment', 'prod', 'prod-web');
           const s = c.get('Service', 'prod', 'prod-web');
-          if (!d || !s) return 'нет Deployment или Service prod-web';
-          if ((d.metadata.labels || {}).env !== 'prod' || (d.spec.selector.matchLabels || {}).env !== 'prod') return 'у Deployment нет env=prod в метках или селекторе';
-          if ((s.spec.selector || {}).env !== 'prod') return 'в селекторе сервиса нет env=prod';
-          return yes(c.endpointPods('prod', 'prod-web').length === 3, 'у сервиса ' + c.endpointPods('prod', 'prod-web').length + ' endpoints');
+          if (!d || !s) return RU('нет Deployment или Service prod-web');
+          if ((d.metadata.labels || {}).env !== 'prod' || (d.spec.selector.matchLabels || {}).env !== 'prod') return RU('у Deployment нет env=prod в метках или селекторе');
+          if ((s.spec.selector || {}).env !== 'prod') return RU('в селекторе сервиса нет env=prod');
+          return yes(c.endpointPods('prod', 'prod-web').length === 3, RU('у сервиса ') + c.endpointPods('prod', 'prod-web').length + ' endpoints');
         } },
       ],
       hints: ['Overlay ссылается на базу: <code>resources: [../../base]</code>.', 'Нужные поля kustomization.yaml: <code>namespace</code>, <code>namePrefix</code>, <code>images</code>, <code>replicas</code>, <code>labels</code> с <code>includeSelectors: true</code>.', 'Проверьте результат без применения: <code>kubectl kustomize /root/app/overlays/prod</code>.'],
@@ -828,13 +829,13 @@
       checks: [
         { text: 'CRD backups.ops.lab.local установлена (Established)', test: (c) => {
           const d = c.get('CustomResourceDefinition', '', 'backups.ops.lab.local');
-          if (!d) return 'CRD backups.ops.lab.local нет';
-          return yes(((d.status || {}).conditions || []).some((x) => x.type === 'Established' && x.status === 'True'), 'CRD не Established');
+          if (!d) return RU('CRD backups.ops.lab.local нет');
+          return yes(((d.status || {}).conditions || []).some((x) => x.type === 'Established' && x.status === 'True'), RU('CRD не Established'));
         } },
         { text: 'Backup ops/nightly: schedule «0 2 * * *», retain = 14', test: (c) => {
-          if (!K.byKind.get('Backup')) return 'вида Backup нет';
+          if (!K.byKind.get('Backup')) return RU('вида Backup нет');
           const b = c.get('Backup', 'ops', 'nightly');
-          if (!b) return 'ресурса nightly нет';
+          if (!b) return RU('ресурса nightly нет');
           return yes(b.spec.schedule === '0 2 * * *' && b.spec.retain === 14, 'schedule=' + b.spec.schedule + ', retain=' + JSON.stringify(b.spec.retain));
         } },
       ],
@@ -851,19 +852,19 @@
       checks: [
         { text: 'HTTPRoute shop/shop принят Gateway main (Accepted) и все backendRefs найдены (ResolvedRefs)', test: (c) => {
           const r = c.get('HTTPRoute', 'shop', 'shop');
-          if (!r) return 'HTTPRoute shop нет';
+          if (!r) return RU('HTTPRoute shop нет');
           const p = ((r.status || {}).parents || []).find((x) => x.parentRef.name === 'main');
-          if (!p) return 'маршрут не привязан к Gateway main (parentRefs)';
+          if (!p) return RU('маршрут не привязан к Gateway main (parentRefs)');
           const bad = p.conditions.find((x) => x.status !== 'True');
           return bad ? bad.type + ': ' + bad.reason : true;
         } },
         { text: 'shop.lab.local/api/products отвечает API (через Gateway)', test: (c) => {
           const r = httpVia(c, 'shop', 'http://main-nginx.shop/api/products', 'shop.lab.local');
-          return r.err ? r.err : yes(/Кружка kubectl/.test(r.body), 'ответ не от api');
+          return r.err ? r.err : yes(/Кружка kubectl/.test(r.body), RU('ответ не от api'));
         } },
         { text: 'shop.lab.local/ отвечает сайт web (через Gateway)', test: (c) => {
           const r = httpVia(c, 'shop', 'http://main-nginx.shop/', 'shop.lab.local');
-          return r.err ? r.err : yes(/<h1>Магазин/.test(r.body), 'ответ не от web');
+          return r.err ? r.err : yes(/<h1>Магазин/.test(r.body), RU('ответ не от web'));
         } },
       ],
       hints: ['Шаблон есть в документации Gateway API (gateway-api.sigs.k8s.io): <code>parentRefs</code>, <code>hostnames</code>, <code>rules</code> с <code>matches.path</code> и <code>backendRefs</code>.', 'Правило без <code>matches</code> ловит все пути (<code>PathPrefix /</code>), а более длинный префикс <code>/api</code> выигрывает.', 'Состояние маршрута: <code>kubectl -n shop describe httproute shop</code> — раздел Status › Parents › Conditions.'],
@@ -879,9 +880,9 @@
       checks: [
         { text: 'HTTPRoute shop/store принят Gateway infra/shared, ссылки разрешены', test: (c) => {
           const r = c.get('HTTPRoute', 'shop', 'store');
-          if (!r) return 'HTTPRoute store нет';
+          if (!r) return RU('HTTPRoute store нет');
           const p = ((r.status || {}).parents || []).find((x) => x.parentRef.name === 'shared' && x.parentRef.namespace === 'infra');
-          if (!p) return 'маршрут не ссылается на Gateway shared в namespace infra';
+          if (!p) return RU('маршрут не ссылается на Gateway shared в namespace infra');
           const bad = p.conditions.find((x) => x.status !== 'True');
           return bad ? bad.type + ': ' + bad.reason : true;
         } },
@@ -893,7 +894,7 @@
         } },
         { text: 'store.lab.local отвечает сайт web', test: (c) => {
           const r = httpVia(c, 'shop', 'http://shared-nginx.infra/', 'store.lab.local');
-          return r.err ? r.err : yes(/<h1>Магазин/.test(r.body), 'ответ не от web');
+          return r.err ? r.err : yes(/<h1>Магазин/.test(r.body), RU('ответ не от web'));
         } },
       ],
       hints: ['<code>kubectl -n shop get httproute store -o yaml</code> — в <code>status.parents</code> видно, к какому Gateway маршрут пытается привязаться и почему нет.', 'parentRef без namespace ищет Gateway в namespace маршрута. А listener по умолчанию принимает маршруты только из своего namespace (<code>from: Same</code>).', 'Порт в backendRefs — порт Service, а не контейнера.'],
@@ -913,16 +914,16 @@
           const d = c.get('Deployment', 'logs', 'app');
           const ic = (((d || {}).spec || {}).template || { spec: {} }).spec.initContainers || [];
           const s = ic.find((x) => x.name === 'log-agent');
-          if (!s) return 'init-контейнера log-agent нет';
-          if (s.restartPolicy !== 'Always') return 'у log-agent нет restartPolicy: Always — это обычный init-контейнер, под не запустится, пока он не завершится';
-          if (s.image !== 'busybox:1.36') return 'образ ' + s.image;
-          return yes((s.volumeMounts || []).some((m) => m.name === 'logs' && m.mountPath === '/var/log/app') && /tail\s+-F\s+\/var\/log\/app\/app\.log/.test((s.command || []).concat(s.args || []).join(' ')), 'нет тома logs в /var/log/app или команды tail -F');
+          if (!s) return RU('init-контейнера log-agent нет');
+          if (s.restartPolicy !== 'Always') return RU('у log-agent нет restartPolicy: Always — это обычный init-контейнер, под не запустится, пока он не завершится');
+          if (s.image !== 'busybox:1.36') return RU('образ ') + s.image;
+          return yes((s.volumeMounts || []).some((m) => m.name === 'logs' && m.mountPath === '/var/log/app') && /tail\s+-F\s+\/var\/log\/app\/app\.log/.test((s.command || []).concat(s.args || []).join(' ')), RU('нет тома logs в /var/log/app или команды tail -F'));
         } },
         { text: 'Под app работает: READY 2/2 (sidecar и основной контейнер)', test: (c) => {
           const r = deployReady(c, 'logs', 'app', 1);
           if (r !== true) return r;
           const p = c.list('Pod', 'logs').find((x) => !x.metadata.deletionTimestamp && (x.spec.initContainers || []).some((i) => i.name === 'log-agent'));
-          return yes(p && K.print.podReady(p) === '2/2', 'под не 2/2');
+          return yes(p && K.print.podReady(p) === '2/2', RU('под не 2/2'));
         } },
       ],
       hints: ['Нативный sidecar — это элемент <code>initContainers</code> с полем <code>restartPolicy: Always</code> (Kubernetes 1.29+).', 'Не забудьте <code>volumeMounts</code> с тем же томом <code>logs</code>.', 'Примените: <code>kubectl apply -f /root/app.yaml</code>, проверьте <code>kubectl -n logs get pods</code> — должно быть 2/2.'],
@@ -941,20 +942,20 @@
         { text: 'client → web:80 закрыто', test: (c) => {
           const w = c.get('Pod', 'secure', 'web');
           const cl = c.get('Pod', 'secure', 'client');
-          if (!w || !cl) return 'поды удалены';
-          return yes(!c.connect({ pod: cl }, w.status.podIP, 80).ok, 'трафик проходит');
+          if (!w || !cl) return RU('поды удалены');
+          return yes(!c.connect({ pod: cl }, w.status.podIP, 80).ok, RU('трафик проходит'));
         } },
         { text: 'Исходящий трафик наружу закрыт', test: (c) => {
           const cl = c.get('Pod', 'secure', 'client');
-          if (!cl) return 'под удалён';
+          if (!cl) return RU('под удалён');
           const r = c.connect({ pod: cl }, 'kubernetes.default.svc.cluster.local', 443);
-          return yes(!r.ok, 'исходящий трафик открыт');
+          return yes(!r.ok, RU('исходящий трафик открыт'));
         } },
         { text: 'DNS работает', test: (c) => {
           const cl = c.get('Pod', 'secure', 'client');
-          if (!cl) return 'под удалён';
+          if (!cl) return RU('под удалён');
           const r = c.dnsResolve('kubernetes.default', { pod: cl });
-          return yes(!r.err, 'DNS не отвечает');
+          return yes(!r.err, RU('DNS не отвечает'));
         } },
       ],
       hints: ['default-deny: <code>podSelector: {}</code> и <code>policyTypes: [Ingress, Egress]</code> без правил.', 'allow-dns: <code>podSelector: {}</code>, <code>policyTypes: [Egress]</code>, <code>egress: [{ports: [{port: 53, protocol: UDP}, {port: 53, protocol: TCP}]}]</code>.'],
@@ -969,22 +970,22 @@
         { text: 'Под hardened работает', test: (c) => podRunning(c, 'default', 'hardened') },
         { text: 'runAsUser 1000, runAsGroup 3000, runAsNonRoot', test: (c) => {
           const p = c.get('Pod', 'default', 'hardened');
-          if (!p) return 'пода нет';
+          if (!p) return RU('пода нет');
           const ps = p.spec.securityContext || {};
           const cs = p.spec.containers[0].securityContext || {};
           const v = (k) => (cs[k] !== undefined ? cs[k] : ps[k]);
-          return yes(v('runAsUser') === 1000 && v('runAsGroup') === 3000 && v('runAsNonRoot') === true, 'значения другие');
+          return yes(v('runAsUser') === 1000 && v('runAsGroup') === 3000 && v('runAsNonRoot') === true, RU('значения другие'));
         } },
         { text: 'allowPrivilegeEscalation false, readOnlyRootFilesystem true, drop ALL', test: (c) => {
           const p = c.get('Pod', 'default', 'hardened');
           const cs = (p && p.spec.containers[0].securityContext) || {};
-          return yes(cs.allowPrivilegeEscalation === false && cs.readOnlyRootFilesystem === true && ((cs.capabilities || {}).drop || []).includes('ALL'), 'не все ограничения заданы в контейнере');
+          return yes(cs.allowPrivilegeEscalation === false && cs.readOnlyRootFilesystem === true && ((cs.capabilities || {}).drop || []).includes('ALL'), RU('не все ограничения заданы в контейнере'));
         } },
         { text: 'seccomp RuntimeDefault', test: (c) => {
           const p = c.get('Pod', 'default', 'hardened');
-          if (!p) return 'пода нет';
+          if (!p) return RU('пода нет');
           const s = ((p.spec.containers[0].securityContext || {}).seccompProfile || (p.spec.securityContext || {}).seccompProfile || {}).type;
-          return yes(s === 'RuntimeDefault', 'seccompProfile: ' + (s || 'не задан'));
+          return yes(s === 'RuntimeDefault', 'seccompProfile: ' + (s || RU('не задан')));
         } },
       ],
       hints: ['Поля пода: <code>securityContext: {runAsUser, runAsGroup, runAsNonRoot, seccompProfile: {type: RuntimeDefault}}</code>.', 'Поля контейнера: <code>securityContext: {allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: {drop: [ALL]}}</code>.'],
@@ -998,7 +999,7 @@
         kube(c, 'apiVersion: v1\nkind: Namespace\nmetadata: {name: payments}\n');
       },
       checks: [
-        { text: 'Метка pod-security.kubernetes.io/enforce=restricted', test: (c) => yes(((c.get('Namespace', '', 'payments') || { metadata: {} }).metadata.labels || {})['pod-security.kubernetes.io/enforce'] === 'restricted', 'метки нет') },
+        { text: 'Метка pod-security.kubernetes.io/enforce=restricted', test: (c) => yes(((c.get('Namespace', '', 'payments') || { metadata: {} }).metadata.labels || {})['pod-security.kubernetes.io/enforce'] === 'restricted', RU('метки нет')) },
         { text: 'Под pay-api работает', test: (c) => podRunning(c, 'payments', 'pay-api') },
       ],
       hints: ['<code>kubectl label ns payments pod-security.kubernetes.io/enforce=restricted</code>', 'Попробуйте создать под без настроек — сообщение PSA перечислит, что нужно добавить: allowPrivilegeEscalation, capabilities, runAsNonRoot, seccompProfile.'],
@@ -1010,15 +1011,15 @@
       story: '<p>Приложению <code>frontend</code> не нужен доступ к API. Создайте ServiceAccount <code>frontend-sa</code> с <code>automountServiceAccountToken: false</code> и под <code>frontend</code> (<code>nginx:1.27</code>) с этим SA. В поде не должно быть смонтированного токена.</p>',
       setup() {},
       checks: [
-        { text: 'SA frontend-sa без автоматического токена', test: (c) => yes((c.get('ServiceAccount', 'default', 'frontend-sa') || {}).automountServiceAccountToken === false, 'SA нет или токен монтируется') },
+        { text: 'SA frontend-sa без автоматического токена', test: (c) => yes((c.get('ServiceAccount', 'default', 'frontend-sa') || {}).automountServiceAccountToken === false, RU('SA нет или токен монтируется')) },
         { text: 'Под frontend использует frontend-sa и работает', test: (c) => {
           const r = podRunning(c, 'default', 'frontend');
           if (r !== true) return r;
-          return yes(c.get('Pod', 'default', 'frontend').spec.serviceAccountName === 'frontend-sa', 'другой SA');
+          return yes(c.get('Pod', 'default', 'frontend').spec.serviceAccountName === 'frontend-sa', RU('другой SA'));
         } },
         { text: 'Токен не смонтирован', test: (c) => {
           const p = c.get('Pod', 'default', 'frontend');
-          return yes(p && !(p.spec.volumes || []).some((v) => /^kube-api-access-/.test(v.name)), 'том kube-api-access есть');
+          return yes(p && !(p.spec.volumes || []).some((v) => /^kube-api-access-/.test(v.name)), RU('том kube-api-access есть'));
         } },
       ],
       hints: ['<code>automountServiceAccountToken: false</code> ставится у ServiceAccount (или у пода).', 'В поде: <code>serviceAccountName: frontend-sa</code>.'],
@@ -1035,12 +1036,12 @@
         { text: 'Разработчики читают поды и журналы', test: (c) => {
           const u = K.Cluster.user('dev1', ['developers']);
           const ok = ['get', 'list', 'watch'].every((v) => c.can(u, { verb: v, resource: 'pods', group: '', ns: 'dev' }).allowed) && c.can(u, { verb: 'get', resource: 'pods', subresource: 'log', group: '', ns: 'dev' }).allowed;
-          return yes(ok, 'не хватает прав на чтение');
+          return yes(ok, RU('не хватает прав на чтение'));
         } },
         { text: 'Ни секретов, ни изменения подов, ни exec', test: (c) => {
           const u = K.Cluster.user('dev1', ['developers']);
           const bad = [['get', 'secrets'], ['delete', 'pods'], ['create', 'pods'], ['create', 'deployments', 'apps']].some(([v, r, g]) => c.can(u, { verb: v, resource: r, group: g || '', ns: 'dev' }).allowed) || c.can(u, { verb: 'create', resource: 'pods', subresource: 'exec', group: '', ns: 'dev' }).allowed;
-          return yes(!bad, 'остались лишние права');
+          return yes(!bad, RU('остались лишние права'));
         } },
       ],
       hints: ['<code>kubectl -n dev edit role dev-role</code> — замените правило.', 'Два правила: <code>{apiGroups: [""], resources: [pods], verbs: [get, list, watch]}</code> и <code>{apiGroups: [""], resources: [pods/log], verbs: [get]}</code>.'],
@@ -1057,10 +1058,10 @@
         c.tick(30);
       },
       checks: [
-        { text: '--anonymous-auth=false', test: (c) => yes(manifestFlags(c, 'kube-apiserver').flags['anonymous-auth'] === 'false', 'флаг другой') },
-        { text: '--authorization-mode=Node,RBAC', test: (c) => yes(manifestFlags(c, 'kube-apiserver').flags['authorization-mode'] === 'Node,RBAC', 'флаг другой') },
-        { text: 'NodeRestriction включён', test: (c) => yes((manifestFlags(c, 'kube-apiserver').flags['enable-admission-plugins'] || '').split(',').includes('NodeRestriction'), 'плагина нет') },
-        { text: 'API-сервер работает', test: (c) => yes(c.apiUp(), 'API не отвечает') },
+        { text: '--anonymous-auth=false', test: (c) => yes(manifestFlags(c, 'kube-apiserver').flags['anonymous-auth'] === 'false', RU('флаг другой')) },
+        { text: '--authorization-mode=Node,RBAC', test: (c) => yes(manifestFlags(c, 'kube-apiserver').flags['authorization-mode'] === 'Node,RBAC', RU('флаг другой')) },
+        { text: 'NodeRestriction включён', test: (c) => yes((manifestFlags(c, 'kube-apiserver').flags['enable-admission-plugins'] || '').split(',').includes('NodeRestriction'), RU('плагина нет')) },
+        { text: 'API-сервер работает', test: (c) => yes(c.apiUp(), RU('API не отвечает')) },
       ],
       hints: ['Манифест: <code>/etc/kubernetes/manifests/kube-apiserver.yaml</code>. Сделайте копию вне каталога манифестов перед правкой.', 'Флаги — строки списка <code>command</code>. После сохранения kubelet пересоздаст под через 30–60 секунд.'],
       solution: ['cp /etc/kubernetes/manifests/kube-apiserver.yaml /root/kube-apiserver.yaml.bak', "sed -i 's/--anonymous-auth=true/--anonymous-auth=false/; s/--authorization-mode=AlwaysAllow/--authorization-mode=Node,RBAC/; s/- --enable-bootstrap-token-auth=true/- --enable-admission-plugins=NodeRestriction\\n    - --enable-bootstrap-token-auth=true/' /etc/kubernetes/manifests/kube-apiserver.yaml", 'grep -E "anonymous|authorization-mode|admission" /etc/kubernetes/manifests/kube-apiserver.yaml', 'sleep 40', 'kubectl get nodes'],
@@ -1077,16 +1078,16 @@
       checks: [
         { text: 'Флаги аудита заданы', test: (c) => {
           const f = manifestFlags(c, 'kube-apiserver').flags;
-          return yes(f['audit-policy-file'] === '/etc/kubernetes/audit/policy.yaml' && f['audit-log-path'] === '/var/log/kubernetes/audit/audit.log' && f['audit-log-maxbackup'] === '2', 'не все флаги');
+          return yes(f['audit-policy-file'] === '/etc/kubernetes/audit/policy.yaml' && f['audit-log-path'] === '/var/log/kubernetes/audit/audit.log' && f['audit-log-maxbackup'] === '2', RU('не все флаги'));
         } },
         { text: 'Пути смонтированы в под (hostPath + volumeMounts)', test: (c) => {
           const { pod } = manifestFlags(c, 'kube-apiserver');
-          if (!pod) return 'манифест не читается';
+          if (!pod) return RU('манифест не читается');
           const mounts = pod.spec.containers[0].volumeMounts || [];
           const has = (p) => mounts.some((m) => p === m.mountPath || p.startsWith(m.mountPath.replace(/\/$/, '') + '/'));
-          return yes(has('/etc/kubernetes/audit/policy.yaml') && has('/var/log/kubernetes/audit/audit.log'), 'нет volumeMounts для политики или журнала');
+          return yes(has('/etc/kubernetes/audit/policy.yaml') && has('/var/log/kubernetes/audit/audit.log'), RU('нет volumeMounts для политики или журнала'));
         } },
-        { text: 'API-сервер работает', test: (c) => yes(c.apiUp(), 'API не отвечает') },
+        { text: 'API-сервер работает', test: (c) => yes(c.apiUp(), RU('API не отвечает')) },
       ],
       hints: ['Без hostPath-томов API-сервер не увидит файл политики и упадёт: смотрите <code>crictl logs</code>.', 'Тома: <code>{name: audit-policy, hostPath: {path: /etc/kubernetes/audit/policy.yaml, type: File}}</code> и <code>{name: audit-log, hostPath: {path: /var/log/kubernetes/audit/, type: DirectoryOrCreate}}</code> с соответствующими volumeMounts.'],
       solution: ["sed -i 's#    - --tls-private-key-file=/etc/kubernetes/pki/apiserver.key#    - --tls-private-key-file=/etc/kubernetes/pki/apiserver.key\\n    - --audit-policy-file=/etc/kubernetes/audit/policy.yaml\\n    - --audit-log-path=/var/log/kubernetes/audit/audit.log\\n    - --audit-log-maxbackup=2#' /etc/kubernetes/manifests/kube-apiserver.yaml", "sed -i 's#^    volumeMounts:#    volumeMounts:\\n    - mountPath: /etc/kubernetes/audit/policy.yaml\\n      name: audit-policy\\n      readOnly: true\\n    - mountPath: /var/log/kubernetes/audit/\\n      name: audit-log#' /etc/kubernetes/manifests/kube-apiserver.yaml", "sed -i 's#^  volumes:#  volumes:\\n  - hostPath:\\n      path: /etc/kubernetes/audit/policy.yaml\\n      type: File\\n    name: audit-policy\\n  - hostPath:\\n      path: /var/log/kubernetes/audit/\\n      type: DirectoryOrCreate\\n    name: audit-log#' /etc/kubernetes/manifests/kube-apiserver.yaml", 'sleep 40', 'kubectl get nodes'],
@@ -1097,11 +1098,11 @@
       story: '<p>На узлах настроен обработчик среды выполнения <code>runsc</code> (gVisor). Создайте RuntimeClass <code>gvisor</code> с этим обработчиком и запустите под <code>sandboxed</code> (<code>nginx:1.27</code>) в песочнице.</p>',
       setup() {},
       checks: [
-        { text: 'RuntimeClass gvisor → handler runsc', test: (c) => yes((c.get('RuntimeClass', '', 'gvisor') || {}).handler === 'runsc', 'нет RuntimeClass или другой handler') },
+        { text: 'RuntimeClass gvisor → handler runsc', test: (c) => yes((c.get('RuntimeClass', '', 'gvisor') || {}).handler === 'runsc', RU('нет RuntimeClass или другой handler')) },
         { text: 'Под sandboxed работает с runtimeClassName: gvisor', test: (c) => {
           const r = podRunning(c, 'default', 'sandboxed');
           if (r !== true) return r;
-          return yes(c.get('Pod', 'default', 'sandboxed').spec.runtimeClassName === 'gvisor', 'runtimeClassName не задан');
+          return yes(c.get('Pod', 'default', 'sandboxed').spec.runtimeClassName === 'gvisor', RU('runtimeClassName не задан'));
         } },
       ],
       hints: ['<code>apiVersion: node.k8s.io/v1</code>, <code>kind: RuntimeClass</code>, поле <code>handler: runsc</code> (не в spec).', 'В поде: <code>spec.runtimeClassName: gvisor</code>.'],
@@ -1115,7 +1116,7 @@
         kube(c, 'apiVersion: apps/v1\nkind: Deployment\nmetadata: {name: store}\nspec:\n  replicas: 2\n  selector: {matchLabels: {app: store}}\n  template:\n    metadata: {labels: {app: store}}\n    spec:\n      containers: [{name: nginx, image: "nginx:1.27"}]\n');
       },
       checks: [
-        { text: 'readOnlyRootFilesystem: true', test: (c) => yes((((c.get('Deployment', 'default', 'store') || { spec: { template: { spec: { containers: [{}] } } } }).spec.template.spec.containers[0].securityContext) || {}).readOnlyRootFilesystem === true, 'не задано') },
+        { text: 'readOnlyRootFilesystem: true', test: (c) => yes((((c.get('Deployment', 'default', 'store') || { spec: { template: { spec: { containers: [{}] } } } }).spec.template.spec.containers[0].securityContext) || {}).readOnlyRootFilesystem === true, RU('не задано')) },
         { text: 'Deployment store: 2 из 2 готовы', test: (c) => deployReady(c, 'default', 'store', 2) },
       ],
       hints: ['Сначала включите только readOnlyRootFilesystem и посмотрите журнал: <code>kubectl logs deploy/store</code> — nginx скажет, куда не может писать.', 'Добавьте тома <code>emptyDir</code> и смонтируйте их в <code>/var/cache/nginx</code> и <code>/var/run</code>.'],
@@ -1133,17 +1134,17 @@
       checks: [
         { text: 'authentication.anonymous.enabled: false', test: (c) => {
           const cfg = DV.yaml.parse(file(c, 'node01', '/var/lib/kubelet/config.yaml') || '') || {};
-          return yes(((cfg.authentication || {}).anonymous || {}).enabled === false, 'анонимный доступ включён');
+          return yes(((cfg.authentication || {}).anonymous || {}).enabled === false, RU('анонимный доступ включён'));
         } },
         { text: 'authorization.mode: Webhook', test: (c) => {
           const cfg = DV.yaml.parse(file(c, 'node01', '/var/lib/kubelet/config.yaml') || '') || {};
-          return yes((cfg.authorization || {}).mode === 'Webhook', 'режим ' + ((cfg.authorization || {}).mode || '—'));
+          return yes((cfg.authorization || {}).mode === 'Webhook', RU('режим ') + ((cfg.authorization || {}).mode || '—'));
         } },
         { text: 'kubelet перезапущен после правки, node01 Ready', test: (c) => {
           const k = c.hosts.node01.svc.kubelet;
           const cfg = file(c, 'node01', '/var/lib/kubelet/config.yaml') || '';
           const loaded = k.cfgLoaded !== undefined ? k.cfgLoaded : k.cfgAtStart;
-          if (loaded !== undefined && loaded !== cfg) return 'kubelet не перезапущен после правки';
+          if (loaded !== undefined && loaded !== cfg) return RU('kubelet не перезапущен после правки');
           return nodeReady(c, 'node01');
         } },
       ],
@@ -1162,13 +1163,13 @@
       checks: [
         { text: 'У Service storefront есть Endpoints', test: (c) => {
           const e = c.get('Endpoints', 'web', 'storefront');
-          return yes(e && (e.subsets || []).some((s) => (s.addresses || []).length), 'Endpoints пусты');
+          return yes(e && (e.subsets || []).some((s) => (s.addresses || []).length), RU('Endpoints пусты'));
         } },
         { text: 'Страница открывается через Ingress', test: (c) => {
           const ctrl = c.list('Pod', 'ingress-nginx').find((p) => c.podIsReady(p));
-          if (!ctrl) return 'контроллер Ingress не работает';
+          if (!ctrl) return RU('контроллер Ingress не работает');
           const r = c.ingressRoute(ctrl, '/', { host: 'shop.lab.local' });
-          if (!r || r.status !== 200) return 'Ingress не нашёл маршрут или сервис не ответил' + (r && r.status ? ' (' + r.status + ')' : '');
+          if (!r || r.status !== 200) return RU('Ingress не нашёл маршрут или сервис не ответил') + (r && r.status ? ' (' + r.status + ')' : '');
           return true;
         } },
       ],
@@ -1186,7 +1187,7 @@
         { text: 'CronJob не приостановлен', test: (c) => yes(c.get('CronJob', 'reports', 'nightly-report') && !c.get('CronJob', 'reports', 'nightly-report').spec.suspend, 'suspend: true') },
         { text: 'Job report-manual завершился успешно', test: (c) => {
           const j = c.get('Job', 'reports', 'report-manual');
-          return yes(j && ((j.status || {}).succeeded || 0) >= 1, j ? 'Job ещё не завершён' : 'Job нет');
+          return yes(j && ((j.status || {}).succeeded || 0) >= 1, j ? RU('Job ещё не завершён') : RU('Job нет'));
         } },
       ],
       hints: ['<code>kubectl -n reports get cj</code> — колонка SUSPEND.', '<code>kubectl -n reports patch cj nightly-report -p \'{"spec":{"suspend":false}}\'</code>', '<code>kubectl -n reports create job report-manual --from=cronjob/nightly-report</code>'],
@@ -1200,8 +1201,8 @@
         kube(c, 'apiVersion: v1\nkind: Namespace\nmetadata: {name: sandbox}\n---\napiVersion: v1\nkind: Pod\nmetadata: {name: old-1, namespace: sandbox}\nspec:\n  containers: [{name: c, image: "nginx:1.27"}]\n---\napiVersion: v1\nkind: Pod\nmetadata: {name: tmp-a, labels: {env: temp}}\nspec:\n  containers: [{name: c, image: "nginx:1.27"}]\n---\napiVersion: v1\nkind: Pod\nmetadata: {name: tmp-b, labels: {env: temp}}\nspec:\n  containers: [{name: c, image: "nginx:1.27"}]\n---\napiVersion: v1\nkind: Pod\nmetadata: {name: keep-me, labels: {env: prod}}\nspec:\n  containers: [{name: c, image: "nginx:1.27"}]\n');
       },
       checks: [
-        { text: 'namespace sandbox удалён', test: (c) => yes(!c.get('Namespace', '', 'sandbox'), 'namespace ещё есть') },
-        { text: 'Подов env=temp нет', test: (c) => yes(!c.list('Pod', 'default').some((p) => (p.metadata.labels || {}).env === 'temp'), 'остались поды env=temp') },
+        { text: 'namespace sandbox удалён', test: (c) => yes(!c.get('Namespace', '', 'sandbox'), RU('namespace ещё есть')) },
+        { text: 'Подов env=temp нет', test: (c) => yes(!c.list('Pod', 'default').some((p) => (p.metadata.labels || {}).env === 'temp'), RU('остались поды env=temp')) },
         { text: 'Под keep-me на месте', test: (c) => podRunning(c, 'default', 'keep-me') },
       ],
       hints: ['<code>kubectl delete ns sandbox</code>', '<code>kubectl delete po -l env=temp</code>'],
@@ -1214,11 +1215,11 @@
     return task.checks.map((ch) => {
       let r;
       try {
-        r = c.apiUp() || /API|etcd|kubelet|узел|node|Ready|флаг|Файл|манифест|kube-|Флаги|Пути|authentication|authorization/.test(ch.text) ? ch.test(c) : 'API-сервер не отвечает';
+        r = c.apiUp() || /API|etcd|kubelet|узел|node|Ready|флаг|Файл|манифест|kube-|Флаги|Пути|authentication|authorization/.test(ch.src || ch.text) ? ch.test(c) : RU('API-сервер не отвечает');
       } catch (e) {
-        r = e instanceof K.ApiError ? 'API-сервер не отвечает' : 'ошибка проверки: ' + e.message;
+        r = e instanceof K.ApiError ? RU('API-сервер не отвечает') : RU('ошибка проверки: ') + e.message;
       }
-      return { text: ch.text, ok: r === true, why: r === true ? '' : String(r || 'не выполнено') };
+      return { text: ch.text, ok: r === true, why: r === true ? '' : String(r || RU('не выполнено')) };
     });
   }
   /** Подготовить кластер к задаче: свежий кластер, поломка, время на «устояться». */
@@ -1241,7 +1242,7 @@
    */
   function exam(track, seed) {
     const cfg = EXAM[track];
-    if (!cfg) throw new Error('нет экзамена ' + track);
+    if (!cfg) throw new Error(RU('нет экзамена ') + track);
     const rnd = K.util.rng(seed >>> 0 || 1);
     const pool = TASKS.filter((t) => t.track === track);
     for (let i = pool.length - 1; i > 0; i--) {
@@ -1281,5 +1282,24 @@
     return { score: sum ? Math.round((got / sum) * 100) : 0, per };
   }
 
-  K.tasks = { list: TASKS, runChecks, prepare, exam, examScore, EXAM, helpers: { http, can, deployReady, podRunning, manifestFlags } };
+  /**
+   * Тексты задач на языке страницы: русский источник хранится в src (_src у задачи) — по нему
+   * работает логика, а title, story, критерии и подсказки показываются в переводе.
+   * Повторный вызов (смена языка в тестах) переводит заново от источника.
+   */
+  function localize() {
+    for (const t of TASKS) {
+      if (!t._src) t._src = { title: t.title, story: t.story, hints: t.hints.slice() };
+      t.title = RU(t._src.title);
+      t.story = RU(t._src.story);
+      t.hints = t._src.hints.map((h) => RU(h));
+      for (const ch of t.checks) {
+        if (ch.src === undefined) ch.src = ch.text;
+        ch.text = RU(ch.src);
+      }
+    }
+  }
+  localize();
+
+  K.tasks = { list: TASKS, runChecks, prepare, exam, examScore, EXAM, localize, helpers: { http, can, deployReady, podRunning, manifestFlags } };
 })(typeof window !== 'undefined' ? window : globalThis);

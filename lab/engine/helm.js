@@ -16,6 +16,7 @@
   'use strict';
   const DV = root.DV || (root.DV = {});
   const K = DV.k8s || (DV.k8s = {});
+  const RU = (s, v) => (K.RU ? K.RU(s, v) : s); // перевод: lab/engine/i18n.js
   const U = K.util;
 
   const HELM_VERSION = 'v4.2.0';
@@ -132,14 +133,14 @@
 
   const CHARTS = {
     nginx: {
-      description: 'NGINX web server — учебный чарт эмулятора',
+      description: RU('NGINX web server — учебный чарт эмулятора'),
       versions: [{ version: '1.4.0', appVersion: '1.29.3' }, { version: '1.3.2', appVersion: '1.28.0' }, { version: '1.2.0', appVersion: '1.27.5' }],
       values: NGINX_VALUES,
       render: renderNginx,
       templates: ['_helpers.tpl', 'NOTES.txt', 'deployment.yaml', 'ingress.yaml', 'service.yaml', 'serviceaccount.yaml'],
     },
     redis: {
-      description: 'Redis in-memory data store — учебный чарт эмулятора',
+      description: RU('Redis in-memory data store — учебный чарт эмулятора'),
       versions: [{ version: '2.1.0', appVersion: '8.2' }, { version: '2.0.0', appVersion: '8.0' }, { version: '1.9.0', appVersion: '7.4' }],
       values: REDIS_VALUES,
       render: renderRedis,
@@ -148,7 +149,7 @@
   };
   function chartMeta(name, ver) {
     const ch = CHARTS[name];
-    return { apiVersion: 'v2', name, description: ch.description, type: 'application', version: ver.version, appVersion: ver.appVersion, home: REPO_URL, maintainers: [{ name: 'DevOps по косточкам' }] };
+    return { apiVersion: 'v2', name, description: ch.description, type: 'application', version: ver.version, appVersion: ver.appVersion, home: REPO_URL, maintainers: [{ name: RU('DevOps по косточкам') }] };
   }
 
   /* --------------------------------- значения --------------------------------- */
@@ -336,7 +337,7 @@
     /** Чарт по ссылке: repo/name, каталог после pull или .tgz. */
     const resolveChart = (ref, version) => {
       if (!ref) throw new HelmError('"helm ' + cmd + '" requires 2 arguments');
-      if (/^(oci|https?):\/\//.test(ref)) throw new HelmError('failed to fetch ' + ref + ' : dial tcp: lookup ' + ref.replace(/^\w+:\/\//, '').split('/')[0] + ': no such host (в эмуляторе нет интернета — используйте учебный репозиторий ' + REPO_URL + ')');
+      if (/^(oci|https?):\/\//.test(ref)) throw new HelmError('failed to fetch ' + ref + ' : dial tcp: lookup ' + ref.replace(/^\w+:\/\//, '').split('/')[0] + RU(': no such host (в эмуляторе нет интернета — используйте учебный репозиторий ') + REPO_URL + ')');
       const dir = P(ref);
       if (ref.startsWith('.') || ref.startsWith('/') || fs.isDir(dir)) {
         const cy = fs.read(dir.replace(/\/$/, '') + '/Chart.yaml');
@@ -346,7 +347,7 @@
           } else throw new HelmError('path "' + ref + '" not found');
         } else {
           const meta = DV.yaml.parse(cy) || {};
-          if (!CHARTS[meta.name]) throw new HelmError('эмулятор умеет устанавливать только учебные чарты nginx и redis (Chart.yaml: name ' + meta.name + ')');
+          if (!CHARTS[meta.name]) throw new HelmError(RU('эмулятор умеет устанавливать только учебные чарты nginx и redis (Chart.yaml: name ') + meta.name + ')');
           let vals = clone(CHARTS[meta.name].values);
           const vt = fs.read(dir.replace(/\/$/, '') + '/values.yaml');
           if (vt) vals = DV.yaml.parse(vt) || {};
@@ -437,7 +438,7 @@
     switch (cmd) {
       case undefined:
       case 'help':
-        io.out('The Kubernetes package manager\n\nCommon actions for Helm:\n\n- helm search:    search for charts\n- helm pull:      download a chart to your local directory to view\n- helm install:   upload the chart to Kubernetes\n- helm list:      list releases of charts\n\nUsage:\n  helm [command]\n\nAvailable Commands:\n  env         helm client environment information\n  get         download extended information of a named release\n  history     fetch release history\n  install     install a chart\n  lint        examine a chart for possible issues\n  list        list releases\n  pull        download a chart from a repository and (optionally) unpack it in local directory\n  repo        add, list, remove, update, and index chart repositories\n  rollback    roll back a release to a previous revision\n  search      search for a keyword in charts\n  show        show information of a chart\n  status      display the status of the named release\n  template    locally render templates\n  uninstall   uninstall a release\n  upgrade     upgrade a release\n  version     print the helm version information\n\nВ эмуляторе нет интернета: добавьте учебный репозиторий — helm repo add lab ' + REPO_URL + '\n');
+        io.out(RU('The Kubernetes package manager\n\nCommon actions for Helm:\n\n- helm search:    search for charts\n- helm pull:      download a chart to your local directory to view\n- helm install:   upload the chart to Kubernetes\n- helm list:      list releases of charts\n\nUsage:\n  helm [command]\n\nAvailable Commands:\n  env         helm client environment information\n  get         download extended information of a named release\n  history     fetch release history\n  install     install a chart\n  lint        examine a chart for possible issues\n  list        list releases\n  pull        download a chart from a repository and (optionally) unpack it in local directory\n  repo        add, list, remove, update, and index chart repositories\n  rollback    roll back a release to a previous revision\n  search      search for a keyword in charts\n  show        show information of a chart\n  status      display the status of the named release\n  template    locally render templates\n  uninstall   uninstall a release\n  upgrade     upgrade a release\n  version     print the helm version information\n\nВ эмуляторе нет интернета: добавьте учебный репозиторий — helm repo add lab ') + REPO_URL + '\n');
         return 0;
       case 'version':
         io.out(F.short ? HELM_VERSION + '+g7a7b3e2\n' : 'version.BuildInfo{Version:"' + HELM_VERSION + '", GitCommit:"7a7b3e2d1c4f5a6b8c9d0e1f2a3b4c5d6e7f8a9b", GitTreeState:"clean", GoVersion:"go1.25.4", KubeClientVersion:"v1.35"}\n');
@@ -451,7 +452,7 @@
         if (sub === 'add') {
           const [name, url] = pos;
           if (!name || !url) throw new HelmError('"helm repo add" requires 2 arguments\n\nUsage:  helm repo add [NAME] [URL] [flags]');
-          if (url.replace(/\/$/, '') !== REPO_URL) throw new HelmError('looks like "' + url + '" is not a valid chart repository or cannot be reached: Get "' + url.replace(/\/$/, '') + '/index.yaml": dial tcp: lookup ' + url.replace(/^\w+:\/\//, '').split('/')[0] + ': no such host\n(в эмуляторе нет интернета; доступен учебный репозиторий ' + REPO_URL + ')');
+          if (url.replace(/\/$/, '') !== REPO_URL) throw new HelmError('looks like "' + url + '" is not a valid chart repository or cannot be reached: Get "' + url.replace(/\/$/, '') + '/index.yaml": dial tcp: lookup ' + url.replace(/^\w+:\/\//, '').split('/')[0] + RU(': no such host\n(в эмуляторе нет интернета; доступен учебный репозиторий ') + REPO_URL + ')');
           const ex = list.find((x) => x.name === name);
           if (ex) {
             if (ex.url === url.replace(/\/$/, '') && !F['force-update']) {
@@ -486,7 +487,7 @@
       }
       case 'search': {
         const sub = pos.shift();
-        if (sub === 'hub') throw new HelmError('failed to search Artifact Hub: Get "https://artifacthub.io/api/v1/packages/search": dial tcp: lookup artifacthub.io: no such host (в эмуляторе нет интернета; используйте helm search repo)');
+        if (sub === 'hub') throw new HelmError(RU('failed to search Artifact Hub: Get "https://artifacthub.io/api/v1/packages/search": dial tcp: lookup artifacthub.io: no such host (в эмуляторе нет интернета; используйте helm search repo)'));
         if (sub !== 'repo') throw new HelmError('unknown command "' + (sub || '') + '" for "helm search"');
         const list = repos();
         if (!list.length) throw new HelmError('no repositories configured');
@@ -533,7 +534,7 @@
           fs.write(base + '/README.md', readme(ch));
           fs.write(base + '/.helmignore', '.DS_Store\n.git/\n*.tmp\n');
           for (const t of CHARTS[ch.name].templates) fs.write(base + '/templates/' + t, templateText(ch.name, t));
-        } else fs.write(dest.replace(/\/$/, '') + '/' + ch.name + '-' + ch.version + '.tgz', '\x1f\x8b(архив чарта ' + ch.name + '-' + ch.version + ')');
+        } else fs.write(dest.replace(/\/$/, '') + '/' + ch.name + '-' + ch.version + '.tgz', RU('\x1f\x8b(архив чарта ') + ch.name + '-' + ch.version + ')');
         return 0;
       }
       case 'lint': {
@@ -765,7 +766,7 @@
       case 'create':
       case 'push':
       case 'test':
-        throw new HelmError('команда «helm ' + cmd + '» в эмуляторе не поддерживается. Доступны: repo, search, show, pull, template, install, upgrade, rollback, uninstall, list, status, history, get, lint');
+        throw new HelmError(RU('команда «helm ') + cmd + RU('» в эмуляторе не поддерживается. Доступны: repo, search, show, pull, template, install, upgrade, rollback, uninstall, list, status, history, get, lint'));
       default:
         throw new HelmError('unknown command "' + cmd + '" for "helm"\nRun \'helm --help\' for usage.');
     }
@@ -805,7 +806,7 @@
     }
   }
   function readme(ch) {
-    return '# ' + ch.name + '\n\n' + CHARTS[ch.name].description + '.\n\n## Установка\n\n```console\nhelm repo add lab ' + REPO_URL + '\nhelm install my-' + ch.name + ' lab/' + ch.name + ' --version ' + ch.version + '\n```\n\n## Параметры\n\nСм. `helm show values lab/' + ch.name + '`.\n';
+    return '# ' + ch.name + '\n\n' + CHARTS[ch.name].description + RU('.\n\n## Установка\n\n```console\nhelm repo add lab ') + REPO_URL + '\nhelm install my-' + ch.name + ' lab/' + ch.name + ' --version ' + ch.version + RU('\n```\n\n## Параметры\n\nСм. `helm show values lab/') + ch.name + '`.\n';
   }
   function templateText(chart, file) {
     const fn = '{{ include "' + chart + '.fullname" . }}';
