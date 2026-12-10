@@ -65,7 +65,7 @@
         return { t: 'cmd', v };
       }
       const m = /^([A-Za-z_][A-Za-z0-9_]*|[0-9?$#@*!-])/.exec(src.slice(i));
-      if (!m) return { t: 'lit', v: '$' };
+      if (!m) return { t: 'sq', v: '$' }; // одинокий $ — буквальный символ
       i += m[1].length;
       return { t: 'var', v: m[1] };
     }

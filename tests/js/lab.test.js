@@ -258,3 +258,44 @@ test('заказ у ИИ: запрос, проверка ИИ, встроенн�
   assert.equal(ids.length, 3);
   assert.ok(ids.every((id) => K.tasks.list.find((x) => x.id === id).track === 'practice'));
 });
+
+test('kubectl: глобальные флаги до команды не попадают в команду контейнера после «--»', () => {
+  const { c, run } = shell();
+  run('kubectl create ns web');
+  run('kubectl -n web run fe --image=busybox:1.36 -- sleep 3600');
+  c.tick(20);
+  assert.ok(c.get('Pod', 'web', 'fe'), 'под создан не в namespace web');
+  assert.deepEqual(c.get('Pod', 'web', 'fe').spec.containers[0].args, ['sleep', '3600']);
+  assert.equal(run('kubectl -n web exec fe -- echo hi'), 'hi\n');
+  assert.equal(run('kubectl exec -n web fe -- echo hi'), 'hi\n');
+});
+
+test('оболочка: одинокий $ в двойных кавычках — буквальный символ', () => {
+  const { run } = shell();
+  assert.equal(run('echo "a$" "x$"y "$"'), 'a$ x$y $\n');
+  run("printf 'debug=false\\n' > /root/c.ini");
+  assert.equal(run('grep -c "^debug=false$" /root/c.ini'), '1\n');
+});
+
+test('заказ у ИИ: типичные задачи разных видов проходят прогон на двух зёрнах', () => {
+  const G = K.gen;
+  const specs = [
+    { title: 'kubelet на node01', level: 2, minutes: 6, topic: 't', story: 's', setup: ['ssh node01 "systemctl stop kubelet"', 'ssh node01 "systemctl disable kubelet"'],
+      checks: [{ text: 'Ready', cmd: "kubectl get node node01 -o jsonpath='{.status.conditions[?(@.type==\"Ready\")].status}'", op: 'equals', value: 'True' }, { text: 'enabled', cmd: 'ssh node01 systemctl is-enabled kubelet', op: 'equals', value: 'enabled' }],
+      hints: ['h'], solution: ['ssh node01 "systemctl enable --now kubelet"', 'sleep 40'], explain: '' },
+    { title: 'Файл', level: 1, minutes: 4, topic: 't', story: 's', setup: ['mkdir -p /opt/app', 'printf "[app]\\ndebug=true\\nport=8080\\n" > /opt/app/config.ini'],
+      checks: [{ text: 'false', cmd: 'grep -c "^debug=false$" /opt/app/config.ini', op: 'equals', value: '1' }, { text: 'port', cmd: 'grep port= /opt/app/config.ini', op: 'equals', value: 'port=8080' }],
+      hints: ['h'], solution: ["sed -i 's/^debug=true$/debug=false/' /opt/app/config.ini"], explain: '' },
+    { title: 'NetworkPolicy', level: 2, minutes: 8, topic: 't', story: 's', setup: ['kubectl create ns web', 'kubectl -n web run api --image=nginx:1.27 --labels=app=api', 'kubectl -n web expose pod api --port=80', 'kubectl -n web run fe --image=busybox:1.36 --labels=role=fe -- sleep 3600', 'kubectl -n web run other --image=busybox:1.36 --labels=role=x -- sleep 3600'],
+      checks: [{ text: 'fe', cmd: 'kubectl -n web exec fe -- wget -qO- -T 2 http://api', op: 'contains', value: 'Welcome to nginx' }, { text: 'other', cmd: 'kubectl -n web exec other -- wget -qO- -T 2 http://api', op: 'exit_nonzero', value: '' }],
+      hints: ['h'], solution: ["cat <<'EOF' | kubectl apply -f -\napiVersion: networking.k8s.io/v1\nkind: NetworkPolicy\nmetadata:\n  name: api-from-fe\n  namespace: web\nspec:\n  podSelector:\n    matchLabels:\n      app: api\n  policyTypes:\n  - Ingress\n  ingress:\n  - from:\n    - podSelector:\n        matchLabels:\n          role: fe\nEOF"], explain: '' },
+  ];
+  for (const sp of specs) {
+    const s = G.sanitize(sp);
+    assert.deepEqual(s.errors, [], sp.title);
+    for (const seed of [3, 1234]) assert.deepEqual(G.validate(s.spec, seed).errors, [], sp.title + ' / ' + seed);
+  }
+  // исправление: запрос с огромным прежним ответом всё равно укладывается в лимит
+  const fm = G.fixMessages('x'.repeat(9000), { story: 'y'.repeat(50000) }, Array.from({ length: 40 }, () => 'z'.repeat(1000)));
+  assert.ok(fm.reduce((n, m) => n + m.content.length, 0) + JSON.stringify(G.SCHEMA).length < 22000);
+});

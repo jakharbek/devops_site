@@ -1073,6 +1073,8 @@
       const stick = nearBottom();
       renderAll();
       if (!stick) el.body.scrollTop = top;
+      // эмулятор: пока шёл ответ, ученик мог перейти к другой задаче — ответ сохранён в прежний диалог, показываем новый
+      syncKey();
     }
   }
 
