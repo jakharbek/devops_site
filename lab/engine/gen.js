@@ -572,5 +572,122 @@
     return { ok: !problems.length, runs, problems };
   }
 
-  K.gen = { STEP_SCHEMA, stepMessages, parseStep, dryRun, TRACKS, WEIGHTS, EXAM_SIZES, EXAM_MIX, examPlan, examRequestText, OPS, LIMIT, SCHEMA, CHECK_SCHEMA, EXAMPLE, richHtml, sanitize, compile, validate, probe, judge, systemPrompt, requestText, messages, fixMessages, parse, checkMessages, parseCheck, bank, plural };
+  /* ---------------------------------------------------------------------------------
+   * История «Следующего шага»: каждый ответ ИИ сохраняется (dv:lab:steps) — с задачей,
+   * временем, итогом пробного запуска и тем, что ученик сделал с шагом. Записи компактные:
+   * вывод пробы обрезан, всего не больше STEP_HIST.max записей и ~STEP_HIST.bytes символов.
+   * --------------------------------------------------------------------------------- */
+  const STEP_HIST = { max: 200, bytes: 900000, out: 600 };
+  const USED = ['run', 'paste', 'copy'];
+  /** Запись истории из шага и пробы. where: {key, task, taskTitle, exam, q, of}. */
+  function stepRecord(step, dry, where, extra) {
+    const w = where || {};
+    const x = extra || {};
+    return {
+      id: 's' + (x.at || Date.now()).toString(36) + Math.floor((x.rnd != null ? x.rnd : Math.random()) * 1e6).toString(36),
+      at: x.at || Date.now(),
+      key: String(w.key || 'free'),
+      task: w.task || null,
+      taskTitle: clip(String(w.taskTitle || (w.task ? w.task : 'Свободный режим')), 160),
+      exam: !!w.exam,
+      q: w.exam ? w.q || 0 : null,
+      of: w.exam ? w.of || 0 : null,
+      step: {
+        done: !!step.done,
+        title: clip(String(step.title || ''), STEP_LIMIT.title),
+        why: clip(String(step.why || ''), STEP_LIMIT.text),
+        commands: (step.commands || []).map((c) => clip(String(c), STEP_LIMIT.cmd)),
+        what: clip(String(step.what || ''), STEP_LIMIT.text),
+        expect: clip(String(step.expect || ''), STEP_LIMIT.text),
+        caution: clip(String(step.caution || ''), STEP_LIMIT.text),
+        after: clip(String(step.after || ''), STEP_LIMIT.text),
+      },
+      dry: dry ? { ok: !!dry.ok, problems: (dry.problems || []).slice(0, 6), runs: (dry.runs || []).map((r) => ({ cmd: clip(r.cmd, 400), out: clip(((r.out || '') + (r.err || '')).trim(), STEP_HIST.out) })) } : null,
+      fixed: !!x.fixed,
+      used: [],
+      replaced: false,
+    };
+  }
+  /** Проверить и почистить историю из localStorage (недоверенные данные). */
+  function stepClean(raw) {
+    if (!Array.isArray(raw)) return [];
+    const str = (v, n) => (typeof v === 'string' ? clip(v, n) : '');
+    const out = [];
+    for (const e of raw) {
+      if (!e || typeof e !== 'object' || !e.step || typeof e.step !== 'object') continue;
+      const s = e.step;
+      const commands = Array.isArray(s.commands) ? s.commands.filter((c) => typeof c === 'string').slice(0, STEP_LIMIT.commands).map((c) => clip(c, STEP_LIMIT.cmd)) : [];
+      if (!commands.length && !s.done) continue;
+      out.push({
+        id: str(e.id, 40) || 's' + out.length,
+        at: Number.isFinite(e.at) ? e.at : 0,
+        key: str(e.key, 120) || 'free',
+        task: typeof e.task === 'string' ? clip(e.task, 120) : null,
+        taskTitle: str(e.taskTitle, 160) || 'Свободный режим',
+        exam: !!e.exam,
+        q: e.exam && Number.isInteger(e.q) ? e.q : null,
+        of: e.exam && Number.isInteger(e.of) ? e.of : null,
+        step: { done: !!s.done, title: str(s.title, STEP_LIMIT.title), why: str(s.why, STEP_LIMIT.text), commands, what: str(s.what, STEP_LIMIT.text), expect: str(s.expect, STEP_LIMIT.text), caution: str(s.caution, STEP_LIMIT.text), after: str(s.after, STEP_LIMIT.text) },
+        dry: e.dry && typeof e.dry === 'object' ? { ok: !!e.dry.ok, problems: Array.isArray(e.dry.problems) ? e.dry.problems.filter((p) => typeof p === 'string').slice(0, 6).map((p) => clip(p, 400)) : [], runs: Array.isArray(e.dry.runs) ? e.dry.runs.filter((r) => r && typeof r.cmd === 'string').slice(0, STEP_LIMIT.commands).map((r) => ({ cmd: clip(r.cmd, 400), out: str(r.out, STEP_HIST.out) })) : [] } : null,
+        fixed: !!e.fixed,
+        used: Array.isArray(e.used) ? USED.filter((u) => e.used.includes(u)) : [],
+        replaced: !!e.replaced,
+      });
+    }
+    return out.sort((a, b) => a.at - b.at);
+  }
+  /** Ограничить историю: по числу записей и по размеру (старые уходят первыми). */
+  function stepTrim(list) {
+    let l = list.slice(-STEP_HIST.max);
+    while (l.length > 1 && JSON.stringify(l).length > STEP_HIST.bytes) l = l.slice(Math.ceil(l.length / 10));
+    return l;
+  }
+  /** Прежние шаги этой задачи для запроса к ИИ: без заменённых «Другим вариантом». */
+  function stepPrev(list, key, n) {
+    return list.filter((e) => e.key === key && !e.replaced).slice(-(n || 6)).map((e) => ({ title: e.step.title, commands: e.step.commands }));
+  }
+  /** Поиск по истории: все слова запроса должны встретиться (без учёта регистра). */
+  function stepFind(list, query) {
+    const words = String(query || '').toLowerCase().split(/\s+/).filter(Boolean);
+    if (!words.length) return list.slice();
+    return list.filter((e) => {
+      const s = e.step;
+      const hay = [e.taskTitle, s.title, s.why, s.what, s.expect, s.caution, s.after].concat(s.commands).join('\n').toLowerCase();
+      return words.every((w) => hay.includes(w));
+    });
+  }
+  function pad2(n) {
+    return (n < 10 ? '0' : '') + n;
+  }
+  function stamp(at) {
+    const d = new Date(at);
+    return d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate()) + ' ' + pad2(d.getHours()) + ':' + pad2(d.getMinutes());
+  }
+  /** История в Markdown — для файла «Скачать»: по задачам, шаги по порядку. */
+  function stepMarkdown(list) {
+    const out = ['# История «Следующего шага»', '', 'Эмулятор Kubernetes — devops.javharbek.uz. Шагов: ' + list.length + '.', ''];
+    const groups = new Map();
+    for (const e of list) {
+      if (!groups.has(e.key)) groups.set(e.key, []);
+      groups.get(e.key).push(e);
+    }
+    for (const [, items] of groups) {
+      const f = items[0];
+      out.push('## ' + (f.exam ? 'Экзамен, вопрос ' + (f.q + 1) + (f.of ? ' из ' + f.of : '') + ': ' : '') + f.taskTitle, '');
+      items.forEach((e, i) => {
+        const s = e.step;
+        out.push('### ' + (i + 1) + '. ' + (s.title || 'Шаг') + ' — ' + stamp(e.at) + (e.replaced ? ' (заменён другим вариантом)' : ''), '');
+        if (s.done) out.push('_Задача уже решена — шаг только проверяет это._', '');
+        if (s.why) out.push('**Зачем:** ' + s.why, '');
+        if (s.commands.length) out.push('```bash', s.commands.join('\n'), '```', '');
+        if (s.what) out.push('**Что делает:** ' + s.what, '');
+        if (s.expect) out.push('**Что вы увидите:** ' + s.expect, '');
+        if (s.caution) out.push('**Осторожно:** ' + s.caution, '');
+        if (s.after) out.push('**Дальше:** ' + s.after, '');
+      });
+    }
+    return out.join('\n').replace(/\n{3,}/g, '\n\n').trim() + '\n';
+  }
+
+  K.gen = { STEP_SCHEMA, STEP_HIST, stepMessages, parseStep, dryRun, stepRecord, stepClean, stepTrim, stepPrev, stepFind, stepMarkdown, TRACKS, WEIGHTS, EXAM_SIZES, EXAM_MIX, examPlan, examRequestText, OPS, LIMIT, SCHEMA, CHECK_SCHEMA, EXAMPLE, richHtml, sanitize, compile, validate, probe, judge, systemPrompt, requestText, messages, fixMessages, parse, checkMessages, parseCheck, bank, plural };
 })(typeof window !== 'undefined' ? window : globalThis);
