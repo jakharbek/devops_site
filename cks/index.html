@@ -5,7 +5,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>CKS по косточкам: план подготовки — DevOps по косточкам</title>
-  <meta name="description" content="Подробный план подготовки к экзамену CKS (Certified Kubernetes Security Specialist): 26 глав, 87 параграфов, 4 пробных экзамена.">
+  <meta name="description" content="Подробный план подготовки к экзамену CKS (Certified Kubernetes Security Specialist): 26 глав, 89 параграфов, 4 пробных экзамена.">
   <link rel="icon" href="../assets/img/favicon.svg" type="image/svg+xml">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -24,35 +24,36 @@
         <tbody>
           <tr><td>Версия Kubernetes в экзамене</td><td>v1.37</td></tr>
           <tr><td>Условие допуска</td><td>сданный экзамен CKA</td></tr>
-          <tr><td>Формат</td><td>онлайн, с проктором (PSI Bridge),&nbsp;15–20 практических задач на разных хостах (ssh с базового узла)</td></tr>
+          <tr><td>Формат</td><td>онлайн, с проктором (PSI Bridge),&nbsp;15–20 практических задач в командной строке</td></tr>
           <tr><td>Длительность</td><td>2 часа</td></tr>
           <tr><td>Проходной балл</td><td>67 %</td></tr>
           <tr><td>Цена</td><td>$445; входят одна пересдача и две сессии симулятора killer.sh по&nbsp;36 часов</td></tr>
           <tr><td>Срок действия</td><td>2 года; сдача или продление CKS после&nbsp;18 июня&nbsp;2026 продлевает и CKA до той же даты (программа CARE)</td></tr>
-          <tr><td>Инструменты в среде</td><td>kubectl (алиас k), yq, curl, wget, man; задачи на Falco, Trivy, AppArmor, seccomp, kube-bench и др.</td></tr>
+          <tr><td>Среда</td><td>каждая задача — на своём хосте: ssh &lt;хост&gt; с базового узла base и exit назад; sudo -i; на хостах kubectl (алиас k и автодополнение), yq, curl, wget, man; на base инструментов нет</td></tr>
+          <tr><td>Разрешённые ресурсы</td><td>kubernetes.io/docs и blog, falco.org/docs, документация bom, etcd.io/docs, настройки ingress-nginx, docs.cilium.io, istio.io и справка в окне задачи</td></tr>
         </tbody>
       </table></div>
-      <p class="muted">Сверено с официальными страницами 10 декабря 2026: <a href="https://training.linuxfoundation.org/certification/certified-kubernetes-security-specialist/">Программа CKS (Linux Foundation)</a>, <a href="https://docs.linuxfoundation.org/tc-docs/certification/important-instructions-cks">Важные инструкции CKS</a>, <a href="https://docs.linuxfoundation.org/tc-docs/certification/faq-cka-ckad-cks">Частые вопросы CKA, CKAD, CKS</a>, <a href="https://github.com/cncf/curriculum">Учебный план CNCF (curriculum)</a>. Программа меняется вместе с версиями Kubernetes — перед экзаменом проверьте её ещё раз.</p>
+      <p class="muted">Сверено с официальными страницами 10 декабря 2026: <a href="https://training.linuxfoundation.org/certification/certified-kubernetes-security-specialist/">Программа CKS (Linux Foundation)</a>, <a href="https://docs.linuxfoundation.org/tc-docs/certification/important-instructions-cks">Важные инструкции CKS</a>, <a href="https://docs.linuxfoundation.org/tc-docs/certification/certification-resources-allowed">Разрешённые ресурсы</a>, <a href="https://docs.linuxfoundation.org/tc-docs/certification/faq-cka-ckad-cks">Частые вопросы CKA, CKAD, CKS</a>, <a href="https://github.com/cncf/curriculum">Учебный план CNCF (curriculum)</a>. Программа меняется вместе с версиями Kubernetes — перед экзаменом проверьте её ещё раз.</p>
       <p>Вторая книга серии: <a href="../cka/index.html">CKA по косточкам</a>.</p>
     </section>
 
     <section class="unnumbered" id="numbers">
       <h2>Книга в цифрах</h2>
-      <div class="cert-stats"><div><b>8</b><span>частей</span></div><div><b>26</b><span>глав</span></div><div><b>87</b><span>параграфов</span></div><div><b>272</b><span>пунктов</span></div><div><b>220</b><span>примеров</span></div><div><b>237</b><span>рецептов</span></div><div><b>257</b><span>советов</span></div><div><b>260</b><span>ловушек</span></div><div><b>85</b><span>лабораторных</span></div><div><b>500</b><span>задач в формате экзамена</span></div><div><b>441</b><span>контрольных вопросов</span></div><div><b>4</b><span>пробных экзамена</span></div><div><b>25</b><span>контрольных работ</span></div><div><b>6</b><span>промежуточных экзаменов</span></div><div><b>8</b><span>приложений</span></div><div><b>162</b><span>часов занятий</span></div></div>
-      <p>Задачи в формате экзамена: 222 после параграфов (из них 64 — в 4 пробных экзаменах), 230 в контрольных работах глав и 48 в промежуточных экзаменах частей. Лабораторные: 60 после параграфов и 25 сквозных — по одной на главу.</p>
+      <div class="cert-stats"><div><b>8</b><span>частей</span></div><div><b>26</b><span>глав</span></div><div><b>89</b><span>параграфов</span></div><div><b>279</b><span>пунктов</span></div><div><b>225</b><span>примеров</span></div><div><b>243</b><span>рецепта</span></div><div><b>262</b><span>совета</span></div><div><b>266</b><span>ловушек</span></div><div><b>86</b><span>лабораторных</span></div><div><b>494</b><span>задачи в формате экзамена</span></div><div><b>451</b><span>контрольный вопрос</span></div><div><b>4</b><span>пробных экзамена</span></div><div><b>24</b><span>контрольные работы</span></div><div><b>6</b><span>промежуточных экзаменов</span></div><div><b>8</b><span>приложений</span></div><div><b>163</b><span>часа занятий</span></div></div>
+      <p>Задачи в формате экзамена: 226 после параграфов (из них 64 — в пробных экзаменах), 220 в контрольных работах глав и 48 в промежуточных экзаменах частей. Лабораторные: 62 после параграфов и 24 сквозных — по одной на главу, кроме вводных глав и пробных экзаменов.</p>
       <h3>По частям</h3>
       <div class="table-wrap"><table class="data cert-table">
         <thead><tr><th>Часть</th><th class="num">Глав</th><th class="num">Параграфов</th><th class="num">Примеры</th><th class="num">Рецепты</th><th class="num">Советы</th><th class="num">Ловушки</th><th class="num">Лабораторные</th><th class="num">Задачи</th><th class="num">Вопросы</th><th class="num">Время</th></tr></thead>
         <tbody>
-          <tr><td><a href="#part-1">I. Экзамен и модель угроз</a></td><td class="num">2</td><td class="num">8</td><td class="num">18</td><td class="num">13</td><td class="num">31</td><td class="num">19</td><td class="num">3</td><td class="num">6</td><td class="num">42</td><td class="num">≈&nbsp;10&nbsp;ч</td></tr>
+          <tr><td><a href="#part-1">I. Экзамен и модель угроз</a></td><td class="num">2</td><td class="num">8</td><td class="num">18</td><td class="num">13</td><td class="num">31</td><td class="num">19</td><td class="num">3</td><td class="num">6</td><td class="num">42</td><td class="num">≈&nbsp;8,5&nbsp;ч</td></tr>
           <tr><td><a href="#part-2">II. Настройка кластера</a></td><td class="num">4</td><td class="num">14</td><td class="num">40</td><td class="num">45</td><td class="num">39</td><td class="num">44</td><td class="num">11</td><td class="num">23</td><td class="num">76</td><td class="num">≈&nbsp;25&nbsp;ч</td></tr>
           <tr><td><a href="#part-3">III. Укрепление кластера</a></td><td class="num">4</td><td class="num">11</td><td class="num">32</td><td class="num">31</td><td class="num">31</td><td class="num">35</td><td class="num">10</td><td class="num">20</td><td class="num">58</td><td class="num">≈&nbsp;22&nbsp;ч</td></tr>
           <tr><td><a href="#part-4">IV. Укрепление системы</a></td><td class="num">2</td><td class="num">8</td><td class="num">23</td><td class="num">30</td><td class="num">23</td><td class="num">27</td><td class="num">8</td><td class="num">16</td><td class="num">43</td><td class="num">≈&nbsp;15&nbsp;ч</td></tr>
           <tr><td><a href="#part-5">V. Уязвимости микросервисов</a></td><td class="num">4</td><td class="num">13</td><td class="num">37</td><td class="num">33</td><td class="num">35</td><td class="num">43</td><td class="num">9</td><td class="num">20</td><td class="num">70</td><td class="num">≈&nbsp;23&nbsp;ч</td></tr>
-          <tr><td><a href="#part-6">VI. Безопасность цепочки поставок</a></td><td class="num">4</td><td class="num">11</td><td class="num">31</td><td class="num">38</td><td class="num">30</td><td class="num">34</td><td class="num">9</td><td class="num">19</td><td class="num">58</td><td class="num">≈&nbsp;22&nbsp;ч</td></tr>
-          <tr><td><a href="#part-7">VII. Мониторинг, журналирование и защита во время выполнения</a></td><td class="num">4</td><td class="num">12</td><td class="num">33</td><td class="num">37</td><td class="num">33</td><td class="num">38</td><td class="num">10</td><td class="num">24</td><td class="num">67</td><td class="num">≈&nbsp;24&nbsp;ч</td></tr>
+          <tr><td><a href="#part-6">VI. Безопасность цепочки поставок</a></td><td class="num">4</td><td class="num">12</td><td class="num">34</td><td class="num">41</td><td class="num">33</td><td class="num">37</td><td class="num">10</td><td class="num">21</td><td class="num">63</td><td class="num">≈&nbsp;23&nbsp;ч</td></tr>
+          <tr><td><a href="#part-7">VII. Мониторинг, журналирование и защита во время выполнения</a></td><td class="num">4</td><td class="num">13</td><td class="num">35</td><td class="num">40</td><td class="num">35</td><td class="num">41</td><td class="num">11</td><td class="num">26</td><td class="num">72</td><td class="num">≈&nbsp;25&nbsp;ч</td></tr>
           <tr><td><a href="#part-8">VIII. Финишная прямая</a></td><td class="num">2</td><td class="num">10</td><td class="num">6</td><td class="num">10</td><td class="num">35</td><td class="num">20</td><td class="num">0</td><td class="num">94</td><td class="num">27</td><td class="num">≈&nbsp;21&nbsp;ч</td></tr>
-          <tr class="hl"><td>Всего</td><td class="num">26</td><td class="num">87</td><td class="num">220</td><td class="num">237</td><td class="num">257</td><td class="num">260</td><td class="num">60</td><td class="num">222</td><td class="num">441</td><td class="num">≈&nbsp;162&nbsp;ч</td></tr>
+          <tr class="hl"><td>Всего</td><td class="num">26</td><td class="num">89</td><td class="num">225</td><td class="num">243</td><td class="num">262</td><td class="num">266</td><td class="num">62</td><td class="num">226</td><td class="num">451</td><td class="num">≈&nbsp;163&nbsp;ч</td></tr>
         </tbody>
       </table></div>
     </section>
@@ -62,13 +63,13 @@
       <p>Каждый параграф устроен одинаково: короткая теория «по косточкам» — зачем это нужно, как устроено, руками, проверка, — а после неё материалы для закрепления. Число каждого вида указано в строке под параграфом.</p>
       <div class="table-wrap"><table class="data cert-legend">
         <thead><tr><th>После параграфа</th><th>Что это</th><th class="num">Всего</th></tr></thead><tbody>
-          <tr><td><span class="cert-mat"><span class="m-e">Примеры</span></span></td><td>разобранные примеры: команда или манифест, вывод и что в нём важно</td><td class="num">220</td></tr>
-          <tr><td><span class="cert-mat"><span class="m-r">Рецепты</span></span></td><td>готовые решения «задача → команды → проверка», которые можно повторить на экзамене</td><td class="num">237</td></tr>
-          <tr><td><span class="cert-mat"><span class="m-t">Советы</span></span></td><td>приёмы, экономящие время на экзамене</td><td class="num">257</td></tr>
-          <tr><td><span class="cert-mat"><span class="m-p">Ловушки</span></span></td><td>частые ошибки: как их заметить и как исправить</td><td class="num">260</td></tr>
-          <tr><td><span class="cert-mat"><span class="m-l">Лабораторные</span></span></td><td>работа руками в своём кластере, с ожидаемым результатом и проверкой</td><td class="num">60</td></tr>
-          <tr><td><span class="cert-mat"><span class="m-k">Задачи</span></span></td><td>задачи в формате экзамена: условие, вес, время, решение и критерий проверки</td><td class="num">222</td></tr>
-          <tr><td><span class="cert-mat"><span class="m-q">Вопросы</span></span></td><td>контрольные вопросы на понимание; ответы — в приложении</td><td class="num">441</td></tr>
+          <tr><td><span class="cert-mat"><span class="m-e">Примеры</span></span></td><td>разобранные примеры: команда или манифест, вывод и что в нём важно</td><td class="num">225</td></tr>
+          <tr><td><span class="cert-mat"><span class="m-r">Рецепты</span></span></td><td>готовые решения «задача → команды → проверка», которые можно повторить на экзамене</td><td class="num">243</td></tr>
+          <tr><td><span class="cert-mat"><span class="m-t">Советы</span></span></td><td>приёмы, экономящие время на экзамене</td><td class="num">262</td></tr>
+          <tr><td><span class="cert-mat"><span class="m-p">Ловушки</span></span></td><td>частые ошибки: как их заметить и как исправить</td><td class="num">266</td></tr>
+          <tr><td><span class="cert-mat"><span class="m-l">Лабораторные</span></span></td><td>работа руками в своём кластере, с ожидаемым результатом и проверкой</td><td class="num">62</td></tr>
+          <tr><td><span class="cert-mat"><span class="m-k">Задачи</span></span></td><td>задачи в формате экзамена: условие, вес, время, решение и критерий проверки</td><td class="num">226</td></tr>
+          <tr><td><span class="cert-mat"><span class="m-q">Вопросы</span></span></td><td>контрольные вопросы на понимание; ответы — в приложении</td><td class="num">451</td></tr>
         </tbody></table></div>
       <p><strong>После главы:</strong> итоги и шпаргалка на одну страницу, сквозная лабораторная работа, контрольная работа на время с разбором, ответы на вопросы. <strong>После части:</strong> привал с картой понятий, интервальное повторение и промежуточный экзамен по домену. <strong>В конце книги:</strong> тренировки на скорость, 4 пробных экзамена, две сессии симулятора killer.sh и приложения.</p>
       <div class="env note"><p>Время — оценка для того, кто читает текст, повторяет примеры и выполняет лабораторные руками: 15&nbsp;мин на теорию параграфа, 20&nbsp;мин на лабораторную, 7&nbsp;мин на задачу, 120&nbsp;мин на пробный экзамен и час на его разбор.</p></div>
@@ -76,15 +77,15 @@
 
     <section class="unnumbered" id="domains">
       <h2>Программа CNCF и главы книги</h2>
-      <p>Каждая компетенция официальной программы разобрана хотя бы в одной главе. Доля книги — сколько времени занимают главы домена; её сравнивают с весом домена на экзамене.</p>
+      <p>Каждая компетенция официальной программы разобрана хотя бы в одной главе. Доля книги — сколько времени занимают главы домена; её сравнивают с весом домена на экзамене. Расхождение в несколько процентов ожидаемо: основы (поды, контроллеры, сетевые политики) занимают больше места, чем весят, потому что на них опираются остальные домены.</p>
       <div class="table-wrap"><table class="data">
         <thead><tr><th>Домен</th><th class="num">Вес на экзамене</th><th class="num">Глав</th><th class="num">Доля книги</th></tr></thead><tbody>
           <tr><td>Настройка кластера <span class="muted" lang="en">Cluster Setup</span></td><td class="num">15&nbsp;%</td><td class="num">4</td><td class="num">19&nbsp;%</td></tr>
-          <tr><td>Укрепление кластера <span class="muted" lang="en">Cluster Hardening</span></td><td class="num">15&nbsp;%</td><td class="num">4</td><td class="num">17&nbsp;%</td></tr>
-          <tr><td>Укрепление системы <span class="muted" lang="en">System Hardening</span></td><td class="num">10&nbsp;%</td><td class="num">2</td><td class="num">12&nbsp;%</td></tr>
-          <tr><td>Уязвимости микросервисов <span class="muted" lang="en">Minimize Microservice Vulnerabilities</span></td><td class="num">20&nbsp;%</td><td class="num">4</td><td class="num">18&nbsp;%</td></tr>
+          <tr><td>Укрепление кластера <span class="muted" lang="en">Cluster Hardening</span></td><td class="num">15&nbsp;%</td><td class="num">4</td><td class="num">16&nbsp;%</td></tr>
+          <tr><td>Укрепление системы <span class="muted" lang="en">System Hardening</span></td><td class="num">10&nbsp;%</td><td class="num">2</td><td class="num">11&nbsp;%</td></tr>
+          <tr><td>Уязвимости микросервисов <span class="muted" lang="en">Minimize Microservice Vulnerabilities</span></td><td class="num">20&nbsp;%</td><td class="num">4</td><td class="num">17&nbsp;%</td></tr>
           <tr><td>Безопасность цепочки поставок <span class="muted" lang="en">Supply Chain Security</span></td><td class="num">20&nbsp;%</td><td class="num">4</td><td class="num">17&nbsp;%</td></tr>
-          <tr><td>Мониторинг, журналирование и защита во время выполнения <span class="muted" lang="en">Monitoring, Logging and Runtime Security</span></td><td class="num">20&nbsp;%</td><td class="num">4</td><td class="num">18&nbsp;%</td></tr>
+          <tr><td>Мониторинг, журналирование и защита во время выполнения <span class="muted" lang="en">Monitoring, Logging and Runtime Security</span></td><td class="num">20&nbsp;%</td><td class="num">4</td><td class="num">19&nbsp;%</td></tr>
         </tbody></table></div>
       <div class="cert-dom">
         <h3>Настройка кластера — 15&nbsp;%</h3>
@@ -115,12 +116,12 @@
     <section class="unnumbered cert-part" id="part-1">
       <h2>Часть I. Экзамен и модель угроз</h2>
       <p class="cert-part-sum">Чем CKS отличается от CKA, как устроена его среда и как думать о безопасности кластера слоями: облако, кластер, контейнер, код.</p>
-      <p class="cert-ch-meta"><span>2&nbsp;главы</span><span>8&nbsp;параграфов</span><span>≈&nbsp;10&nbsp;ч</span></p>
+      <p class="cert-ch-meta"><span>2&nbsp;главы</span><span>8&nbsp;параграфов</span><span>≈&nbsp;8,5&nbsp;ч</span></p>
       <article class="cert-ch" id="ch-1">
         <header class="cert-ch-h">
           <span class="cert-ch-n">Глава 1</span>
           <h3>Экзамен CKS изнутри</h3>
-          <p class="cert-ch-meta"><span>вне доменов: подготовка</span><span>4&nbsp;параграфа</span><span>≈&nbsp;4&nbsp;ч</span></p>
+          <p class="cert-ch-meta"><span>вне доменов: подготовка</span><span>4&nbsp;параграфа</span><span>≈&nbsp;2,5&nbsp;ч</span></p>
           <p class="cert-ch-goal">Понять формат, среду с несколькими хостами и стратегию&nbsp;120 минут.</p>
         </header>
         <ol class="cert-paras">
@@ -136,7 +137,7 @@
           </li>
           <li class="cert-p" id="p-1-3">
             <div class="cert-p-h"><span class="n">1.3</span><b>Разрешённые ресурсы</b><span class="t">41&nbsp;мин</span></div>
-            <ul class="cert-pts"><li>документация Kubernetes и инструментов из официального списка (Falco, etcd, AppArmor, Trivy и др.) — сверить перед экзаменом</li><li>man-страницы в среде</li><li>закладки на каждую тему книги</li></ul>
+            <ul class="cert-pts"><li>kubernetes.io/docs и blog, Falco, bom, etcd, ingress-nginx, Cilium, Istio — список сверить перед экзаменом</li><li>документации Trivy, AppArmor, kube-bench в списке нет: команды — наизусть или из man и --help</li><li>справка в окне задачи (Quick Reference)</li><li>закладки на каждую тему книги</li></ul>
             <p class="cert-mat"><span class="m-e" title="Примеры">Примеры&nbsp;<b>2</b></span><span class="m-r" title="Рецепты">Рецепты&nbsp;<b>2</b></span><span class="m-t" title="Советы">Советы&nbsp;<b>4</b></span><span class="m-p" title="Ловушки">Ловушки&nbsp;<b>2</b></span><span class="m-q" title="Вопросы">Вопросы&nbsp;<b>4</b></span></p>
           </li>
           <li class="cert-p" id="p-1-4">
@@ -145,7 +146,7 @@
             <p class="cert-mat"><span class="m-e" title="Примеры">Примеры&nbsp;<b>2</b></span><span class="m-r" title="Рецепты">Рецепты&nbsp;<b>1</b></span><span class="m-t" title="Советы">Советы&nbsp;<b>8</b></span><span class="m-p" title="Ловушки">Ловушки&nbsp;<b>4</b></span><span class="m-k" title="Задачи">Задачи&nbsp;<b>2</b></span><span class="m-q" title="Вопросы">Вопросы&nbsp;<b>5</b></span></p>
           </li>
         </ol>
-        <div class="cert-after"><span class="cert-after-h">После главы</span><ul><li>Итоги главы и шпаргалка на одну страницу</li><li>Сквозная лабораторная работа главы, ≈&nbsp;45&nbsp;мин</li><li>Контрольная работа: 10&nbsp;задач за 10&nbsp;мин, затем разбор</li><li>Контрольных вопросов в главе: 20; ответы — в приложении</li></ul></div>
+        <div class="cert-after"><span class="cert-after-h">После главы</span><ul><li>Итоги главы и шпаргалка на одну страницу</li><li>Контрольных вопросов в главе: 20; ответы — в приложении</li></ul></div>
       </article>
       <article class="cert-ch" id="ch-2">
         <header class="cert-ch-h">
@@ -267,7 +268,7 @@
           </li>
           <li class="cert-p" id="p-5-2">
             <div class="cert-p-h"><span class="n">5.2</span><b>Перенаправление на HTTPS и проверка</b><span class="t">≈&nbsp;1&nbsp;ч</span></div>
-            <ul class="cert-pts"><li>аннотации контроллера для ssl-redirect</li><li>curl -kv --resolve для проверки</li><li>TLS на Gateway API (обзор)</li></ul>
+            <ul class="cert-pts"><li>аннотации ingress-nginx для ssl-redirect (их документация разрешена; сам проект закрыт в&nbsp;2026)</li><li>curl -kv --resolve для проверки</li><li>TLS на Gateway API (обзор)</li></ul>
             <p class="cert-mat"><span class="m-e" title="Примеры">Примеры&nbsp;<b>2</b></span><span class="m-r" title="Рецепты">Рецепты&nbsp;<b>3</b></span><span class="m-t" title="Советы">Советы&nbsp;<b>2</b></span><span class="m-p" title="Ловушки">Ловушки&nbsp;<b>3</b></span><span class="m-l" title="Лабораторные">Лабораторные&nbsp;<b>1</b></span><span class="m-k" title="Задачи">Задачи&nbsp;<b>1</b></span><span class="m-q" title="Вопросы">Вопросы&nbsp;<b>5</b></span></p>
           </li>
         </ol>
@@ -378,7 +379,7 @@
           </li>
           <li class="cert-p" id="p-9-3">
             <div class="cert-p-h"><span class="n">9.3</span><b>Сетевой доступ к API</b><span class="t">≈&nbsp;1&nbsp;ч</span></div>
-            <ul class="cert-pts"><li>адрес и порт API-сервера</li><li>ограничение по сети и брандмауэру</li><li>Service kubernetes и NodePort-ловушки</li></ul>
+            <ul class="cert-pts"><li>адрес и порт API-сервера</li><li>ограничение по сети и брандмауэру</li><li>сервис kubernetes: как API виден из подов</li></ul>
             <p class="cert-mat"><span class="m-e" title="Примеры">Примеры&nbsp;<b>2</b></span><span class="m-r" title="Рецепты">Рецепты&nbsp;<b>2</b></span><span class="m-t" title="Советы">Советы&nbsp;<b>2</b></span><span class="m-p" title="Ловушки">Ловушки&nbsp;<b>3</b></span><span class="m-l" title="Лабораторные">Лабораторные&nbsp;<b>1</b></span><span class="m-k" title="Задачи">Задачи&nbsp;<b>1</b></span><span class="m-q" title="Вопросы">Вопросы&nbsp;<b>5</b></span></p>
           </li>
         </ol>
@@ -453,7 +454,7 @@
         <ol class="cert-paras">
           <li class="cert-p" id="p-12-1">
             <div class="cert-p-h"><span class="n">12.1</span><b>AppArmor: профили на узле</b><span class="t">≈&nbsp;1,5&nbsp;ч</span></div>
-            <ul class="cert-pts"><li>apparmor_status и aa-status</li><li>apparmor_parser -q и режимы enforce/complain</li><li>профиль должен быть на каждом узле, где запустится под</li></ul>
+            <ul class="cert-pts"><li>aa-status: какие профили загружены и в каком режиме</li><li>apparmor_parser -q и режимы enforce/complain</li><li>профиль должен быть на каждом узле, где запустится под</li></ul>
             <p class="cert-mat"><span class="m-e" title="Примеры">Примеры&nbsp;<b>3</b></span><span class="m-r" title="Рецепты">Рецепты&nbsp;<b>4</b></span><span class="m-t" title="Советы">Советы&nbsp;<b>3</b></span><span class="m-p" title="Ловушки">Ловушки&nbsp;<b>4</b></span><span class="m-l" title="Лабораторные">Лабораторные&nbsp;<b>1</b></span><span class="m-k" title="Задачи">Задачи&nbsp;<b>2</b></span><span class="m-q" title="Вопросы">Вопросы&nbsp;<b>6</b></span></p>
           </li>
           <li class="cert-p" id="p-12-2">
@@ -596,7 +597,7 @@
     <section class="unnumbered cert-part" id="part-6">
       <h2>Часть VI. Безопасность цепочки поставок</h2>
       <p class="cert-part-sum">Домен «Безопасность цепочки поставок» (20 %): маленькие образы, SBOM, разрешённые реестры, подпись и статический анализ.</p>
-      <p class="cert-ch-meta"><span>4&nbsp;главы</span><span>11&nbsp;параграфов</span><span>≈&nbsp;22&nbsp;ч</span></p>
+      <p class="cert-ch-meta"><span>4&nbsp;главы</span><span>12&nbsp;параграфов</span><span>≈&nbsp;23&nbsp;ч</span></p>
       <article class="cert-ch" id="ch-17">
         <header class="cert-ch-h">
           <span class="cert-ch-n">Глава 17</span>
@@ -633,7 +634,7 @@
           </li>
           <li class="cert-p" id="p-18-2">
             <div class="cert-p-h"><span class="n">18.2</span><b>Создание и проверка SBOM</b><span class="t">≈&nbsp;1,5&nbsp;ч</span></div>
-            <ul class="cert-pts"><li>trivy image --format cyclonedx / spdx-json</li><li>bom generate (обзор) и syft</li><li>поиск пакета нужной версии в SBOM</li></ul>
+            <ul class="cert-pts"><li>bom generate и bom document outline (документация bom разрешена на экзамене)</li><li>trivy image --format cyclonedx / spdx-json</li><li>поиск пакета нужной версии в SBOM</li></ul>
             <p class="cert-mat"><span class="m-e" title="Примеры">Примеры&nbsp;<b>3</b></span><span class="m-r" title="Рецепты">Рецепты&nbsp;<b>5</b></span><span class="m-t" title="Советы">Советы&nbsp;<b>3</b></span><span class="m-p" title="Ловушки">Ловушки&nbsp;<b>3</b></span><span class="m-l" title="Лабораторные">Лабораторные&nbsp;<b>1</b></span><span class="m-k" title="Задачи">Задачи&nbsp;<b>3</b></span><span class="m-q" title="Вопросы">Вопросы&nbsp;<b>5</b></span></p>
           </li>
           <li class="cert-p" id="p-18-3">
@@ -648,7 +649,7 @@
         <header class="cert-ch-h">
           <span class="cert-ch-n">Глава 19</span>
           <h3>Разрешённые реестры и подпись образов</h3>
-          <p class="cert-ch-meta"><span>Безопасность цепочки поставок (20&nbsp;%)</span><span>3&nbsp;параграфа</span><span>≈&nbsp;6&nbsp;ч</span></p>
+          <p class="cert-ch-meta"><span>Безопасность цепочки поставок (20&nbsp;%)</span><span>4&nbsp;параграфа</span><span>≈&nbsp;7,5&nbsp;ч</span></p>
           <p class="cert-ch-goal">Пускать в кластер только образы из доверенных реестров и с подписью.</p>
         </header>
         <ol class="cert-paras">
@@ -658,17 +659,22 @@
             <p class="cert-mat"><span class="m-e" title="Примеры">Примеры&nbsp;<b>3</b></span><span class="m-r" title="Рецепты">Рецепты&nbsp;<b>4</b></span><span class="m-t" title="Советы">Советы&nbsp;<b>3</b></span><span class="m-p" title="Ловушки">Ловушки&nbsp;<b>3</b></span><span class="m-l" title="Лабораторные">Лабораторные&nbsp;<b>1</b></span><span class="m-k" title="Задачи">Задачи&nbsp;<b>3</b></span><span class="m-q" title="Вопросы">Вопросы&nbsp;<b>6</b></span></p>
           </li>
           <li class="cert-p" id="p-19-2">
-            <div class="cert-p-h"><span class="n">19.2</span><b>ImagePolicyWebhook</b><span class="t">≈&nbsp;1,5&nbsp;ч</span></div>
+            <div class="cert-p-h"><span class="n">19.2</span><b>Политика образов: дайджест, тег, imagePullPolicy</b><span class="t">≈&nbsp;1,5&nbsp;ч</span></div>
+            <ul class="cert-pts"><li>образ по дайджесту вместо тега</li><li>imagePullPolicy: Always и кэш образов на узле</li><li>запрет тега latest правилом допуска</li></ul>
+            <p class="cert-mat"><span class="m-e" title="Примеры">Примеры&nbsp;<b>3</b></span><span class="m-r" title="Рецепты">Рецепты&nbsp;<b>3</b></span><span class="m-t" title="Советы">Советы&nbsp;<b>3</b></span><span class="m-p" title="Ловушки">Ловушки&nbsp;<b>3</b></span><span class="m-l" title="Лабораторные">Лабораторные&nbsp;<b>1</b></span><span class="m-k" title="Задачи">Задачи&nbsp;<b>2</b></span><span class="m-q" title="Вопросы">Вопросы&nbsp;<b>5</b></span></p>
+          </li>
+          <li class="cert-p" id="p-19-3">
+            <div class="cert-p-h"><span class="n">19.3</span><b>ImagePolicyWebhook</b><span class="t">≈&nbsp;1,5&nbsp;ч</span></div>
             <ul class="cert-pts"><li>AdmissionConfiguration и kubeconfig вебхука</li><li>defaultAllow и его опасность</li><li>подключение к kube-apiserver и проверка</li></ul>
             <p class="cert-mat"><span class="m-e" title="Примеры">Примеры&nbsp;<b>2</b></span><span class="m-r" title="Рецепты">Рецепты&nbsp;<b>4</b></span><span class="m-t" title="Советы">Советы&nbsp;<b>3</b></span><span class="m-p" title="Ловушки">Ловушки&nbsp;<b>5</b></span><span class="m-l" title="Лабораторные">Лабораторные&nbsp;<b>1</b></span><span class="m-k" title="Задачи">Задачи&nbsp;<b>2</b></span><span class="m-q" title="Вопросы">Вопросы&nbsp;<b>6</b></span></p>
           </li>
-          <li class="cert-p" id="p-19-3">
-            <div class="cert-p-h"><span class="n">19.3</span><b>Подпись и проверка: cosign</b><span class="t">≈&nbsp;1,5&nbsp;ч</span></div>
+          <li class="cert-p" id="p-19-4">
+            <div class="cert-p-h"><span class="n">19.4</span><b>Подпись и проверка: cosign</b><span class="t">≈&nbsp;1,5&nbsp;ч</span></div>
             <ul class="cert-pts"><li>cosign generate-key-pair, sign, verify</li><li>бесключевая подпись (обзор)</li><li>проверка подписи при допуске (Kyverno verifyImages, обзор)</li></ul>
             <p class="cert-mat"><span class="m-e" title="Примеры">Примеры&nbsp;<b>3</b></span><span class="m-r" title="Рецепты">Рецепты&nbsp;<b>4</b></span><span class="m-t" title="Советы">Советы&nbsp;<b>3</b></span><span class="m-p" title="Ловушки">Ловушки&nbsp;<b>3</b></span><span class="m-l" title="Лабораторные">Лабораторные&nbsp;<b>1</b></span><span class="m-k" title="Задачи">Задачи&nbsp;<b>2</b></span><span class="m-q" title="Вопросы">Вопросы&nbsp;<b>5</b></span></p>
           </li>
         </ol>
-        <div class="cert-after"><span class="cert-after-h">После главы</span><ul><li>Итоги главы и шпаргалка на одну страницу</li><li>Сквозная лабораторная работа главы, ≈&nbsp;45&nbsp;мин</li><li>Контрольная работа: 10&nbsp;задач за 40&nbsp;мин, затем разбор</li><li>Контрольных вопросов в главе: 17; ответы — в приложении</li></ul></div>
+        <div class="cert-after"><span class="cert-after-h">После главы</span><ul><li>Итоги главы и шпаргалка на одну страницу</li><li>Сквозная лабораторная работа главы, ≈&nbsp;45&nbsp;мин</li><li>Контрольная работа: 10&nbsp;задач за 40&nbsp;мин, затем разбор</li><li>Контрольных вопросов в главе: 22; ответы — в приложении</li></ul></div>
       </article>
       <article class="cert-ch" id="ch-20">
         <header class="cert-ch-h">
@@ -702,7 +708,7 @@
     <section class="unnumbered cert-part" id="part-7">
       <h2>Часть VII. Мониторинг, журналирование и защита во время выполнения</h2>
       <p class="cert-part-sum">Домен «Мониторинг, журналирование и защита во время выполнения» (20 %): аудит, Falco, расследование атаки и неизменяемые контейнеры.</p>
-      <p class="cert-ch-meta"><span>4&nbsp;главы</span><span>12&nbsp;параграфов</span><span>≈&nbsp;24&nbsp;ч</span></p>
+      <p class="cert-ch-meta"><span>4&nbsp;главы</span><span>13&nbsp;параграфов</span><span>≈&nbsp;25&nbsp;ч</span></p>
       <article class="cert-ch" id="ch-21">
         <header class="cert-ch-h">
           <span class="cert-ch-n">Глава 21</span>
@@ -739,7 +745,7 @@
         <ol class="cert-paras">
           <li class="cert-p" id="p-22-1">
             <div class="cert-p-h"><span class="n">22.1</span><b>Как работает Falco</b><span class="t">33&nbsp;мин</span></div>
-            <ul class="cert-pts"><li>системные вызовы, драйвер, eBPF</li><li>правило: condition, output, priority</li><li>списки и макросы</li></ul>
+            <ul class="cert-pts"><li>системные вызовы и драйвер (modern eBPF по умолчанию)</li><li>правило: condition, output, priority</li><li>списки и макросы</li></ul>
             <p class="cert-mat"><span class="m-e" title="Примеры">Примеры&nbsp;<b>2</b></span><span class="m-t" title="Советы">Советы&nbsp;<b>2</b></span><span class="m-p" title="Ловушки">Ловушки&nbsp;<b>2</b></span><span class="m-q" title="Вопросы">Вопросы&nbsp;<b>6</b></span></p>
           </li>
           <li class="cert-p" id="p-22-2">
@@ -749,7 +755,7 @@
           </li>
           <li class="cert-p" id="p-22-3">
             <div class="cert-p-h"><span class="n">22.3</span><b>Свои правила и изменение вывода</b><span class="t">≈&nbsp;1,5&nbsp;ч</span></div>
-            <ul class="cert-pts"><li>/etc/falco/falco_rules.local.yaml</li><li>изменить output: добавить поля контейнера</li><li>проверка: falco -r, перезапуск службы</li></ul>
+            <ul class="cert-pts"><li>/etc/falco/falco_rules.local.yaml</li><li>изменить output: добавить поля контейнера</li><li>проверка правил (falco --validate) и перезапуск службы</li></ul>
             <p class="cert-mat"><span class="m-e" title="Примеры">Примеры&nbsp;<b>3</b></span><span class="m-r" title="Рецепты">Рецепты&nbsp;<b>4</b></span><span class="m-t" title="Советы">Советы&nbsp;<b>3</b></span><span class="m-p" title="Ловушки">Ловушки&nbsp;<b>4</b></span><span class="m-l" title="Лабораторные">Лабораторные&nbsp;<b>1</b></span><span class="m-k" title="Задачи">Задачи&nbsp;<b>3</b></span><span class="m-q" title="Вопросы">Вопросы&nbsp;<b>6</b></span></p>
           </li>
           <li class="cert-p" id="p-22-4">
@@ -790,7 +796,7 @@
         <header class="cert-ch-h">
           <span class="cert-ch-n">Глава 24</span>
           <h3>Неизменяемые контейнеры</h3>
-          <p class="cert-ch-meta"><span>Мониторинг, журналирование и защита во время выполнения (20&nbsp;%)</span><span>2&nbsp;параграфа</span><span>≈&nbsp;4,5&nbsp;ч</span></p>
+          <p class="cert-ch-meta"><span>Мониторинг, журналирование и защита во время выполнения (20&nbsp;%)</span><span>3&nbsp;параграфа</span><span>≈&nbsp;6&nbsp;ч</span></p>
           <p class="cert-ch-goal">Запрещать изменения в работающем контейнере.</p>
         </header>
         <ol class="cert-paras">
@@ -800,12 +806,17 @@
             <p class="cert-mat"><span class="m-e" title="Примеры">Примеры&nbsp;<b>3</b></span><span class="m-r" title="Рецепты">Рецепты&nbsp;<b>4</b></span><span class="m-t" title="Советы">Советы&nbsp;<b>3</b></span><span class="m-p" title="Ловушки">Ловушки&nbsp;<b>4</b></span><span class="m-l" title="Лабораторные">Лабораторные&nbsp;<b>1</b></span><span class="m-k" title="Задачи">Задачи&nbsp;<b>3</b></span><span class="m-q" title="Вопросы">Вопросы&nbsp;<b>6</b></span></p>
           </li>
           <li class="cert-p" id="p-24-2">
-            <div class="cert-p-h"><span class="n">24.2</span><b>Привилегии и неизменяемость</b><span class="t">≈&nbsp;1,5&nbsp;ч</span></div>
+            <div class="cert-p-h"><span class="n">24.2</span><b>Обнаружение изменений в контейнере</b><span class="t">≈&nbsp;1,5&nbsp;ч</span></div>
+            <ul class="cert-pts"><li>правило Falco на запись в /bin, /usr, /etc</li><li>поиск изменённых файлов через /proc/&lt;pid&gt;/root</li><li>замена изменённого пода чистым</li></ul>
+            <p class="cert-mat"><span class="m-e" title="Примеры">Примеры&nbsp;<b>2</b></span><span class="m-r" title="Рецепты">Рецепты&nbsp;<b>3</b></span><span class="m-t" title="Советы">Советы&nbsp;<b>2</b></span><span class="m-p" title="Ловушки">Ловушки&nbsp;<b>3</b></span><span class="m-l" title="Лабораторные">Лабораторные&nbsp;<b>1</b></span><span class="m-k" title="Задачи">Задачи&nbsp;<b>2</b></span><span class="m-q" title="Вопросы">Вопросы&nbsp;<b>5</b></span></p>
+          </li>
+          <li class="cert-p" id="p-24-3">
+            <div class="cert-p-h"><span class="n">24.3</span><b>Привилегии и неизменяемость</b><span class="t">≈&nbsp;1,5&nbsp;ч</span></div>
             <ul class="cert-pts"><li>privileged и capabilities ломают неизменяемость</li><li>startupProbe и удаление оболочки (обзор)</li><li>политика допуска, требующая неизменяемости</li></ul>
             <p class="cert-mat"><span class="m-e" title="Примеры">Примеры&nbsp;<b>2</b></span><span class="m-r" title="Рецепты">Рецепты&nbsp;<b>3</b></span><span class="m-t" title="Советы">Советы&nbsp;<b>2</b></span><span class="m-p" title="Ловушки">Ловушки&nbsp;<b>3</b></span><span class="m-l" title="Лабораторные">Лабораторные&nbsp;<b>1</b></span><span class="m-k" title="Задачи">Задачи&nbsp;<b>2</b></span><span class="m-q" title="Вопросы">Вопросы&nbsp;<b>5</b></span></p>
           </li>
         </ol>
-        <div class="cert-after"><span class="cert-after-h">После главы</span><ul><li>Итоги главы и шпаргалка на одну страницу</li><li>Сквозная лабораторная работа главы, ≈&nbsp;45&nbsp;мин</li><li>Контрольная работа: 8&nbsp;задач за 30&nbsp;мин, затем разбор</li><li>Контрольных вопросов в главе: 11; ответы — в приложении</li></ul></div>
+        <div class="cert-after"><span class="cert-after-h">После главы</span><ul><li>Итоги главы и шпаргалка на одну страницу</li><li>Сквозная лабораторная работа главы, ≈&nbsp;45&nbsp;мин</li><li>Контрольная работа: 8&nbsp;задач за 30&nbsp;мин, затем разбор</li><li>Контрольных вопросов в главе: 16; ответы — в приложении</li></ul></div>
       </article>
       <div class="cert-after part"><span class="cert-after-h">После части VII</span><ul><li>Привал: итоги части и карта понятий</li><li>Интервальное повторение: вопросы части через 1, 3 и 7 дней</li><li>Промежуточный экзамен части: 10&nbsp;задач за 40&nbsp;мин в формате экзамена</li></ul></div>
     </section>
@@ -875,7 +886,7 @@
           </li>
           <li class="cert-p" id="p-26-5">
             <div class="cert-p-h"><span class="n">26.5</span><b>Симулятор killer.sh: две сессии</b><span class="t">26&nbsp;мин</span></div>
-            <ul class="cert-pts"><li>когда запускать</li><li>чем отличается от экзамена</li><li>как разбирать результаты</li></ul>
+            <ul class="cert-pts"><li>когда запускать: после пробного экзамена&nbsp;2 и за&nbsp;3–4 дня до экзамена</li><li>чем отличается от экзамена</li><li>как разбирать результаты</li></ul>
             <p class="cert-mat"><span class="m-t" title="Советы">Советы&nbsp;<b>6</b></span><span class="m-p" title="Ловушки">Ловушки&nbsp;<b>3</b></span><span class="m-q" title="Вопросы">Вопросы&nbsp;<b>2</b></span></p>
           </li>
           <li class="cert-p" id="p-26-6">
@@ -899,29 +910,29 @@
       <p>Главы идут подряд, примерно поровну часов в неделю. Если времени меньше — растяните план, но не меняйте порядок: каждая глава опирается на предыдущие.</p>
       <div class="table-wrap"><table class="data">
         <thead><tr><th>Неделя</th><th>Главы</th><th class="num">Время</th></tr></thead><tbody>
-          <tr><td>1</td><td><a href="#ch-1">1.&nbsp;Экзамен CKS изнутри</a><br><a href="#ch-2">2.&nbsp;Модель угроз и лаборатория безопасности</a><br><a href="#ch-3">3.&nbsp;Сетевые политики для безопасности</a></td><td class="num">≈&nbsp;17&nbsp;ч</td></tr>
+          <tr><td>1</td><td><a href="#ch-1">1.&nbsp;Экзамен CKS изнутри</a><br><a href="#ch-2">2.&nbsp;Модель угроз и лаборатория безопасности</a><br><a href="#ch-3">3.&nbsp;Сетевые политики для безопасности</a></td><td class="num">≈&nbsp;15&nbsp;ч</td></tr>
           <tr><td>2</td><td><a href="#ch-4">4.&nbsp;CIS Benchmark и kube-bench</a><br><a href="#ch-5">5.&nbsp;Ingress с TLS</a><br><a href="#ch-6">6.&nbsp;Защита узлов и проверка бинарников</a></td><td class="num">≈&nbsp;18&nbsp;ч</td></tr>
-          <tr><td>3</td><td><a href="#ch-7">7.&nbsp;RBAC минимальных привилегий</a><br><a href="#ch-8">8.&nbsp;Служебные учётные записи</a></td><td class="num">≈&nbsp;12&nbsp;ч</td></tr>
-          <tr><td>4</td><td><a href="#ch-9">9.&nbsp;Ограничение доступа к API</a><br><a href="#ch-10">10.&nbsp;Обновление ради уязвимостей</a><br><a href="#ch-11">11.&nbsp;Поверхность атаки хоста</a></td><td class="num">≈&nbsp;17&nbsp;ч</td></tr>
-          <tr><td>5</td><td><a href="#ch-12">12.&nbsp;AppArmor и seccomp</a><br><a href="#ch-13">13.&nbsp;Безопасный контекст и Pod Security Standards</a></td><td class="num">≈&nbsp;16&nbsp;ч</td></tr>
-          <tr><td>6</td><td><a href="#ch-14">14.&nbsp;Секреты</a><br><a href="#ch-15">15.&nbsp;Изоляция нагрузок</a><br><a href="#ch-16">16.&nbsp;Шифрование трафика между подами</a></td><td class="num">≈&nbsp;16&nbsp;ч</td></tr>
-          <tr><td>7</td><td><a href="#ch-17">17.&nbsp;Минимальные образы</a><br><a href="#ch-18">18.&nbsp;SBOM и цепочка поставок</a><br><a href="#ch-19">19.&nbsp;Разрешённые реестры и подпись образов</a></td><td class="num">≈&nbsp;15&nbsp;ч</td></tr>
-          <tr><td>8</td><td><a href="#ch-20">20.&nbsp;Статический анализ и сканирование</a><br><a href="#ch-21">21.&nbsp;Аудит-журналы Kubernetes</a><br><a href="#ch-22">22.&nbsp;Falco: обнаружение угроз</a></td><td class="num">≈&nbsp;20&nbsp;ч</td></tr>
-          <tr><td>9</td><td><a href="#ch-23">23.&nbsp;Расследование атаки</a><br><a href="#ch-24">24.&nbsp;Неизменяемые контейнеры</a><br><a href="#ch-25">25.&nbsp;Тренировка скорости и стратегия CKS</a></td><td class="num">≈&nbsp;19&nbsp;ч</td></tr>
+          <tr><td>3</td><td><a href="#ch-7">7.&nbsp;RBAC минимальных привилегий</a><br><a href="#ch-8">8.&nbsp;Служебные учётные записи</a><br><a href="#ch-9">9.&nbsp;Ограничение доступа к API</a></td><td class="num">≈&nbsp;17&nbsp;ч</td></tr>
+          <tr><td>4</td><td><a href="#ch-10">10.&nbsp;Обновление ради уязвимостей</a><br><a href="#ch-11">11.&nbsp;Поверхность атаки хоста</a></td><td class="num">≈&nbsp;11&nbsp;ч</td></tr>
+          <tr><td>5</td><td><a href="#ch-12">12.&nbsp;AppArmor и seccomp</a><br><a href="#ch-13">13.&nbsp;Безопасный контекст и Pod Security Standards</a><br><a href="#ch-14">14.&nbsp;Секреты</a></td><td class="num">≈&nbsp;22&nbsp;ч</td></tr>
+          <tr><td>6</td><td><a href="#ch-15">15.&nbsp;Изоляция нагрузок</a><br><a href="#ch-16">16.&nbsp;Шифрование трафика между подами</a><br><a href="#ch-17">17.&nbsp;Минимальные образы</a></td><td class="num">≈&nbsp;14&nbsp;ч</td></tr>
+          <tr><td>7</td><td><a href="#ch-18">18.&nbsp;SBOM и цепочка поставок</a><br><a href="#ch-19">19.&nbsp;Разрешённые реестры и подпись образов</a><br><a href="#ch-20">20.&nbsp;Статический анализ и сканирование</a></td><td class="num">≈&nbsp;19&nbsp;ч</td></tr>
+          <tr><td>8</td><td><a href="#ch-21">21.&nbsp;Аудит-журналы Kubernetes</a><br><a href="#ch-22">22.&nbsp;Falco: обнаружение угроз</a></td><td class="num">≈&nbsp;13&nbsp;ч</td></tr>
+          <tr><td>9</td><td><a href="#ch-23">23.&nbsp;Расследование атаки</a><br><a href="#ch-24">24.&nbsp;Неизменяемые контейнеры</a><br><a href="#ch-25">25.&nbsp;Тренировка скорости и стратегия CKS</a></td><td class="num">≈&nbsp;20&nbsp;ч</td></tr>
           <tr><td>10</td><td><a href="#ch-26">26.&nbsp;Пробные экзамены CKS</a></td><td class="num">≈&nbsp;13&nbsp;ч</td></tr>
         </tbody></table></div>
       <p>Симулятор killer.sh: первую сессию — после пробного экзамена 2, вторую — за 3–4 дня до экзамена.</p>
     </section>
 
     <section class="unnumbered" id="contents">
-      <h2>Содержание</h2>
+      <h2>Полное содержание</h2>
       <ol class="cert-toc">
         <li class="fm"><a href="#about"><span class="n"></span><span class="tt">Об экзамене</span><span class="dots" aria-hidden="true"></span><span class="pg"></span></a></li>
         <li class="fm"><a href="#numbers"><span class="n"></span><span class="tt">Книга в цифрах</span><span class="dots" aria-hidden="true"></span><span class="pg"></span></a></li>
         <li class="fm"><a href="#legend"><span class="n"></span><span class="tt">Как устроена книга</span><span class="dots" aria-hidden="true"></span><span class="pg"></span></a></li>
         <li class="fm"><a href="#domains"><span class="n"></span><span class="tt">Программа CNCF и главы книги</span><span class="dots" aria-hidden="true"></span><span class="pg"></span></a></li>
-        <li class="pt"><a href="#part-1"><span class="n">Часть I</span><span class="tt">Экзамен и модель угроз</span><span class="dots" aria-hidden="true"></span><span class="pg">≈&nbsp;10&nbsp;ч</span></a></li>
-        <li class="ch"><a href="#ch-1"><span class="n">Глава 1</span><span class="tt">Экзамен CKS изнутри</span><span class="dots" aria-hidden="true"></span><span class="pg">≈&nbsp;4&nbsp;ч</span></a></li>
+        <li class="pt"><a href="#part-1"><span class="n">Часть I</span><span class="tt">Экзамен и модель угроз</span><span class="dots" aria-hidden="true"></span><span class="pg">≈&nbsp;8,5&nbsp;ч</span></a></li>
+        <li class="ch"><a href="#ch-1"><span class="n">Глава 1</span><span class="tt">Экзамен CKS изнутри</span><span class="dots" aria-hidden="true"></span><span class="pg">≈&nbsp;2,5&nbsp;ч</span></a></li>
         <li class="pa"><a href="#p-1-1"><span class="n">1.1</span><span class="tt">Формат, допуск и правила</span><span class="dots" aria-hidden="true"></span><span class="pg">37&nbsp;мин</span></a></li>
         <li class="pa"><a href="#p-1-2"><span class="n">1.2</span><span class="tt">Программа и веса доменов (v1.37)</span><span class="dots" aria-hidden="true"></span><span class="pg">27&nbsp;мин</span></a></li>
         <li class="pa"><a href="#p-1-3"><span class="n">1.3</span><span class="tt">Разрешённые ресурсы</span><span class="dots" aria-hidden="true"></span><span class="pg">41&nbsp;мин</span></a></li>
@@ -995,7 +1006,7 @@
         <li class="ch"><a href="#ch-16"><span class="n">Глава 16</span><span class="tt">Шифрование трафика между подами</span><span class="dots" aria-hidden="true"></span><span class="pg">≈&nbsp;4&nbsp;ч</span></a></li>
         <li class="pa"><a href="#p-16-1"><span class="n">16.1</span><span class="tt">Cilium: WireGuard и IPsec</span><span class="dots" aria-hidden="true"></span><span class="pg">≈&nbsp;1&nbsp;ч</span></a></li>
         <li class="pa"><a href="#p-16-2"><span class="n">16.2</span><span class="tt">Istio: mTLS</span><span class="dots" aria-hidden="true"></span><span class="pg">≈&nbsp;1&nbsp;ч</span></a></li>
-        <li class="pt"><a href="#part-6"><span class="n">Часть VI</span><span class="tt">Безопасность цепочки поставок</span><span class="dots" aria-hidden="true"></span><span class="pg">≈&nbsp;22&nbsp;ч</span></a></li>
+        <li class="pt"><a href="#part-6"><span class="n">Часть VI</span><span class="tt">Безопасность цепочки поставок</span><span class="dots" aria-hidden="true"></span><span class="pg">≈&nbsp;23&nbsp;ч</span></a></li>
         <li class="ch"><a href="#ch-17"><span class="n">Глава 17</span><span class="tt">Минимальные образы</span><span class="dots" aria-hidden="true"></span><span class="pg">≈&nbsp;4,5&nbsp;ч</span></a></li>
         <li class="pa"><a href="#p-17-1"><span class="n">17.1</span><span class="tt">Базовые образы: distroless, alpine, scratch</span><span class="dots" aria-hidden="true"></span><span class="pg">≈&nbsp;1&nbsp;ч</span></a></li>
         <li class="pa"><a href="#p-17-2"><span class="n">17.2</span><span class="tt">Безопасный Dockerfile</span><span class="dots" aria-hidden="true"></span><span class="pg">≈&nbsp;1,5&nbsp;ч</span></a></li>
@@ -1003,15 +1014,16 @@
         <li class="pa"><a href="#p-18-1"><span class="n">18.1</span><span class="tt">Что такое SBOM</span><span class="dots" aria-hidden="true"></span><span class="pg">32&nbsp;мин</span></a></li>
         <li class="pa"><a href="#p-18-2"><span class="n">18.2</span><span class="tt">Создание и проверка SBOM</span><span class="dots" aria-hidden="true"></span><span class="pg">≈&nbsp;1,5&nbsp;ч</span></a></li>
         <li class="pa"><a href="#p-18-3"><span class="n">18.3</span><span class="tt">CI/CD и репозитории артефактов</span><span class="dots" aria-hidden="true"></span><span class="pg">40&nbsp;мин</span></a></li>
-        <li class="ch"><a href="#ch-19"><span class="n">Глава 19</span><span class="tt">Разрешённые реестры и подпись образов</span><span class="dots" aria-hidden="true"></span><span class="pg">≈&nbsp;6&nbsp;ч</span></a></li>
+        <li class="ch"><a href="#ch-19"><span class="n">Глава 19</span><span class="tt">Разрешённые реестры и подпись образов</span><span class="dots" aria-hidden="true"></span><span class="pg">≈&nbsp;7,5&nbsp;ч</span></a></li>
         <li class="pa"><a href="#p-19-1"><span class="n">19.1</span><span class="tt">Разрешённые реестры</span><span class="dots" aria-hidden="true"></span><span class="pg">≈&nbsp;1,5&nbsp;ч</span></a></li>
-        <li class="pa"><a href="#p-19-2"><span class="n">19.2</span><span class="tt">ImagePolicyWebhook</span><span class="dots" aria-hidden="true"></span><span class="pg">≈&nbsp;1,5&nbsp;ч</span></a></li>
-        <li class="pa"><a href="#p-19-3"><span class="n">19.3</span><span class="tt">Подпись и проверка: cosign</span><span class="dots" aria-hidden="true"></span><span class="pg">≈&nbsp;1,5&nbsp;ч</span></a></li>
+        <li class="pa"><a href="#p-19-2"><span class="n">19.2</span><span class="tt">Политика образов: дайджест, тег, imagePullPolicy</span><span class="dots" aria-hidden="true"></span><span class="pg">≈&nbsp;1,5&nbsp;ч</span></a></li>
+        <li class="pa"><a href="#p-19-3"><span class="n">19.3</span><span class="tt">ImagePolicyWebhook</span><span class="dots" aria-hidden="true"></span><span class="pg">≈&nbsp;1,5&nbsp;ч</span></a></li>
+        <li class="pa"><a href="#p-19-4"><span class="n">19.4</span><span class="tt">Подпись и проверка: cosign</span><span class="dots" aria-hidden="true"></span><span class="pg">≈&nbsp;1,5&nbsp;ч</span></a></li>
         <li class="ch"><a href="#ch-20"><span class="n">Глава 20</span><span class="tt">Статический анализ и сканирование</span><span class="dots" aria-hidden="true"></span><span class="pg">≈&nbsp;6&nbsp;ч</span></a></li>
         <li class="pa"><a href="#p-20-1"><span class="n">20.1</span><span class="tt">Сканирование образов Trivy</span><span class="dots" aria-hidden="true"></span><span class="pg">≈&nbsp;1,5&nbsp;ч</span></a></li>
         <li class="pa"><a href="#p-20-2"><span class="n">20.2</span><span class="tt">Kubesec и KubeLinter</span><span class="dots" aria-hidden="true"></span><span class="pg">≈&nbsp;1,5&nbsp;ч</span></a></li>
         <li class="pa"><a href="#p-20-3"><span class="n">20.3</span><span class="tt">Конфигурация как код: trivy config</span><span class="dots" aria-hidden="true"></span><span class="pg">≈&nbsp;1&nbsp;ч</span></a></li>
-        <li class="pt"><a href="#part-7"><span class="n">Часть VII</span><span class="tt">Мониторинг, журналирование и защита во время выполнения</span><span class="dots" aria-hidden="true"></span><span class="pg">≈&nbsp;24&nbsp;ч</span></a></li>
+        <li class="pt"><a href="#part-7"><span class="n">Часть VII</span><span class="tt">Мониторинг, журналирование и защита во время выполнения</span><span class="dots" aria-hidden="true"></span><span class="pg">≈&nbsp;25&nbsp;ч</span></a></li>
         <li class="ch"><a href="#ch-21"><span class="n">Глава 21</span><span class="tt">Аудит-журналы Kubernetes</span><span class="dots" aria-hidden="true"></span><span class="pg">≈&nbsp;6,5&nbsp;ч</span></a></li>
         <li class="pa"><a href="#p-21-1"><span class="n">21.1</span><span class="tt">Политика аудита</span><span class="dots" aria-hidden="true"></span><span class="pg">≈&nbsp;1,5&nbsp;ч</span></a></li>
         <li class="pa"><a href="#p-21-2"><span class="n">21.2</span><span class="tt">Включение аудита в kube-apiserver</span><span class="dots" aria-hidden="true"></span><span class="pg">≈&nbsp;1,5&nbsp;ч</span></a></li>
@@ -1025,9 +1037,10 @@
         <li class="pa"><a href="#p-23-1"><span class="n">23.1</span><span class="tt">Фазы атаки в Kubernetes</span><span class="dots" aria-hidden="true"></span><span class="pg">37&nbsp;мин</span></a></li>
         <li class="pa"><a href="#p-23-2"><span class="n">23.2</span><span class="tt">Улики на узле и в контейнере</span><span class="dots" aria-hidden="true"></span><span class="pg">≈&nbsp;1,5&nbsp;ч</span></a></li>
         <li class="pa"><a href="#p-23-3"><span class="n">23.3</span><span class="tt">Реакция на инцидент</span><span class="dots" aria-hidden="true"></span><span class="pg">≈&nbsp;1,5&nbsp;ч</span></a></li>
-        <li class="ch"><a href="#ch-24"><span class="n">Глава 24</span><span class="tt">Неизменяемые контейнеры</span><span class="dots" aria-hidden="true"></span><span class="pg">≈&nbsp;4,5&nbsp;ч</span></a></li>
+        <li class="ch"><a href="#ch-24"><span class="n">Глава 24</span><span class="tt">Неизменяемые контейнеры</span><span class="dots" aria-hidden="true"></span><span class="pg">≈&nbsp;6&nbsp;ч</span></a></li>
         <li class="pa"><a href="#p-24-1"><span class="n">24.1</span><span class="tt">readOnlyRootFilesystem</span><span class="dots" aria-hidden="true"></span><span class="pg">≈&nbsp;1,5&nbsp;ч</span></a></li>
-        <li class="pa"><a href="#p-24-2"><span class="n">24.2</span><span class="tt">Привилегии и неизменяемость</span><span class="dots" aria-hidden="true"></span><span class="pg">≈&nbsp;1,5&nbsp;ч</span></a></li>
+        <li class="pa"><a href="#p-24-2"><span class="n">24.2</span><span class="tt">Обнаружение изменений в контейнере</span><span class="dots" aria-hidden="true"></span><span class="pg">≈&nbsp;1,5&nbsp;ч</span></a></li>
+        <li class="pa"><a href="#p-24-3"><span class="n">24.3</span><span class="tt">Привилегии и неизменяемость</span><span class="dots" aria-hidden="true"></span><span class="pg">≈&nbsp;1,5&nbsp;ч</span></a></li>
         <li class="pt"><a href="#part-8"><span class="n">Часть VIII</span><span class="tt">Финишная прямая</span><span class="dots" aria-hidden="true"></span><span class="pg">≈&nbsp;21&nbsp;ч</span></a></li>
         <li class="ch"><a href="#ch-25"><span class="n">Глава 25</span><span class="tt">Тренировка скорости и стратегия CKS</span><span class="dots" aria-hidden="true"></span><span class="pg">≈&nbsp;8,5&nbsp;ч</span></a></li>
         <li class="pa"><a href="#p-25-1"><span class="n">25.1</span><span class="tt">Типовые формулировки задач CKS</span><span class="dots" aria-hidden="true"></span><span class="pg">≈&nbsp;1,5&nbsp;ч</span></a></li>

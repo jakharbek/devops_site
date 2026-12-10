@@ -34,6 +34,7 @@ const REVIEW_MIN = 15; // разбор контрольной работы
 const MOCK_MIN = 120; // пробный экзамен и его разбор
 const ROMAN = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X'];
 const LETTERS = 'АБВГДЕЖИКЛМН';
+const MOCK_WORDS = ['пробный экзамен', 'пробных экзамена', 'пробных экзаменов'];
 
 export const plural = (n, [one, few, many]) => {
   const a = n % 10;
@@ -94,7 +95,8 @@ export function build(book) {
       });
       const [tasks, tmin] = ch.test || [0, 0];
       const hasMockParas = paras.some((p) => p.isMock);
-      if (!hasMockParas) {
+      const withLab = !hasMockParas && ch.lab !== false;
+      if (withLab) {
         ct.min += CHAPTER_LAB_MIN;
         tot.chLabs += 1;
       }
@@ -107,7 +109,7 @@ export function build(book) {
       tot.paras += paras.length;
       pt.min += ct.min;
       pt.paras += paras.length;
-      return { n: chN, id: 'ch-' + chN, title: ch.title, goal: ch.goal, domain: ch.domain ? domains.get(ch.domain) : null, cover: ch.cover || [], test: [tasks, tmin], lab: !hasMockParas, paras, min: ct.min, q: ct.q };
+      return { n: chN, id: 'ch-' + chN, title: ch.title, goal: ch.goal, domain: ch.domain ? domains.get(ch.domain) : null, cover: ch.cover || [], test: [tasks, tmin], lab: withLab, paras, min: ct.min, q: ct.q };
     });
     if (part.mock) {
       pt.min += part.mock[1] + 20;
@@ -206,26 +208,26 @@ function statsHtml(m) {
   const allTasks = t.k + t.testTasks + t.partMockTasks;
   const labs = t.l + t.chLabs;
   const cells = [
-    [t.parts, 'частей'],
-    [t.chapters, 'глав'],
-    [t.paras, 'параграфов'],
-    [t.points, 'пунктов'],
-    [t.e, 'примеров'],
-    [t.r, 'рецептов'],
-    [t.t, 'советов'],
-    [t.p, 'ловушек'],
-    [labs, 'лабораторных'],
-    [allTasks, 'задач в формате экзамена'],
-    [t.q, 'контрольных вопросов'],
-    [t.mocks, 'пробных экзамена'],
-    [t.tests, 'контрольных работ'],
-    [t.partMocks, 'промежуточных экзаменов'],
-    [t.appendices, 'приложений'],
-    [Math.round(t.min / 60), 'часов занятий'],
+    [t.parts, ['часть', 'части', 'частей']],
+    [t.chapters, ['глава', 'главы', 'глав']],
+    [t.paras, ['параграф', 'параграфа', 'параграфов']],
+    [t.points, ['пункт', 'пункта', 'пунктов']],
+    [t.e, KINDS.e.one],
+    [t.r, KINDS.r.one],
+    [t.t, KINDS.t.one],
+    [t.p, KINDS.p.one],
+    [labs, ['лабораторная', 'лабораторные', 'лабораторных']],
+    [allTasks, ['задача в формате экзамена', 'задачи в формате экзамена', 'задач в формате экзамена']],
+    [t.q, ['контрольный вопрос', 'контрольных вопроса', 'контрольных вопросов']],
+    [t.mocks, MOCK_WORDS],
+    [t.tests, ['контрольная работа', 'контрольные работы', 'контрольных работ']],
+    [t.partMocks, ['промежуточный экзамен', 'промежуточных экзамена', 'промежуточных экзаменов']],
+    [t.appendices, ['приложение', 'приложения', 'приложений']],
+    [Math.round(t.min / 60), ['час занятий', 'часа занятий', 'часов занятий']],
   ];
   const out = [];
-  out.push('      <div class="cert-stats">' + cells.map(([n, s]) => '<div><b>' + n + '</b><span>' + s + '</span></div>').join('') + '</div>');
-  out.push('      <p>Задачи в формате экзамена: ' + t.k + ' после параграфов (из них ' + t.mockTasks + ' — в ' + t.mocks + ' пробных экзаменах), ' + t.testTasks + ' в контрольных работах глав и ' + t.partMockTasks + ' в промежуточных экзаменах частей. Лабораторные: ' + t.l + ' после параграфов и ' + t.chLabs + ' сквозных — по одной на главу.</p>');
+  out.push('      <div class="cert-stats">' + cells.map(([n, f]) => '<div><b>' + n + '</b><span>' + plural(n, f) + '</span></div>').join('') + '</div>');
+  out.push('      <p>Задачи в формате экзамена: ' + t.k + ' после параграфов (из них ' + t.mockTasks + ' — в пробных экзаменах), ' + t.testTasks + ' в контрольных работах глав и ' + t.partMockTasks + ' в промежуточных экзаменах частей. Лабораторные: ' + t.l + ' после параграфов и ' + t.chLabs + ' сквозных — по одной на главу, кроме вводных глав и пробных экзаменов.</p>');
   out.push('      <h3>По частям</h3>');
   out.push('      <div class="table-wrap"><table class="data cert-table">');
   out.push('        <thead><tr><th>Часть</th><th class="num">Глав</th><th class="num">Параграфов</th>' + ORDER.map((k) => '<th class="num">' + KINDS[k].label + '</th>').join('') + '<th class="num">Время</th></tr></thead>');
@@ -244,14 +246,14 @@ function legendHtml(m) {
   out.push('        <thead><tr><th>После параграфа</th><th>Что это</th><th class="num">Всего</th></tr></thead><tbody>');
   for (const k of ORDER) out.push('          <tr><td><span class="cert-mat"><span class="m-' + k + '">' + KINDS[k].label + '</span></span></td><td>' + esc(KINDS[k].about) + '</td><td class="num">' + m.tot[k] + '</td></tr>');
   out.push('        </tbody></table></div>');
-  out.push('      <p><strong>После главы:</strong> итоги и шпаргалка на одну страницу, сквозная лабораторная работа, контрольная работа на время с разбором, ответы на вопросы. <strong>После части:</strong> привал с картой понятий, интервальное повторение и промежуточный экзамен по домену. <strong>В конце книги:</strong> тренировки на скорость, ' + m.tot.mocks + ' пробных экзамена, две сессии симулятора killer.sh и приложения.</p>');
+  out.push('      <p><strong>После главы:</strong> итоги и шпаргалка на одну страницу, сквозная лабораторная работа, контрольная работа на время с разбором, ответы на вопросы. <strong>После части:</strong> привал с картой понятий, интервальное повторение и промежуточный экзамен по домену. <strong>В конце книги:</strong> тренировки на скорость, ' + m.tot.mocks + ' ' + plural(m.tot.mocks, MOCK_WORDS) + ', две сессии симулятора killer.sh и приложения.</p>');
   out.push('      <div class="env note"><p>Время — оценка для того, кто читает текст, повторяет примеры и выполняет лабораторные руками: ' + THEORY_MIN + '&nbsp;мин на теорию параграфа, ' + KINDS.l.min + '&nbsp;мин на лабораторную, ' + KINDS.k.min + '&nbsp;мин на задачу, ' + MOCK_MIN + '&nbsp;мин на пробный экзамен и час на его разбор.</p></div>');
   return out.join('\n');
 }
 
 function coverageHtml(m) {
   const out = [];
-  out.push('      <p>Каждая компетенция официальной программы разобрана хотя бы в одной главе. Доля книги — сколько времени занимают главы домена; её сравнивают с весом домена на экзамене.</p>');
+  out.push('      <p>Каждая компетенция официальной программы разобрана хотя бы в одной главе. Доля книги — сколько времени занимают главы домена; её сравнивают с весом домена на экзамене. Расхождение в несколько процентов ожидаемо: основы (поды, контроллеры, сетевые политики) занимают больше места, чем весят, потому что на них опираются остальные домены.</p>');
   out.push('      <div class="table-wrap"><table class="data">');
   out.push('        <thead><tr><th>Домен</th><th class="num">Вес на экзамене</th><th class="num">Глав</th><th class="num">Доля книги</th></tr></thead><tbody>');
   for (const c of m.coverage) out.push('          <tr><td>' + esc(c.domain.title) + ' <span class="muted" lang="en">' + esc(c.domain.en) + '</span></td><td class="num">' + c.domain.weight + '&nbsp;%</td><td class="num">' + c.chapters.length + '</td><td class="num">' + Math.round(c.share * 100) + '&nbsp;%</td></tr>');
@@ -310,7 +312,7 @@ export function render(book) {
   const sources = book.sources.map(([t, u]) => '<a href="' + esc(u) + '">' + esc(t) + '</a>').join(', ');
   const other = BOOKS.filter((b) => b !== book.id);
   const docMeta = JSON.stringify({ kicker: 'Подготовка к сертификации · ' + book.code + ' · ' + book.name, title: book.title, subtitle: book.subtitle });
-  const desc = 'Подробный план подготовки к экзамену ' + book.code + ' (' + book.name + '): ' + m.tot.chapters + ' глав, ' + m.tot.paras + ' параграфов, ' + m.tot.mocks + ' пробных экзамена.';
+  const desc = 'Подробный план подготовки к экзамену ' + book.code + ' (' + book.name + '): ' + m.tot.chapters + ' глав, ' + m.tot.paras + ' параграфов, ' + m.tot.mocks + ' ' + plural(m.tot.mocks, MOCK_WORDS) + '.';
   return `<!doctype html>
 <!-- Страницу собирает tools/cert.mjs из tools/cert/${book.id}.mjs — не правьте её руками. -->
 <html lang="ru" data-cert="${book.id}">
@@ -370,7 +372,7 @@ ${scheduleHtml(m)}
     </section>
 
     <section class="unnumbered" id="contents">
-      <h2>Содержание</h2>
+      <h2>Полное содержание</h2>
 ${contentsHtml(m)}
     </section>
 

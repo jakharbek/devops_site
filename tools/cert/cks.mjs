@@ -13,16 +13,18 @@ export default {
   facts: [
     ['Версия Kubernetes в экзамене', 'v1.37'],
     ['Условие допуска', 'сданный экзамен CKA'],
-    ['Формат', 'онлайн, с проктором (PSI Bridge), 15–20 практических задач на разных хостах (ssh с базового узла)'],
+    ['Формат', 'онлайн, с проктором (PSI Bridge), 15–20 практических задач в командной строке'],
     ['Длительность', '2 часа'],
     ['Проходной балл', '67 %'],
     ['Цена', '$445; входят одна пересдача и две сессии симулятора killer.sh по 36 часов'],
     ['Срок действия', '2 года; сдача или продление CKS после 18 июня 2026 продлевает и CKA до той же даты (программа CARE)'],
-    ['Инструменты в среде', 'kubectl (алиас k), yq, curl, wget, man; задачи на Falco, Trivy, AppArmor, seccomp, kube-bench и др.'],
+    ['Среда', 'каждая задача — на своём хосте: ssh <хост> с базового узла base и exit назад; sudo -i; на хостах kubectl (алиас k и автодополнение), yq, curl, wget, man; на base инструментов нет'],
+    ['Разрешённые ресурсы', 'kubernetes.io/docs и blog, falco.org/docs, документация bom, etcd.io/docs, настройки ingress-nginx, docs.cilium.io, istio.io и справка в окне задачи'],
   ],
   sources: [
     ['Программа CKS (Linux Foundation)', 'https://training.linuxfoundation.org/certification/certified-kubernetes-security-specialist/'],
     ['Важные инструкции CKS', 'https://docs.linuxfoundation.org/tc-docs/certification/important-instructions-cks'],
+    ['Разрешённые ресурсы', 'https://docs.linuxfoundation.org/tc-docs/certification/certification-resources-allowed'],
     ['Частые вопросы CKA, CKAD, CKS', 'https://docs.linuxfoundation.org/tc-docs/certification/faq-cka-ckad-cks'],
     ['Учебный план CNCF (curriculum)', 'https://github.com/cncf/curriculum'],
   ],
@@ -91,13 +93,13 @@ export default {
       mock: null,
       chapters: [
         {
-          title: 'Экзамен CKS изнутри', domain: null,
+          title: 'Экзамен CKS изнутри', domain: null, lab: false,
           goal: 'Понять формат, среду с несколькими хостами и стратегию 120 минут.',
-          test: [10, 10],
+          test: [0, 0],
           paras: [
             ['Формат, допуск и правила', 'e2 t5 p3 q6', ['условие допуска — сданный CKA', 'задачи на разных хостах: ssh и возврат на базовый узел', 'sudo -i, что установлено на хостах, чего нет', 'проходной балл 67 % и частичные баллы']],
             ['Программа и веса доменов (v1.37)', 'e1 t3 q5', ['шесть доменов: 15 + 15 + 10 + 20 + 20 + 20 %', 'карта «компетенция → глава книги»', 'какие инструменты встречаются в задачах']],
-            ['Разрешённые ресурсы', 'e2 r2 t4 p2 q4', ['документация Kubernetes и инструментов из официального списка (Falco, etcd, AppArmor, Trivy и др.) — сверить перед экзаменом', 'man-страницы в среде', 'закладки на каждую тему книги']],
+            ['Разрешённые ресурсы', 'e2 r2 t4 p2 q4', ['kubernetes.io/docs и blog, Falco, bom, etcd, ingress-nginx, Cilium, Istio — список сверить перед экзаменом', 'документации Trivy, AppArmor, kube-bench в списке нет: команды — наизусть или из man и --help', 'справка в окне задачи (Quick Reference)', 'закладки на каждую тему книги']],
             ['Стратегия 120 минут для CKS', 'e2 r1 t8 p4 k2 q5', ['задачи длиннее, чем в CKA: больше файлов на узлах', 'резервная копия манифеста перед правкой', 'проверка: API-сервер поднялся после правки', 'бюджет времени и флажки']],
           ],
         },
@@ -148,7 +150,7 @@ export default {
           test: [6, 25],
           paras: [
             ['TLS-секрет и раздел tls в Ingress', 'e3 r4 t3 p4 l1 k2 q6', ['самоподписанный сертификат: openssl req -x509', 'kubectl create secret tls', 'hosts в tls и в rules должны совпадать']],
-            ['Перенаправление на HTTPS и проверка', 'e2 r3 t2 p3 l1 k1 q5', ['аннотации контроллера для ssl-redirect', 'curl -kv --resolve для проверки', 'TLS на Gateway API (обзор)']],
+            ['Перенаправление на HTTPS и проверка', 'e2 r3 t2 p3 l1 k1 q5', ['аннотации ingress-nginx для ssl-redirect (их документация разрешена; сам проект закрыт в 2026)', 'curl -kv --resolve для проверки', 'TLS на Gateway API (обзор)']],
           ],
         },
         {
@@ -195,7 +197,7 @@ export default {
           paras: [
             ['Аутентификация API-сервера', 'e3 r3 t3 p4 l1 k2 q6', ['анонимный доступ и --anonymous-auth', 'статические токены — почему нельзя', 'конфигурация аутентификации (AuthenticationConfiguration, обзор)']],
             ['Авторизация и допуск', 'e3 r3 t3 p3 l1 k2 q5', ['--authorization-mode=Node,RBAC', 'плагины допуска: включить и выключить', 'ValidatingAdmissionPolicy для правил безопасности']],
-            ['Сетевой доступ к API', 'e2 r2 t2 p3 l1 k1 q5', ['адрес и порт API-сервера', 'ограничение по сети и брандмауэру', 'Service kubernetes и NodePort-ловушки']],
+            ['Сетевой доступ к API', 'e2 r2 t2 p3 l1 k1 q5', ['адрес и порт API-сервера', 'ограничение по сети и брандмауэру', 'сервис kubernetes: как API виден из подов']],
           ],
         },
         {
@@ -230,7 +232,7 @@ export default {
           goal: 'Загружать профили ядра и применять их к подам.',
           test: [10, 40],
           paras: [
-            ['AppArmor: профили на узле', 'e3 r4 t3 p4 l1 k2 q6', ['apparmor_status и aa-status', 'apparmor_parser -q и режимы enforce/complain', 'профиль должен быть на каждом узле, где запустится под']],
+            ['AppArmor: профили на узле', 'e3 r4 t3 p4 l1 k2 q6', ['aa-status: какие профили загружены и в каком режиме', 'apparmor_parser -q и режимы enforce/complain', 'профиль должен быть на каждом узле, где запустится под']],
             ['AppArmor в поде', 'e3 r4 t3 p4 l1 k3 q6', ['securityContext.appArmorProfile: Localhost, RuntimeDefault', 'устаревшие аннотации и новое поле', 'проверка: под не стартует — профиль не загружен']],
             ['seccomp: профили системных вызовов', 'e3 r4 t3 p4 l1 k2 q6', ['RuntimeDefault, Localhost, Unconfined', '/var/lib/kubelet/seccomp/profiles', 'seccompDefault у kubelet']],
             ['seccomp в поде и проверка', 'e3 r4 t3 p3 l1 k3 q5', ['securityContext.seccompProfile.localhostProfile', 'журнал отказов: audit и dmesg', 'выбор профиля под приложение']],
@@ -306,7 +308,7 @@ export default {
           test: [8, 30],
           paras: [
             ['Что такое SBOM', 'e2 t2 p2 q5', ['форматы SPDX и CycloneDX', 'зачем: уязвимости и лицензии', 'SBOM в CI/CD и реестре']],
-            ['Создание и проверка SBOM', 'e3 r5 t3 p3 l1 k3 q5', ['trivy image --format cyclonedx / spdx-json', 'bom generate (обзор) и syft', 'поиск пакета нужной версии в SBOM']],
+            ['Создание и проверка SBOM', 'e3 r5 t3 p3 l1 k3 q5', ['bom generate и bom document outline (документация bom разрешена на экзамене)', 'trivy image --format cyclonedx / spdx-json', 'поиск пакета нужной версии в SBOM']],
             ['CI/CD и репозитории артефактов', 'e2 r2 t2 p2 q5', ['точки атаки в конвейере', 'подпись в конвейере и проверка при выкладке', 'приватные реестры и права']],
           ],
         },
@@ -316,6 +318,7 @@ export default {
           test: [10, 40],
           paras: [
             ['Разрешённые реестры', 'e3 r4 t3 p3 l1 k3 q6', ['правило на ValidatingAdmissionPolicy', 'OPA Gatekeeper: разрешённые репозитории', 'Kyverno: проверка registry']],
+            ['Политика образов: дайджест, тег, imagePullPolicy', 'e3 r3 t3 p3 l1 k2 q5', ['образ по дайджесту вместо тега', 'imagePullPolicy: Always и кэш образов на узле', 'запрет тега latest правилом допуска']],
             ['ImagePolicyWebhook', 'e2 r4 t3 p5 l1 k2 q6', ['AdmissionConfiguration и kubeconfig вебхука', 'defaultAllow и его опасность', 'подключение к kube-apiserver и проверка']],
             ['Подпись и проверка: cosign', 'e3 r4 t3 p3 l1 k2 q5', ['cosign generate-key-pair, sign, verify', 'бесключевая подпись (обзор)', 'проверка подписи при допуске (Kyverno verifyImages, обзор)']],
           ],
@@ -352,9 +355,9 @@ export default {
           goal: 'Читать события Falco, менять правила и находить нарушителя.',
           test: [10, 40],
           paras: [
-            ['Как работает Falco', 'e2 t2 p2 q6', ['системные вызовы, драйвер, eBPF', 'правило: condition, output, priority', 'списки и макросы']],
+            ['Как работает Falco', 'e2 t2 p2 q6', ['системные вызовы и драйвер (modern eBPF по умолчанию)', 'правило: condition, output, priority', 'списки и макросы']],
             ['События Falco на экзамене', 'e3 r4 t3 p3 l1 k3 q5', ['журнал службы: journalctl -u falco', 'найти под и контейнер по событию', 'удалить или масштабировать до нуля нарушителя']],
-            ['Свои правила и изменение вывода', 'e3 r4 t3 p4 l1 k3 q6', ['/etc/falco/falco_rules.local.yaml', 'изменить output: добавить поля контейнера', 'проверка: falco -r, перезапуск службы']],
+            ['Свои правила и изменение вывода', 'e3 r4 t3 p4 l1 k3 q6', ['/etc/falco/falco_rules.local.yaml', 'изменить output: добавить поля контейнера', 'проверка правил (falco --validate) и перезапуск службы']],
             ['Поведенческий анализ без Falco', 'e2 r3 t2 p2 l1 k1 q5', ['strace и /proc/<pid>', 'crictl inspect и поиск процесса контейнера', 'сравнение с ожидаемым поведением']],
           ],
         },
@@ -374,6 +377,7 @@ export default {
           test: [8, 30],
           paras: [
             ['readOnlyRootFilesystem', 'e3 r4 t3 p4 l1 k3 q6', ['корневая файловая система только для чтения', 'emptyDir для /tmp и кэша', 'найти поды, нарушающие неизменяемость']],
+            ['Обнаружение изменений в контейнере', 'e2 r3 t2 p3 l1 k2 q5', ['правило Falco на запись в /bin, /usr, /etc', 'поиск изменённых файлов через /proc/<pid>/root', 'замена изменённого пода чистым']],
             ['Привилегии и неизменяемость', 'e2 r3 t2 p3 l1 k2 q5', ['privileged и capabilities ломают неизменяемость', 'startupProbe и удаление оболочки (обзор)', 'политика допуска, требующая неизменяемости']],
           ],
         },
@@ -404,7 +408,7 @@ export default {
             ['Пробный экзамен 2 — control plane', 'k16 q2', ['аудит, шифрование, admission, kube-bench', 'правки манифестов kube-apiserver', 'разбор и карта слабых мест']],
             ['Пробный экзамен 3 — «как настоящий»', 'k16 q2', ['ровно по весам доменов v1.37', 'жёсткий таймер', 'разбор и план добивки']],
             ['Пробный экзамен 4 — runtime и цепочка поставок', 'k16 q2', ['Falco, расследование, Trivy, подписи', 'задачи сложнее экзаменационных', 'финальная оценка готовности']],
-            ['Симулятор killer.sh: две сессии', 't6 p3 q2', ['когда запускать', 'чем отличается от экзамена', 'как разбирать результаты']],
+            ['Симулятор killer.sh: две сессии', 't6 p3 q2', ['когда запускать: после пробного экзамена 2 и за 3–4 дня до экзамена', 'чем отличается от экзамена', 'как разбирать результаты']],
             ['Разбор ошибок и план добивки', 'r3 t5 q3', ['журнал ошибок по доменам', 'повтор глав', 'критерий готовности: два мока подряд выше 80 %']],
           ],
         },
