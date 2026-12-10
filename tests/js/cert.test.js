@@ -21,6 +21,7 @@ test('веса доменов дают 100 %, каждая компетенци�
     for (const c of b.coverage) {
       assert.ok(c.chapters.length, id + ': у домена ' + c.domain.id + ' нет глав');
       for (const k of c.competencies) assert.ok(k.chapters.length, id + ': не разобрано «' + k.text + '»');
+      assert.ok(Math.abs(c.share * 100 - c.domain.weight) <= 8, id + ': доля домена ' + c.domain.id + ' в книге далека от веса на экзамене');
       for (const ch of c.chapters) for (const i of ch.cover) assert.ok(i >= 0 && i < c.domain.competencies.length, id + ': гл. ' + ch.n + ' ссылается на компетенцию ' + i);
     }
   }
