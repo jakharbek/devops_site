@@ -190,7 +190,7 @@ console.log('3. Эмулятор: контекст задачи и термин�
   await page.waitForSelector('.assistant[data-status="online"]', { timeout: 6000 });
   const chips = await page.$$eval('.assistant-chip', (b) => b.map((x) => x.textContent));
   check(chips.includes('Дайте подсказку, но не решение'), 'подсказки-вопросы эмулятора');
-  check((await page.textContent('.assistant-empty')).includes('последний вывод терминала'), 'пустой чат объясняет, что видит наставник');
+  check((await page.textContent('.assistant-empty')).includes('вывод терминала'), 'пустой чат объясняет, что видит наставник');
   await page.click('.assistant-chip >> nth=0');
   await page.waitForSelector('.assistant-msg.bot .assistant-actions .icon-btn', { timeout: 8000 });
   const u = lastUser();
@@ -226,10 +226,26 @@ console.log('3. Эмулятор: контекст задачи и термин�
   await page.click('.assistant-toggle');
   check((await page.$$('.assistant-msg')).length === 0, 'у экзамена свой, пустой диалог');
   const examChips = await page.$$eval('.assistant-chip', (b) => b.map((x) => x.textContent));
-  check(examChips.length === 1 && /документации/.test(examChips[0]), 'на экзамене — только вопрос о документации');
-  await page.click('.assistant-chip >> nth=0');
+  check(examChips.length === 3 && examChips.some((x) => /документации/.test(x)), 'на экзамене — общие вопросы без просьбы о решении');
+  check(/Наставник видит: Экзамен CKA: вопрос 1 из \d+/.test(await page.textContent('.assistant-ctx summary')), '«Наставник видит» на экзамене: вопрос и время');
+  // команда и файл в редакторе — наставник получает их сам
+  await page.evaluate(() => DV.app.submit('kubectl get nodes'));
+  await page.waitForTimeout(400);
+  check(/команды: 1/.test(await page.textContent('.assistant-ctx summary')), '«Наставник видит» обновился после команды');
+  await page.evaluate(() => DV.app.submit('vim /root/notes.yaml'));
+  await page.evaluate(() => DV.assistant.ask(null, 'Что означает ошибка в последнем выводе?')); // редактор во весь экран — вопрос без щелчка
   await page.waitForSelector('.assistant-msg.bot .assistant-actions .icon-btn', { timeout: 8000 });
-  check(lastUser().includes('Идёт пробный экзамен') && !lastUser().includes('Эталонное решение'), 'на экзамене эталон не уходит наставнику');
+  const ue = lastUser();
+  check(ue.includes('Идёт пробный экзамен') && !ue.includes('Эталонное решение'), 'на экзамене эталон не уходит наставнику');
+  check(/осталось \d/.test(ue) && ue.includes('Последние команды ученика в этом вопросе') && ue.includes('$ kubectl get nodes'), 'на экзамене наставник получает время и команды вопроса');
+  check(ue.includes('Состояние кластера сейчас') && /controlplane Ready/.test(ue), 'наставник получает состояние кластера');
+  check(ue.includes('Сейчас открыт редактор') && ue.includes('/root/notes.yaml'), 'наставник получает файл из редактора');
+  await page.click('.assistant-ctx summary');
+  await page.waitForTimeout(200);
+  check(await page.isVisible('.assistant-ctx-text'), '«Наставник видит» раскрывается и показывает текст контекста');
+  await page.evaluate(() => DV.app.examGo(1));
+  await page.waitForTimeout(300);
+  check((await page.$$('.assistant-msg')).length === 0, 'у следующего вопроса экзамена свой диалог');
   await page.evaluate(() => DV.app.examFinish());
   check(!page.errors.length, 'без ошибок JS ' + page.errors.join('; '));
   await ctx.close();
