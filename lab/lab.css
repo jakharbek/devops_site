@@ -309,7 +309,12 @@
 .vim-row.cul { background: var(--term-line); }
 .vim-probe { display: inline-block; visibility: hidden; position: absolute; }
 .vim-in { position: absolute; left: 0; top: 0; width: 2px; height: 1.2em; margin: 0; padding: 0; border: 0; outline: 0; resize: none; overflow: hidden; opacity: 0; font-size: 16px; color: transparent; background: transparent; caret-color: transparent; pointer-events: none; }
+.v-rev { background: var(--term-fg); color: var(--term-bg); } /* обратный вид ESC[7m — сообщения BusyBox vi */
+.v-rev.v-cur { background: var(--term-bg); color: var(--term-fg); }
 .v-cur { background: var(--term-fg); color: var(--term-bg); }
+.vim-screen.bell { animation: vim-bell .18s ease-out; } /* звонок терминала (BEL) */
+@keyframes vim-bell { from { box-shadow: inset 0 0 0 2px var(--term-yellow); } to { box-shadow: inset 0 0 0 2px transparent; } }
+@media (prefers-reduced-motion: reduce) { .vim-screen.bell { animation: none; } }
 .v-cur:empty::before { content: ' '; }
 .vim-screen[data-shape="bar"] .v-cur { background: none; color: inherit; box-shadow: inset 2px 0 0 var(--term-fg); }
 .vim-screen[data-shape="und"] .v-cur { background: none; color: inherit; box-shadow: inset 0 -2px 0 var(--term-fg); }

@@ -1401,7 +1401,8 @@
           ctx.interactive({ type: 'exec', ns, pod: pod.metadata.name, container: cname, shell: base });
           return 0;
         }
-        const r = c.execIn(pod, cname, A.dash, { stdin: ctx.stdin });
+        // vi с -it — редактор в терминале (BusyBox vi); без терминала vi не читает клавиши
+        const r = c.execIn(pod, cname, A.dash, { stdin: ctx.stdin, interactive: F.stdin && F.tty && ctx.interactive ? ctx.interactive : null });
         if (r.noExec) fail('error: Internal error occurred: error executing command in container: failed to exec in container: failed to start exec "' + U.hashStr(pod.metadata.uid + c.time).toString(16) + '": ' + r.err.trim());
         out(r.out);
         err(r.err);

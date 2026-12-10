@@ -1379,6 +1379,7 @@ status: {}
   C.isCommand = function (name, def) {
     const base = name.split('/').pop();
     const common = ['sh', 'ash', 'echo', 'sleep', 'cat', 'ls', 'env', 'printenv', 'date', 'touch', 'mkdir', 'rm', 'true', 'false', 'test', 'hostname', 'id', 'whoami', 'tail', 'head', 'wc', 'grep', 'nslookup', 'wget', 'nc', 'ping', 'printf', 'cp', 'mv', 'tee', 'base64', 'ps', 'kill', 'uname', 'df', 'mount', 'stat', 'chmod', 'chown', 'pwd', 'yes', 'sort', 'uniq', 'cut', 'tr', 'seq', 'expr', 'dd', 'find', 'which', 'httpd', 'netstat', 'ip', 'ifconfig', 'top', 'free', 'vi', 'less', 'more', 'basename', 'dirname', 'readlink', 'xargs', 'awk', 'sed', 'tar', 'gzip', 'du', 'ln', 'nproc', 'timeout', 'watch', 'env'];
+    if (base === 'vi') return def.kind === 'busybox'; // vi — апплет BusyBox; в образах на Debian (nginx, redis…) его нет
     if (common.includes(base)) return def.kind === 'busybox' || def.kind === 'debian' || ['sh', 'echo', 'sleep', 'cat'].includes(base);
     if (base === 'bash') return def.kind === 'debian';
     if (base === 'curl') return def.kind === 'debian' || !!def.curl;
@@ -3016,6 +3017,7 @@ status: {}
     const run = (args, io2, shell) => {
       ctxEnv.shell = shell;
       const base = args[0].split('/').pop();
+      if (base === 'vi' && def.kind === 'busybox') return this.viIn(args, io2, ctxEnv, opt, pod, c, info);
       if (!this.isCommand(base, def) && !['exit', 'cd', 'export'].includes(base)) {
         if (base === 'redis-cli' && info.p.repo === 'redis') {
           io2.out(args.includes('ping') || args.includes('PING') ? 'PONG\n' : '(nil)\n');
@@ -3081,6 +3083,92 @@ status: {}
     }
     const code = shell.run(opt.script || '', io);
     return { code, out, err, cwd: ctxEnv.cwd, exited: shell.exited };
+  };
+
+  /** Версия BusyBox в образе: busybox:1.36, alpine 3.20 — 1.36.1; новее — 1.37.0. */
+  function busyboxVersion(info) {
+    const tag = String((info.p && info.p.tag) || '');
+    const repo = info.p && info.p.repo;
+    if (repo === 'busybox') return /^1\.36/.test(tag) ? '1.36.1' : '1.37.0';
+    if (repo === 'alpine') return /^3\.20/.test(tag) ? '1.36.1' : '1.37.0';
+    return '1.36.1';
+  }
+  C.busyboxVersion = busyboxVersion;
+
+  /**
+   * vi в контейнере busybox/alpine — BusyBox vi (K.BusyVi, lab/engine/busyvi.js).
+   * Разбор ключей — как getopt32(argv, "c:*HhR"); редактор открывает страница через opt.interactive.
+   */
+  C.viIn = function (args, io, env, opt, pod, c, info) {
+    const ver = busyboxVersion(info);
+    const usage = () => io.err(K.BusyVi ? K.BusyVi.usage(ver) : 'Usage: vi [-c CMD] [-R] [-H] [FILE]...\n');
+    const cmds = [];
+    const files = [];
+    let ro = false;
+    for (let i = 1; i < args.length; i++) {
+      const a = args[i];
+      if (a === '--') {
+        files.push(...args.slice(i + 1));
+        break;
+      }
+      if (a[0] !== '-' || a.length === 1) {
+        files.push(a);
+        continue;
+      }
+      for (let j = 1; j < a.length; j++) {
+        const f = a[j];
+        if (f === 'c') {
+          const v = a.length > j + 1 ? a.slice(j + 1) : args[++i];
+          if (v === undefined) {
+            io.err("vi: option requires an argument -- 'c'\n");
+            usage();
+            return 1;
+          }
+          cmds.push(v);
+          break;
+        }
+        if (f === 'R') ro = true;
+        else if (f === 'H' || f === 'h') {
+          if (f === 'H' && K.BusyVi) io.out(K.BusyVi.features);
+          usage();
+          return 1;
+        } else {
+          io.err("vi: invalid option -- '" + f + "'\n");
+          usage();
+          return 1;
+        }
+      }
+    }
+    if (!opt.interactive) {
+      io.err("vi: can't read user input\n" + RU('эмулятор: vi нужен терминал — запустите его в оболочке контейнера (kubectl exec -it ') + pod.metadata.name + RU(' -- sh) или с ключами -it\n'));
+      return 1;
+    }
+    const fs = env.fs;
+    const P = (p) => norm(p, env.cwd);
+    const self = this;
+    const io2 = {
+      cwd: env.cwd,
+      home: (env.env && env.env.HOME) || '/root',
+      env: env.env || {},
+      read: (p) => (fs.isDir(P(p)) ? null : fs.read(P(p))),
+      isDir: (p) => fs.isDir(P(p)),
+      exists: (p) => fs.isDir(P(p)) || fs.read(P(p)) !== null,
+      canWrite: (p) => fs.canWrite(P(p)) || null,
+      write: (p, t) => {
+        const a = P(p);
+        if (fs.isDir(a)) return 'Is a directory';
+        const dir = a.slice(0, a.lastIndexOf('/')) || '/';
+        if (!fs.isDir(dir)) return 'No such file or directory';
+        const e = fs.write(a, t);
+        return e ? (/Read-only/.test(e) ? 'Read-only file system' : 'Permission denied') : null;
+      },
+      shell: (cmd) => {
+        const r = self.execIn(pod, c.name, [], { shell: true, script: cmd, cwd: env.cwd });
+        return { out: (r.out || '') + (r.err || ''), code: r.code || 0 };
+      },
+    };
+    opt.interactive({ type: 'file', editor: 'busybox', files, path: files.length ? P(files[0]) : '', name: files[0] || '', readonly: ro, cmds, version: ver, io: io2, text: files.length ? io2.read(files[0]) || '' : '' });
+    return 0;
   };
 
   /* =================================================================================

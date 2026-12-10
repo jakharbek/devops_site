@@ -6,7 +6,7 @@ const assert = require('node:assert/strict');
 const path = require('node:path');
 const { ROOT, read } = require('../helpers.cjs');
 
-const ENGINE = ['i18n', 'util', 'yaml', 'jq', 'schema', 'sh', 'cluster', 'runtime', 'gateway', 'printers', 'kustomize', 'helm', 'kubectl', 'vim', 'term', 'tasks', 'gen'];
+const ENGINE = ['i18n', 'util', 'yaml', 'jq', 'schema', 'sh', 'cluster', 'runtime', 'gateway', 'printers', 'kustomize', 'helm', 'kubectl', 'vim', 'busyvi', 'term', 'tasks', 'gen'];
 delete globalThis.DV;
 require(path.join(ROOT, 'lab/engine/i18n.js'));
 require(path.join(ROOT, 'lab/i18n/en.js'));
