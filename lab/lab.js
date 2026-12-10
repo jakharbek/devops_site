@@ -148,6 +148,7 @@
   }
 
   function afterCommand() {
+    DV.bus.emit('appstate'); // ИИ-наставник обновляет «Наставник видит»
     scrollDown();
     renderCluster();
     if (cur.task && viewTask === cur.task) markStale();
@@ -351,6 +352,7 @@
     E.edText.setSelectionRange(0, 0);
     E.edText.scrollTop = 0;
     edPos();
+    DV.bus.emit('appstate');
   }
   function edMsg(t, err) {
     E.edMsg.textContent = t || '';
@@ -1872,7 +1874,9 @@
         H('div', { class: 'ed-actions' },
           DV.ui.button('Сохранить и выйти', { kind: 'primary', small: true, onclick: () => edSave(true) }),
           E.edWrite,
-          DV.ui.button('Выйти без сохранения', { small: true, onclick: () => edQuit(true) }))));
+          DV.ui.button('Выйти без сохранения', { small: true, onclick: () => edQuit(true) }),
+          // наставник видит текст в редакторе сам — спросить можно, не закрывая файл
+          DV.ui.button('Спросить ИИ', { small: true, title: 'ИИ-наставник видит этот файл (Alt+I)', onclick: () => DV.assistant && DV.assistant.open(null) }))));
 
     doc.body.prepend(DV.page.skipLink(E.lab), head);
     head.after(E.lab, E.ed);
@@ -1959,18 +1963,50 @@
   /* =================================================================================
    * Контекст для ИИ-наставника (assets/js/assistant.js): что видит ученик
    * ================================================================================= */
-  const CTX_SCREEN = 3500; // символов хвоста терминала
-  /** {title, text, exam, key}: задача, проверки, открытые подсказки, эталон (не на экзамене) и хвост терминала. */
+  const CTX_SCREEN = 3000; // символов хвоста терминала
+  const CTX_EDITOR = 2500; // символов открытого в редакторе файла
+  /** Состояние кластера коротко — то, что ученик сам увидел бы через kubectl get (без системных подов). */
+  function clusterBrief() {
+    if (!c) return '';
+    if (!c.apiUp()) return 'API-сервер не отвечает: kubectl не работает (ученик видит ошибку подключения).';
+    const out = [];
+    const nodes = c.list('Node').map((n) => n.metadata.name + ' ' + K.print.nodeStatus(n) + (n.spec.unschedulable ? ',SchedulingDisabled' : '') +
+      ((n.spec.taints || []).filter((t) => !/control-plane|unschedulable/.test(t.key)).map((t) => ' taint ' + t.key + (t.value ? '=' + t.value : '') + ':' + t.effect).join('')));
+    out.push('Узлы: ' + nodes.join('; ') + '.');
+    const pods = c.list('Pod').filter((p) => !SYS.includes(p.metadata.namespace));
+    if (pods.length) {
+      out.push('Поды (без системных), namespace/имя готовность статус узел:');
+      for (const p of pods.slice(0, 30)) out.push('- ' + p.metadata.namespace + '/' + p.metadata.name + ' ' + K.print.podReady(p) + ' ' + K.print.podStatus(p) + ' ' + (p.spec.nodeName || '<не назначен>'));
+      if (pods.length > 30) out.push('- … ещё ' + (pods.length - 30));
+    } else out.push('Подов вне системных namespace нет.');
+    const nss = c.list('Namespace').map((n) => n.metadata.name).filter((n) => !SYS.includes(n) && !/^kube-|^default$/.test(n));
+    if (nss.length) out.push('Пользовательские namespace: ' + nss.join(', ') + '.');
+    let text = out.join('\n');
+    if (text.length > 1600) text = text.slice(0, 1590) + '\n…';
+    return text;
+  }
+  /**
+   * {title, text, exam, key, summary}: задача, проверки, открытые подсказки, эталон (не на экзамене), экзамен (вопрос,
+   * время), открытый в редакторе файл, хвост терминала, последние команды и кластер. Наставник берёт это сам при каждом
+   * вопросе — ученику не нужно ничего копировать. summary — что показать в панели «Наставник видит».
+   */
   function context() {
     const plain = (html) => H('div', { html: String(html || '') }).textContent.replace(/\s+/g, ' ').trim();
     const t = cur.task ? byId(cur.task) : null;
     const ex = examOn();
-    const lines = ['Эмулятор Kubernetes ' + K.K8S_VERSION + ' в браузере: кластер из узлов controlplane, node01, node02.'];
-    if (ex) lines.push('Идёт пробный экзамен ' + TRACK[exam.track] + ': вопрос ' + ((exam.at || 0) + 1) + ' из ' + exam.ids.length + '. Только общие подсказки, без готовых команд решения.');
+    const summary = [];
+    const lines = ['Эмулятор Kubernetes ' + K.K8S_VERSION + ' в браузере: кластер из узлов controlplane, node01, node02. Всё ниже наставник получает автоматически — ученику не нужно это копировать.'];
+    if (ex) {
+      const n = exam.ids.length;
+      const id = exam.ids[exam.at || 0];
+      const seen = exam.ids.filter((x) => exam.visited[x]).length;
+      lines.push('Идёт пробный экзамен ' + TRACK[exam.track] + (exam.ai ? ' (задачи составил ИИ)' : '') + ': вопрос ' + ((exam.at || 0) + 1) + ' из ' + n + ', вес ' + examWeights()(id) + ' %, осталось ' + fmtClock(examLeft()) + ', открыто вопросов ' + seen + ' из ' + n + (exam.flags[id] ? ', вопрос отмечен для возврата' : '') + '. Проходной балл ' + exam.pass + ' %, частичный зачёт по критериям. Только общие подсказки, без готовых команд решения.');
+      summary.push('Экзамен ' + TRACK[exam.track] + ': вопрос ' + ((exam.at || 0) + 1) + ' из ' + n + ', осталось ' + fmtClock(examLeft()));
+    }
     if (t) {
       lines.push('', 'Задача: «' + t.title + '» (' + TRACK_LONG[t.track] + ', сложность: ' + LEVEL[t.level] + ').', 'Условие: ' + plain(t.story), 'Что проверяется:');
       t.checks.forEach((ch, i) => {
-        const r = cur.results && !cur.results.stale ? cur.results[i] : null;
+        const r = !ex && cur.results && !cur.results.stale ? cur.results[i] : null;
         lines.push('- ' + ch.text + (r ? (r.ok ? ' — выполнено' : ' — не выполнено' + (r.why ? ' (' + r.why + ')' : '')) : ''));
       });
       if (cur.solvedAt) lines.push('Задача решена.');
@@ -1978,17 +2014,42 @@
         if (cur.hints) lines.push('Ученик открыл подсказки: ' + t.hints.slice(0, cur.hints).map(plain).join(' | '));
         lines.push('Эталонное решение (для наставника; целиком — только если ученик просит): ' + t.solution.join(' ; '));
       }
+      summary.push((ex ? 'условие и критерии' : 'задача «' + clipText(t.title, 40) + '», критерии'));
     } else if (viewTask && byId(viewTask)) {
       const v = byId(viewTask);
       lines.push('', 'Ученик читает задачу «' + v.title + '», но ещё не начал её: ' + plain(v.story));
-    } else lines.push('', 'Задача не выбрана: свободная работа в терминале.');
+      summary.push('задача «' + clipText(v.title, 40) + '» (не начата)');
+    } else {
+      lines.push('', 'Задача не выбрана: свободная работа в терминале.');
+      summary.push('свободный режим');
+    }
+    if (editor) {
+      let body = E.edText ? E.edText.value : editor.text;
+      if (body.length > CTX_EDITOR) body = body.slice(0, CTX_EDITOR) + '\n…';
+      const dirty = (E.edText ? E.edText.value : editor.text) !== editor.base;
+      lines.push('', 'Сейчас открыт редактор (' + (editor.req.type === 'edit' ? 'kubectl edit' : editor.nano ? 'nano' : 'vim') + '): ' + editor.req.path + (editor.req.isNew ? ' (новый файл)' : '') + (dirty ? ', есть несохранённые изменения' : '') + '. Текст в редакторе:', '```', body.replace(/\s+$/, ''), '```');
+      summary.push('файл в редакторе');
+    }
     if (term) lines.push('', 'Терминал: ' + E.where.textContent + (E.ns.hidden ? '' : ', ' + E.ns.textContent) + '.');
     let screen = segments.map((x) => x.t).join('');
     if (screen.length > CTX_SCREEN) screen = '…' + screen.slice(-CTX_SCREEN).replace(/^[^\n]*\n/, '');
-    if (screen.trim()) lines.push('Последний вывод терминала:', '```', screen.replace(/\s+$/, ''), '```');
-    // key — у каждой задачи (и у каждого пробного экзамена) свой диалог с наставником
-    const key = ex ? 'exam-' + exam.started : cur.task || 'free';
-    return { title: t ? t.title : 'Эмулятор Kubernetes', text: lines.join('\n'), exam: ex, key };
+    if (screen.trim()) {
+      lines.push('Последний вывод терминала:', '```', screen.replace(/\s+$/, ''), '```');
+      summary.push('вывод терминала');
+    }
+    const hist = term && term.hist ? term.hist.slice(-20) : [];
+    if (hist.length) {
+      lines.push('', 'Последние команды ученика' + (ex ? ' в этом вопросе' : '') + ' (по порядку):', hist.map((h) => '$ ' + clipText(h, 200)).join('\n'));
+      summary.push('команды: ' + (term.hist.length > 20 ? 'последние 20' : hist.length));
+    }
+    const cb = clusterBrief();
+    if (cb) {
+      lines.push('', 'Состояние кластера сейчас (как в kubectl get):', cb);
+      summary.push('состояние кластера');
+    }
+    // key — у каждой задачи и у каждого вопроса пробного экзамена свой диалог с наставником
+    const key = ex ? 'exam-' + exam.started + '-' + (exam.at || 0) : cur.task || 'free';
+    return { title: t ? t.title : 'Эмулятор Kubernetes', text: lines.join('\n'), exam: ex, key, summary };
   }
 
   DV.app = { init, context, get cluster() { return c; }, get term() { return term; }, submit, start, openTask, check: () => cur.task && !examOn() && check(byId(cur.task)), examStart, examGo, examFinish: () => examFinish('done'), get exam() { return exam; }, orderAI, orderBank, get orders() { return orders; }, examAI, startReady, get examReady() { return xready; } };

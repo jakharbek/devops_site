@@ -72,8 +72,9 @@
       chipsQuote: ['Объясните проще', 'Покажите пример команды или манифеста', 'Что здесь может пойти не так?', 'Как это проверить на практике?'],
       chipsEmpty: ['Перескажите главную мысль раздела', 'Проверьте меня: задайте 3 вопроса', 'Какие здесь частые ошибки?'],
       chipsLab: ['С чего начать диагностику?', 'Дайте подсказку, но не решение', 'Объясните вывод последней команды'],
-      chipsExam: ['Какой раздел документации здесь поможет?'],
-      emptyLab: 'Ассистент видит выбранную задачу, её проверки и последний вывод терминала. Спросите, с чего начать, или выделите строку вывода и нажмите «Спросить ИИ».',
+      chipsExam: ['С чего начать этот вопрос?', 'Что означает ошибка в последнем выводе?', 'Какой раздел документации здесь поможет?'],
+      emptyLab: 'Наставник сам видит задачу и её критерии, вывод терминала, ваши последние команды, файл в редакторе и состояние кластера — копировать ничего не нужно. На экзамене он не знает эталонного решения и даёт только общие подсказки.',
+      ctxSees: 'Наставник видит', ctxNote: 'Это уходит наставнику с каждым вопросом, обновляется после каждой команды — копировать ничего не нужно.',
       fromPage: 'Со страницы', removeQuote: 'Убрать фрагмент', thinking: 'Думаю…', sec: 'с', tokens: 'токенов рассуждений',
       stopped: 'Ответ остановлен.', copy: 'Копировать ответ', copied: 'Ответ скопирован', copyFail: 'Не удалось скопировать', retry: 'Ответить заново',
       noAnswer: 'Не удалось получить ответ.', noLink: 'Нет связи с claude-server. Запустите его и нажмите «Ответить заново».',
@@ -133,8 +134,9 @@
       chipsQuote: ['Explain it more simply', 'Show an example command or manifest', 'What can go wrong here?', 'How do I check it in practice?'],
       chipsEmpty: ['Summarize the main idea of this section', 'Quiz me: ask 3 questions', 'What are the common mistakes here?'],
       chipsLab: ['Where do I start the diagnosis?', 'Give me a hint, not the solution', 'Explain the output of the last command'],
-      chipsExam: ['Which part of the docs helps here?'],
-      emptyLab: 'The assistant sees the selected task, its checks and the latest terminal output. Ask where to start, or select a line of output and press “Ask AI”.',
+      chipsExam: ['Where do I start this question?', 'What does the error in the last output mean?', 'Which part of the docs helps here?'],
+      emptyLab: 'The assistant sees the task and its criteria, the terminal output, your recent commands, the file in the editor and the cluster state by itself — nothing to copy. In an exam it does not know the reference solution and gives only general hints.',
+      ctxSees: 'The assistant sees', ctxNote: 'This goes to the assistant with every question and updates after every command — nothing to copy.',
       fromPage: 'From the page', removeQuote: 'Remove the fragment', thinking: 'Thinking…', sec: 's', tokens: 'reasoning tokens',
       stopped: 'The answer was stopped.', copy: 'Copy the answer', copied: 'Answer copied', copyFail: 'Could not copy', retry: 'Answer again',
       noAnswer: 'Could not get an answer.', noLink: 'No connection to claude-server. Start it and press “Answer again”.',
@@ -194,8 +196,9 @@
       chipsQuote: ['Soddaroq tushuntiring', 'Buyruq yoki manifest misolini ko‘rsating', 'Bu yerda nima noto‘g‘ri ketishi mumkin?', 'Buni amalda qanday tekshirish mumkin?'],
       chipsEmpty: ['Bo‘limning asosiy fikrini qisqacha ayting', 'Meni tekshiring: 3 ta savol bering', 'Bu yerda qanday xatolar ko‘p uchraydi?'],
       chipsLab: ['Tashxisni nimadan boshlash kerak?', 'Yechimni emas, maslahat bering', 'Oxirgi buyruq chiqishini tushuntiring'],
-      chipsExam: ['Bu yerda hujjatlarning qaysi bo‘limi yordam beradi?'],
-      emptyLab: 'Yordamchi tanlangan masalani, uning tekshiruvlarini va terminalning oxirgi chiqishini ko‘radi. Nimadan boshlashni so‘rang yoki chiqish satrini belgilab, «AI dan so‘rash» tugmasini bosing.',
+      chipsExam: ['Bu savolni nimadan boshlash kerak?', 'Oxirgi chiqishdagi xato nimani anglatadi?', 'Bu yerda hujjatlarning qaysi bo‘limi yordam beradi?'],
+      emptyLab: 'Yordamchi masala va uning mezonlarini, terminal chiqishini, so‘nggi buyruqlaringizni, muharrirdagi faylni va klaster holatini o‘zi ko‘radi — hech narsa nusxalash shart emas. Imtihonda u namunaviy yechimni bilmaydi va faqat umumiy maslahat beradi.',
+      ctxSees: 'Yordamchi ko‘radi', ctxNote: 'Bu har bir savol bilan yordamchiga yuboriladi va har bir buyruqdan keyin yangilanadi — hech narsa nusxalash shart emas.',
       fromPage: 'Sahifadan', removeQuote: 'Parchani olib tashlash', thinking: 'O‘ylayapman…', sec: 's', tokens: 'mulohaza tokenlari',
       stopped: 'Javob to‘xtatildi.', copy: 'Javobni nusxalash', copied: 'Javob nusxalandi', copyFail: 'Nusxalab bo‘lmadi', retry: 'Qaytadan javob berish',
       noAnswer: 'Javob olib bo‘lmadi.', noLink: 'claude-server bilan aloqa yo‘q. Uni ishga tushiring va «Qaytadan javob berish»ni bosing.',
@@ -830,6 +833,25 @@
     renderChips();
     toBottom();
   }
+  /** Эмулятор: что наставник получит с вопросом (обновляется после команд и при смене задачи). */
+  function renderCtx() {
+    if (!el.ctx) return;
+    const lab = labContext();
+    el.ctx.hidden = !lab;
+    if (!lab) return;
+    const sum = H('summary', null, H('b', null, T.ctxSees + ': '), (lab.summary && lab.summary.length ? lab.summary : [lab.title]).join(' · '));
+    const kids = [sum];
+    if (el.ctx.open) kids.push(H('p', { class: 'assistant-ctx-note' }, T.ctxNote), H('pre', { class: 'assistant-ctx-text' }, clip(lab.text, LIMITS.section)));
+    el.ctx.replaceChildren(...kids);
+  }
+  let ctxTimer = 0;
+  const renderCtxSoon = () => {
+    if (!state.open || ctxTimer) return;
+    ctxTimer = setTimeout(() => {
+      ctxTimer = 0;
+      renderCtx();
+    }, 250);
+  };
   function renderChips() {
     el.chips.textContent = '';
     const lab = labContext();
@@ -1210,9 +1232,15 @@
     el.body = H('div', { class: 'assistant-body' }, el.empty, el.log);
     el.quote = H('div', { class: 'assistant-quote', hidden: true });
     el.chips = H('div', { class: 'assistant-chips' });
+    el.ctx = H('details', { class: 'assistant-ctx', hidden: true });
+    el.ctx.addEventListener('toggle', () => {
+      state.ctxOpen = el.ctx.open;
+      renderCtx();
+    });
     el.shot = H('div', { class: 'assistant-shot-preview', hidden: true });
     el.input = H('textarea', { rows: '1', placeholder: T.placeholder, 'aria-label': T.inputLabel, maxlength: String(LIMITS.question) });
     el.input.addEventListener('input', autosize);
+    el.input.addEventListener('focus', () => renderCtx());
     el.input.addEventListener('keydown', (e) => {
       if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
         e.preventDefault();
@@ -1236,7 +1264,7 @@
     shotBtn.addEventListener('click', captureScreenshot);
     el.send = H('button', { type: 'button', class: 'assistant-send', title: T.send, 'aria-label': T.send }, icon('send'));
     el.send.addEventListener('click', () => (state.busy ? state.abort && state.abort.abort() : send()));
-    const foot = H('footer', { class: 'assistant-foot' }, el.quote, el.shot, el.chips, H('div', { class: 'assistant-input' }, shotBtn, el.input, el.send, el.file), H('p', { class: 'assistant-hint' }, T.hint));
+    const foot = H('footer', { class: 'assistant-foot' }, el.ctx, el.quote, el.shot, el.chips, H('div', { class: 'assistant-input' }, shotBtn, el.input, el.send, el.file), H('p', { class: 'assistant-hint' }, T.hint));
     el.panel = H('aside', { class: 'assistant', 'aria-label': T.title, hidden: true }, head, el.settings, el.offline, el.body, foot);
     el.panel.addEventListener('keydown', (e) => {
       if (e.key === 'Escape') {
@@ -1279,6 +1307,7 @@
     }
     renderQuote();
     renderChips();
+    renderCtx();
     hideAsk();
     setTimeout(() => el.input.focus({ preventScroll: true }), 30);
   }
@@ -1364,6 +1393,9 @@
     DV.bus.on('appcontext', () => {
       if (!el.panel) return;
       if (!syncKey()) renderChips();
+      renderCtxSoon();
     });
+    // эмулятор: выполнена команда, открыт или закрыт редактор — обновить «Наставник видит»
+    DV.bus.on('appstate', renderCtxSoon);
   }
 })(typeof window !== 'undefined' ? window : globalThis);
