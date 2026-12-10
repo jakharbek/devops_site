@@ -31,8 +31,8 @@ const site = http.createServer((req, res) => {
   let p = path.join(ROOT, decodeURIComponent(new URL(req.url, 'http://x').pathname));
   if (p.startsWith(ROOT) && fs.existsSync(p) && fs.statSync(p).isDirectory()) p = path.join(p, 'index.html');
   if (!p.startsWith(ROOT) || !fs.existsSync(p)) {
-    res.writeHead(404);
-    return res.end();
+    res.writeHead(404, { 'Content-Type': TYPES['.html'] }); // как GitHub Pages: неизвестный адрес — 404.html
+    return fs.createReadStream(path.join(ROOT, '404.html')).pipe(res);
   }
   res.writeHead(200, { 'Content-Type': TYPES[path.extname(p)] || 'application/octet-stream' });
   fs.createReadStream(p).pipe(res);
@@ -211,12 +211,20 @@ console.log('3. Эмулятор: контекст задачи и термин�
   await page.keyboard.press('KeyI');
   await page.keyboard.up('Alt');
   check(await page.isVisible('.assistant-quote'), 'Alt+I с выделенным выводом терминала — цитата в панели');
+  // у другой задачи — свой диалог, у прежней он сохраняется
+  const other = await page.evaluate((x) => DV.k8s.tasks.list.find((t) => t.track === 'cka' && t.id !== x).id, id);
+  await page.evaluate((x) => DV.app.start(x), other);
+  await page.waitForTimeout(200);
+  check((await page.$$('.assistant-msg')).length === 0, 'другая задача — пустой диалог');
+  await page.evaluate((x) => DV.app.start(x), id);
+  await page.waitForTimeout(200);
+  check((await page.$$('.assistant-msg')).length === 2, 'вернулись к задаче — её диалог на месте');
   // пробный экзамен — без эталона
   await page.evaluate(() => DV.assistant.close());
   await page.evaluate(() => DV.app.examStart('cka'));
   await page.waitForTimeout(300);
   await page.click('.assistant-toggle');
-  await page.click('.assistant-head .icon-btn >> nth=0'); // новый диалог
+  check((await page.$$('.assistant-msg')).length === 0, 'у экзамена свой, пустой диалог');
   const examChips = await page.$$eval('.assistant-chip', (b) => b.map((x) => x.textContent));
   check(examChips.length === 1 && /документации/.test(examChips[0]), 'на экзамене — только вопрос о документации');
   await page.click('.assistant-chip >> nth=0');
@@ -237,6 +245,13 @@ for (const [lang, url, label] of [['ru', 'index.html', 'Спросить ИИ'],
   await page.waitForSelector('.assistant[data-status="online"]', { timeout: 6000 });
   const w = await page.$eval('.assistant', (a) => Math.round(a.getBoundingClientRect().width));
   check(w === 390, lang + ': панель на всю ширину (' + w + ' px)');
+  const look = await page.evaluate(() => {
+    const a = document.querySelector('.assistant');
+    const ta = a.querySelector('textarea');
+    return { top: Math.round(a.getBoundingClientRect().top), ta: getComputedStyle(ta).color, fg: getComputedStyle(document.body).color, locked: getComputedStyle(document.body).overflow };
+  });
+  check(look.top === 0 && look.locked === 'hidden', lang + ': на телефоне панель во весь экран, страница под ней не прокручивается');
+  check(look.ta === look.fg, lang + ': текст вопроса цветом текста сайта (' + look.ta + ')');
   const ask = await page.$eval('.assistant-ask', (b) => b.textContent);
   check(ask === label, lang + ': подпись «' + ask + '»');
   await page.fill('.assistant-input textarea', 'test');
@@ -254,6 +269,32 @@ for (const [lang, url, label] of [['ru', 'index.html', 'Спросить ИИ'],
   const shifted = await page.evaluate(() => getComputedStyle(document.body).paddingRight);
   check(shifted === '420px', 'широкий экран: страница сдвигается, панель её не закрывает');
   await shot(page, '4-cka-dark');
+  await ctx.close();
+}
+
+console.log('5. Печать, 404, страница с диска');
+{
+  const { ctx, page } = await open('no-such-page/');
+  check(await page.isVisible('.assistant-toggle'), '404: кнопка наставника есть');
+  await page.emulateMedia({ media: 'print' });
+  check(await page.isHidden('.assistant-toggle'), 'при печати кнопки нет');
+  check(!page.errors.length, '404: без ошибок JS ' + page.errors.join('; '));
+  await ctx.close();
+}
+{
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+  await ctx.addInitScript((u) => localStorage.setItem('dv:assistant:settings', JSON.stringify({ url: u })), serverUrl);
+  const page = await ctx.newPage();
+  const errors = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  await page.goto('file://' + path.join(ROOT, 'styleguide/index.html'));
+  await page.waitForSelector('.assistant-toggle');
+  await page.click('.assistant-toggle');
+  await page.fill('.assistant-input textarea', 'с диска');
+  await page.keyboard.press('Enter');
+  await page.waitForSelector('.assistant-msg.bot .assistant-actions .icon-btn', { timeout: 8000 }).catch(() => null);
+  check(lastUser().includes('с диска'), 'страница с диска (file://) задаёт вопрос серверу');
+  check(!errors.length, 'file://: без ошибок JS ' + errors.join('; '));
   await ctx.close();
 }
 

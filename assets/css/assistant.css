@@ -683,7 +683,95 @@
 /* Пока выбирается область снимка, панель и кнопка не должны попасть в кадр */
 body.assistant-shooting .assistant,
 body.assistant-shooting .assistant-ask,
-body.assistant-shooting .assistant .btn {
+body.assistant-shooting .toast {
+  visibility: hidden;
+}
+.assistant-region {
+  position: fixed;
+  inset: 0;
+  z-index: 200;
+  cursor: crosshair;
+  outline: 0;
+  touch-action: none;
+  user-select: none;
+}
+.assistant-region-frame {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100vh;
+  max-width: none;
+  pointer-events: none;
+}
+.assistant-capture-video {
+  position: fixed;
+  left: 0;
+  bottom: 0;
+  width: 2px;
+  height: 2px;
+  opacity: 0.01;
+  pointer-events: none;
+}
+.assistant-region-box {
+  position: fixed;
+  border: 2px solid var(--accent);
+  border-radius: 3px;
+  background: var(--accent-soft);
+  box-shadow: 0 0 0 100vmax rgba(0, 0, 0, 0.28);
+  pointer-events: none;
+}
+.assistant-region-box[hidden],
+.assistant-region-hint[hidden] {
+  display: none;
+}
+.assistant-region-hint {
+  position: fixed;
+  left: 50%;
+  top: calc(var(--topbar-h) + 14px);
+  transform: translateX(-50%);
+  max-width: calc(100vw - 32px);
+  padding: 9px 16px;
+  border-radius: 4px;
+  background: var(--ink);
+  color: var(--page);
+  font-size: 0.88rem;
+  text-align: center;
+  box-shadow: var(--shadow);
+  pointer-events: none;
+}
+@media (max-width: 640px) {
+  .assistant {
+    top: 0;
+    width: 100vw;
+    border-left: 0;
+  }
+  body.assistant-open {
+    overflow: hidden;
+  }
+}
+@media print {
+  .assistant,
+  .assistant-ask,
+  .assistant-toggle {
+    display: none !important;
+  }
+}
+
+/* ---------- Служебное, что нужно панели и вне course.css (самостоятельные страницы extra/) ---------- */
+/* База course.css «button, input, textarea { font: inherit; color: inherit }» — без неё поле ввода
+   берёт системный чёрный цвет и в тёмной теме текст вопроса не виден. */
+.assistant button,
+.assistant input,
+.assistant select,
+.assistant textarea,
+.assistant-ask {
+  font: inherit;
+  color: inherit;
+}
+.assistant select {
+  background: var(--surface);
+}
+.assistant .btn {
   display: inline-flex;
   align-items: center;
   gap: 6px;

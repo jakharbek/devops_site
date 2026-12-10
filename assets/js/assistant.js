@@ -62,7 +62,7 @@
       page: 'Страница', about: 'Кратко', outline: 'Разделы страницы', addr: 'Адрес',
       quoteHead: 'Выделенный фрагмент страницы', section: 'раздел', reading: 'Читатель сейчас в разделе', sectionText: 'Текст раздела для контекста',
       shotNow: 'К вопросу приложен скриншот страницы.', shotGone: '(К этому вопросу читатель прикладывал скриншот; сейчас он недоступен.)', question: 'Вопрос читателя',
-      widget: 'интерактивный рисунок', quiz: 'тест «Проверь себя»', calc: 'терминал эмулятора', start: 'Начало страницы',
+      widget: 'интерактивный рисунок', quiz: 'тест «Проверь себя»', start: 'Начало страницы',
       ask: 'Спросить ИИ', askTitle: 'Задать вопрос ИИ-ассистенту по выделенному фрагменту (Alt+I)', toggle: 'ИИ-ассистент (Alt+I)',
       title: 'ИИ-ассистент', newChat: 'Новый диалог', settings: 'Настройки', close: 'Закрыть (Esc)',
       checking: 'проверяю сервер…', online: (m) => 'Claude · ' + m + ' · локально', offlineSt: 'сервер не запущен',
@@ -123,7 +123,7 @@
       page: 'Page', about: 'Summary', outline: 'Page sections', addr: 'Address',
       quoteHead: 'Selected fragment of the page', section: 'section', reading: 'The reader is in the section', sectionText: 'Section text for context',
       shotNow: 'A screenshot of the page is attached.', shotGone: '(The reader attached a screenshot to this question; it is no longer available.)', question: 'Reader’s question',
-      widget: 'interactive figure', quiz: 'quiz “Check yourself”', calc: 'emulator terminal', start: 'Top of the page',
+      widget: 'interactive figure', quiz: 'quiz “Check yourself”', start: 'Top of the page',
       ask: 'Ask AI', askTitle: 'Ask the AI assistant about the selected fragment (Alt+I)', toggle: 'AI assistant (Alt+I)',
       title: 'AI assistant', newChat: 'New chat', settings: 'Settings', close: 'Close (Esc)',
       checking: 'checking the server…', online: (m) => 'Claude · ' + m + ' · local', offlineSt: 'server is not running',
@@ -184,7 +184,7 @@
       page: 'Sahifa', about: 'Qisqacha', outline: 'Sahifa bo‘limlari', addr: 'Manzil',
       quoteHead: 'Sahifadan belgilangan parcha', section: 'bo‘lim', reading: 'O‘quvchi hozir bo‘limda', sectionText: 'Kontekst uchun bo‘lim matni',
       shotNow: 'Savolga sahifa skrinshoti biriktirilgan.', shotGone: '(O‘quvchi bu savolga skrinshot biriktirgan edi; hozir u mavjud emas.)', question: 'O‘quvchining savoli',
-      widget: 'interaktiv rasm', quiz: '«O‘zingizni tekshiring» testi', calc: 'emulyator terminali', start: 'Sahifa boshi',
+      widget: 'interaktiv rasm', quiz: '«O‘zingizni tekshiring» testi', start: 'Sahifa boshi',
       ask: 'AI dan so‘rash', askTitle: 'Belgilangan parcha bo‘yicha AI-yordamchidan so‘rash (Alt+I)', toggle: 'AI-yordamchi (Alt+I)',
       title: 'AI-yordamchi', newChat: 'Yangi suhbat', settings: 'Sozlamalar', close: 'Yopish (Esc)',
       checking: 'server tekshirilmoqda…', online: (m) => 'Claude · ' + m + ' · lokal', offlineSt: 'server ishga tushirilmagan',
@@ -477,12 +477,31 @@
   /* =================================================================================
    * Страница сайта: текст, разделы, выделение
    * ================================================================================= */
-  const state = { main: null, turns: [], quote: null, image: null, serverImages: null, serverForbidden: false, busy: false, abort: null, online: null, open: false, capturing: false };
+  const state = { main: null, key: '', turns: [], quote: null, image: null, serverImages: null, serverForbidden: false, busy: false, abort: null, online: null, open: false, capturing: false };
   const el = {};
-  const storeKey = () => 'chat:' + root.location.pathname.replace(/index\.html$/, '');
+  // В эмуляторе у каждой задачи и у каждого пробного экзамена свой диалог (key из DV.app.context())
+  const storeKey = () => {
+    const lab = labContext();
+    return 'chat:' + root.location.pathname.replace(/index\.html$/, '') + (lab && lab.key ? '#' + lab.key : '');
+  };
+  const loadTurns = (key) => (store.get(key, []) || []).filter((t) => t && (t.role === 'user' || t.role === 'assistant') && typeof t.text === 'string');
+  /** Сменился ли диалог (другая задача эмулятора): загрузить его. Во время ответа не переключаем. */
+  function syncKey() {
+    if (state.busy) return false;
+    const key = storeKey();
+    if (key === state.key) return false;
+    state.key = key;
+    state.turns = loadTurns(key);
+    state.quote = null;
+    if (el.panel) {
+      renderQuote();
+      renderAll();
+    }
+    return true;
+  }
   const saveTurns = () =>
     store.set(
-      storeKey(),
+      state.key,
       state.turns.slice(-LIMITS.storedTurns).map((t) => ({ role: t.role, text: t.text, quote: t.quote, section: t.section, error: t.error, stopped: t.stopped, hadImage: !!(t.image || t.hadImage) || undefined }))
     );
 
@@ -980,6 +999,7 @@
   /* --------------------------------- отправка ------------------------------------- */
   async function send(textArg) {
     if (state.busy) return;
+    syncKey();
     const text = (textArg || el.input.value).trim() || (state.image ? T.shotDefault : '');
     if (!text) return;
     const q = state.quote;
@@ -1242,6 +1262,7 @@
   let returnFocus = null;
   function open(quote) {
     if (!el.panel) buildPanel();
+    syncKey();
     if (quote) state.quote = quote;
     if (!state.open) {
       returnFocus = doc.activeElement;
@@ -1273,7 +1294,8 @@
     const main = mainEl || doc.querySelector('main');
     if (!main || el.ask || !DV.md) return;
     state.main = main;
-    state.turns = (store.get(storeKey(), []) || []).filter((t) => t && (t.role === 'user' || t.role === 'assistant') && typeof t.text === 'string');
+    state.key = storeKey();
+    state.turns = loadTurns(state.key);
 
     el.ask = H('button', { type: 'button', class: 'assistant-ask', hidden: true, title: T.askTitle }, icon('chat'), H('span', null, T.ask));
     el.ask.addEventListener('mousedown', (e) => e.preventDefault());
@@ -1327,5 +1349,12 @@
 
   DV.assistant = { init, open, close, complete, ask, lang: () => LANG, _pure: { I18N, LIMITS, clip, tidy, buildMessages, userContent, pageBlock, sseParser, normalizeUrl, fitSize, cropRect } };
   // Каркас страницы (page.js, home.js, lab.js) объявляет готовность событием 'pageready' с главным элементом
-  if (DV.bus) DV.bus.on('pageready', (d) => init(d && d.main));
+  if (DV.bus) {
+    DV.bus.on('pageready', (d) => init(d && d.main));
+    // эмулятор: сменилась задача или начался экзамен — свой диалог и свои подсказки-вопросы
+    DV.bus.on('appcontext', () => {
+      if (!el.panel) return;
+      if (!syncKey()) renderChips();
+    });
+  }
 })(typeof window !== 'undefined' ? window : globalThis);

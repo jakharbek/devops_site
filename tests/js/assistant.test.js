@@ -92,7 +92,11 @@ test('Подключение: boot.js грузит наставника на в�
   assert.match(js, /DV\.bus\.on\('pageready'/);
   const lab = read('lab/lab.js');
   assert.match(lab, /DV\.app = \{ init, context,/);
+  assert.match(lab, /DV\.bus\.emit\('appcontext'\)/, 'смена задачи — свой диалог');
   assert.match(lab, /if \(!ex\) \{[\s\S]*?Эталонное решение/, 'эталон не уходит во время экзамена');
   const css = read('assets/css/assistant.css');
+  // правила, без которых панель ломается: телефон, печать, выбор области снимка, цвет текста в поле ввода
+  for (const rule of ['@media (max-width: 640px)', '@media print', '.assistant-region {', '.assistant-region-box {', 'body.assistant-shooting .toast', '.assistant textarea,', '.assistant-toggle[aria-pressed="true"]']) assert.ok(css.includes(rule), 'в assistant.css есть ' + rule);
+  assert.doesNotMatch(css, /^\.toast \{/m, 'всплывающее сообщение — из site.css');
   for (const m of css.matchAll(/border-radius: ([^;]+);/g)) assert.match(m[1], /^(4px|2px|3px|50%|var\(--radius-sm\))$/, 'радиус ' + m[1]);
 });
