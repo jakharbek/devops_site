@@ -4,7 +4,7 @@
  * Слева — задачи и карта кластера, справа — терминал узла controlplane. Кластер, его
  * часы и всё, что в нём происходит, — движок DV.k8s (lab/engine/*.js); здесь только интерфейс:
  *   терминал (история, Tab, Ctrl+C, Ctrl+L, многострочный ввод и heredoc, цвета ANSI),
- *   редактор для vim/nano и kubectl edit (:w, :wq, :q!, Ctrl+S; nano — Ctrl+O, Ctrl+X),
+ *   настоящий vim (K.Vim, engine/vim.js) и nano для файлов и kubectl edit,
  *   задачи (условие, критерии, «Проверить», подсказки по одной, решение),
  *   карта кластера (то же, что видит kubectl: узлы и поды),
  *   часы кластера идут в реальном времени (tick раз в секунду, пока вкладка видна).
@@ -123,7 +123,10 @@
       if (req.type === 'exec') {
         term.enterPod(req);
         if (req.note) write(req.note + '\n');
-      } else if (req.type === 'edit' || req.type === 'file') openEditor(req);
+      } else if (req.type === 'edit' || req.type === 'file') {
+        if (req.editor === 'nano') openEditor(req);
+        else openVim(req);
+      }
     }
   }
 
@@ -368,6 +371,8 @@
   }
   function closeEditor(message, isErr) {
     E.ed.hidden = true;
+    E.vim.hidden = true;
+    clearTimeout(vimMapTimer);
     doc.documentElement.classList.remove('lab-editing');
     editor = null;
     if (message) write(message, isErr ? 'e' : '');
@@ -479,6 +484,207 @@
       E.edCmd.value = ':';
       E.edCmd.focus();
     }
+  }
+
+  /* =================================================================================
+   * vim (K.Vim из engine/vim.js): движок считает экран целиком, здесь он только рисуется.
+   * Клавиши ловит скрытое поле .vim-in (и IME, и экранная клавиатура телефона).
+   * ================================================================================= */
+  const VKEYS = { ArrowUp: '<Up>', ArrowDown: '<Down>', ArrowLeft: '<Left>', ArrowRight: '<Right>', Escape: '<Esc>', Enter: '<CR>', Backspace: '<BS>', Tab: '<Tab>', Delete: '<Del>', Home: '<Home>', End: '<End>', PageUp: '<PageUp>', PageDown: '<PageDown>', Insert: '<Insert>', F1: '<F1>' };
+  let vimMapTimer = 0;
+  let vimCtrl = false; // «Ctrl» на панели клавиш телефона: следующая буква — с Ctrl
+  let vimCell = null; // размер ячейки экрана, px
+  let vimRO = null;
+  let vimEmit = 0;
+  function vimMeasure() {
+    const probe = H('span', { class: 'vim-probe', 'aria-hidden': 'true' }, 'MMMMMMMMMM');
+    E.vimScreen.appendChild(probe);
+    const r = probe.getBoundingClientRect();
+    probe.remove();
+    vimCell = { w: r.width / 10 || 8, h: r.height || 18 };
+  }
+  function vimFit(v) {
+    if (!vimCell) vimMeasure();
+    const box = E.vimScreen.getBoundingClientRect();
+    const st = root.getComputedStyle(E.vimScreen);
+    const w = box.width - parseFloat(st.paddingLeft) - parseFloat(st.paddingRight);
+    const h = box.height - parseFloat(st.paddingTop) - parseFloat(st.paddingBottom);
+    const cols = Math.max(20, Math.floor(w / vimCell.w));
+    const rows = Math.max(3, Math.floor(h / vimCell.h) - 1);
+    if (v) v.setSize(rows, cols);
+    return { rows, cols };
+  }
+  function openVim(req) {
+    const edit = req.type === 'edit';
+    const io = req.io || term.vimIo(edit ? req.path : undefined);
+    if (edit && io.write) io.write(req.path, req.text); // kubectl edit кладёт объект во временный файл
+    E.vim.hidden = false;
+    doc.documentElement.classList.add('lab-editing');
+    vimCell = null;
+    const size = vimFit(null);
+    const v = new K.Vim({ path: edit ? req.path : req.name != null ? req.name : req.path, text: req.text, isNew: req.isNew, io, rows: size.rows, cols: size.cols, line: req.line, readonly: req.readonly, now: () => Date.now() });
+    for (const c of req.cmds || []) v.ex(c);
+    if (!editor || !editor.vim) editor = { vim: true, req, io, v, base: req.text, reopened: false, lastErr: '' };
+    else Object.assign(editor, { v, base: req.text });
+    E.vimName.textContent = (edit ? 'kubectl edit — ' : 'vim — ') + v.title();
+    if (!vimRO && root.ResizeObserver) {
+      vimRO = new root.ResizeObserver(() => {
+        if (editor && editor.vim && !E.vim.hidden) {
+          vimFit(editor.v);
+          vimDraw();
+        }
+      });
+      vimRO.observe(E.vimScreen);
+    }
+    vimDraw();
+    vimFocus();
+    DV.bus.emit('appstate');
+  }
+  function vimFocus() {
+    E.vimIn.focus({ preventScroll: true });
+  }
+  /** Нарисовать экран: строки из отрезков [текст, классы]; курсор — отрезок с классом cur. */
+  function vimDraw() {
+    const ed = editor;
+    if (!ed || !ed.vim) return;
+    const v = ed.v;
+    const s = v.screen();
+    E.vimScreen.dataset.shape = s.shape || 'block';
+    E.vimScreen.dataset.mode = s.mode;
+    const rows = s.rows.map((row, i) => {
+      const el = H('div', { class: 'vim-row' + (row.cul ? ' cul' : '') + (i === s.rows.length - 1 ? ' vim-cmd' : '') });
+      for (const [t, k] of row) {
+        if (!k) el.appendChild(doc.createTextNode(t));
+        else el.appendChild(H('span', { class: k.split(' ').map((c) => 'v-' + c).join(' ') }, t));
+      }
+      return el;
+    });
+    E.vimScreen.replaceChildren(...rows);
+    E.vimName.textContent = (ed.req.type === 'edit' ? 'kubectl edit — ' : 'vim — ') + v.title();
+    E.vimMode.textContent = v.modeLabel() || (s.mode === 'cmdline' ? RU('-- КОМАНДА --') : RU('-- ОБЫЧНЫЙ --'));
+    // скрытое поле — у курсора: окно IME и экранная клавиатура появляются там, где пишут
+    const cur = E.vimScreen.querySelector('.v-cur');
+    if (cur) {
+      const a = cur.getBoundingClientRect();
+      const b = E.vimBox.getBoundingClientRect();
+      E.vimIn.style.left = Math.max(0, a.left - b.left) + 'px';
+      E.vimIn.style.top = Math.max(0, a.top - b.top) + 'px';
+    }
+  }
+  /** Одна клавиша (в нотации vim) → движок → экран; закрылся — разбор выхода. */
+  function vimKeys(keys, paste) {
+    const ed = editor;
+    if (!ed || !ed.vim) return;
+    const v = ed.v;
+    const writes = v.writes;
+    if (paste != null) v.paste(paste);
+    else for (const k of keys) v.key(k);
+    clearTimeout(vimMapTimer);
+    if (v.waitingMap && !v.closed) {
+      const ms = Number(v.opts.timeoutlen) || 1000;
+      vimMapTimer = setTimeout(() => {
+        if (editor && editor.v === v) {
+          v.timeout();
+          vimAfter(v, writes);
+        }
+      }, ms);
+    }
+    vimAfter(v, writes);
+  }
+  function vimAfter(v, writes) {
+    if (v.closed) return vimClosed();
+    vimDraw();
+    if (v.writes !== writes && editor.req.type !== 'edit') {
+      // файл записан на узел — карта кластера и проверки задачи видят новое
+      renderCluster();
+      if (cur.task && viewTask === cur.task) markStale();
+      save();
+    }
+    clearTimeout(vimEmit);
+    vimEmit = setTimeout(() => DV.bus.emit('appstate'), 400); // «Наставник видит» — без дрожи на каждой клавише
+  }
+  /** vim закрыт: файл уже на узле; kubectl edit — применить записанное (или открыть снова с ошибкой). */
+  function vimClosed() {
+    const ed = editor;
+    clearTimeout(vimMapTimer);
+    if (ed.req.type !== 'edit') return closeEditor('', false);
+    const wrote = ed.v.writes > 0;
+    if (ed.v.closed.code) return closeEditor('error: there was a problem with the editor "vi"\n', true);
+    if (!wrote) return closeEditor(ed.reopened ? ed.lastErr || 'error: Edit cancelled, no valid changes were saved.\n' : 'Edit cancelled, no changes made.\n', ed.reopened);
+    const text = ed.io.read(ed.req.path);
+    const r = ed.req.save(text == null ? '' : text);
+    if (r.reopen) {
+      // как kubectl: тот же файл снова в редакторе, причина — в комментариях наверху
+      ed.reopened = true;
+      ed.lastErr = r.lastErr || r.done || 'error: Edit cancelled, no valid changes were saved.\n';
+      openVim(Object.assign({}, ed.req, { text: r.reopen }));
+      ed.v.say(RU('эмулятор: kubectl не принял объект — причина в комментариях вверху файла. Исправьте и :wq, или :q! — отказаться.'), 'err');
+      vimDraw();
+      return;
+    }
+    closeEditor(r.done, r.isErr);
+  }
+  /** Команда с кнопки (:wq, :q!…): из любого режима, как Esc и затем команда. */
+  function vimEx(cmd) {
+    const ed = editor;
+    if (!ed || !ed.vim) return;
+    const v = ed.v;
+    const writes = v.writes;
+    for (let i = 0; i < 3 && v.mode !== 'normal' && !v.closed; i++) v.key('<Esc>');
+    if (v.mode === 'more') v.key('<CR>');
+    v.ex(cmd);
+    vimAfter(v, writes);
+    if (editor) vimFocus();
+  }
+  function vimKeydown(e) {
+    if (!editor || !editor.vim || e.isComposing || e.keyCode === 229) return;
+    if (e.altKey && !e.ctrlKey) return; // Alt+I — наставник, Alt+N — шаг
+    if (e.metaKey) return; // Cmd+V/C/R — браузеру
+    let k = null;
+    const ctrl = e.ctrlKey || vimCtrl;
+    if (VKEYS[e.key]) {
+      k = VKEYS[e.key];
+      if (e.shiftKey && (e.key === 'Tab' || /^Arrow/.test(e.key))) k = k.replace('<', '<S-');
+      if (ctrl && /^Arrow|Home|End/.test(e.key)) k = k.replace('<', '<C-');
+    } else if (e.ctrlKey && e.shiftKey && (e.key === 'V' || e.key === 'v' || e.key === 'C' || e.key === 'c')) return; // вставка и копирование терминала
+    else if (ctrl && e.key.length === 1) {
+      const ch = e.code && /^Key[A-Z]$/.test(e.code) ? e.code.slice(3).toLowerCase() : e.key.toLowerCase();
+      k = ch === '[' ? '<Esc>' : ch === ']' ? '<C-]>' : ch === '^' || ch === '6' ? '<C-^>' : /^[a-z\\]$/.test(ch) ? '<C-' + ch + '>' : ch === ' ' ? '<C-@>' : null;
+      if (!k) return;
+    } else if ([...e.key].length === 1) k = e.key;
+    if (!k) return;
+    e.preventDefault();
+    vimCtrl = false;
+    E.vimCtrl.classList.remove('on');
+    vimKeys([k]);
+  }
+  function vimInput(e) {
+    // телефон и IME: символы приходят событием input, а не keydown
+    const t = E.vimIn.value;
+    E.vimIn.value = '';
+    if (!editor || !editor.vim) return;
+    if (e.inputType === 'deleteContentBackward') return vimKeys(['<BS>']);
+    if (e.inputType === 'insertLineBreak' || e.inputType === 'insertParagraph') return vimKeys(['<CR>']);
+    if (!t || e.isComposing) return;
+    if (vimCtrl && [...t].length === 1) {
+      vimCtrl = false;
+      E.vimCtrl.classList.remove('on');
+      return vimKeys(['<C-' + t.toLowerCase() + '>']);
+    }
+    vimKeys([...t].map((ch) => (ch === '\n' ? '<CR>' : ch)));
+  }
+  function vimMouse(e, drag) {
+    const ed = editor;
+    if (!ed || !ed.vim || !vimCell) return;
+    const rows = E.vimScreen.querySelectorAll('.vim-row');
+    const first = rows[0] && rows[0].getBoundingClientRect();
+    if (!first) return;
+    const row = Math.floor((e.clientY - first.top) / vimCell.h);
+    const col = Math.floor((e.clientX - first.left) / vimCell.w);
+    const p = ed.v.posAt(row, col);
+    if (!p) return;
+    ed.v.click(p.r, p.c, drag);
+    vimDraw();
   }
 
   /* =================================================================================
@@ -2266,6 +2472,63 @@
           // наставник видит текст в редакторе сам — спросить можно, не закрывая файл
           DV.ui.button(RU('Спросить ИИ'), { small: true, title: RU('ИИ-наставник видит этот файл (Alt+I)'), onclick: () => DV.assistant && DV.assistant.open(null) }))));
 
+    // vim: экран движка K.Vim, скрытое поле ввода, кнопки для мыши и клавиши для телефона
+    E.vimName = H('b', null);
+    E.vimMode = H('span', { class: 'vim-mode', 'aria-live': 'polite' });
+    E.vimScreen = H('div', { class: 'vim-screen', 'aria-hidden': 'true',
+      onmousedown: (e) => {
+        if (e.button !== 0) return;
+        e.preventDefault();
+        vimMouse(e, false);
+        vimFocus();
+        const move = (m) => {
+          if (m.buttons & 1) vimMouse(m, true);
+        };
+        const up = () => {
+          doc.removeEventListener('mousemove', move);
+          doc.removeEventListener('mouseup', up);
+        };
+        doc.addEventListener('mousemove', move);
+        doc.addEventListener('mouseup', up);
+      },
+      ontouchend: () => vimFocus(),
+      onwheel: (e) => {
+        if (!editor || !editor.vim) return;
+        e.preventDefault();
+        editor.v.wheel(e.deltaY > 0 ? 3 : -3);
+        vimDraw();
+      } });
+    E.vimIn = H('textarea', { class: 'vim-in', spellcheck: 'false', autocapitalize: 'off', autocomplete: 'off', autocorrect: 'off', rows: 1, 'aria-label': RU('Ввод в vim'),
+      onkeydown: vimKeydown, oninput: vimInput,
+      onpaste: (e) => {
+        e.preventDefault();
+        const t = e.clipboardData && e.clipboardData.getData('text/plain');
+        if (t) vimKeys([], t);
+      } });
+    const vbtn = (label, title, act) => H('button', { type: 'button', class: 'vim-btn', title, onmousedown: (e) => e.preventDefault(), onclick: () => { act(); if (editor) vimFocus(); } }, label);
+    E.vimCtrl = H('button', { type: 'button', class: 'vim-key', title: RU('Следующая клавиша — с Ctrl'), onmousedown: (e) => e.preventDefault(), onclick: () => {
+      vimCtrl = !vimCtrl;
+      E.vimCtrl.classList.toggle('on', vimCtrl);
+      vimFocus();
+    } }, 'Ctrl');
+    const vkeys = H('div', { class: 'vim-keys', role: 'toolbar', 'aria-label': RU('Клавиши vim') });
+    vkeys.appendChild(H('button', { type: 'button', class: 'vim-key', onmousedown: (e) => e.preventDefault(), onclick: () => { vimKeys(['<Esc>']); vimFocus(); } }, 'Esc'));
+    vkeys.appendChild(E.vimCtrl);
+    for (const [label, keys] of [['Tab', ['<Tab>']], [':', [':']], ['/', ['/']], ['←', ['<Left>']], ['↓', ['<Down>']], ['↑', ['<Up>']], ['→', ['<Right>']], ['i', ['i']], ['u', ['u']], ['dd', ['d', 'd']], ['p', ['p']], ['0', ['0']], ['$', ['$']], ['Enter', ['<CR>']]]) {
+      vkeys.appendChild(H('button', { type: 'button', class: 'vim-key', onmousedown: (e) => e.preventDefault(), onclick: () => { vimKeys(keys); vimFocus(); } }, label));
+    }
+    E.vimBox = H('div', { class: 'vim-box' },
+      H('div', { class: 'vim-head' }, E.vimName, E.vimMode,
+        H('span', { class: 'vim-tools' },
+          vbtn(':w', RU('Сохранить (:w)'), () => vimEx('w')),
+          vbtn(':wq', RU('Сохранить и выйти (:wq)'), () => vimEx('wq')),
+          vbtn(':q!', RU('Выйти без сохранения (:q!)'), () => vimEx('q!')),
+          vbtn(RU('Шпаргалка'), RU('Команды vim (:help)'), () => vimEx('help')),
+          // наставник видит файл, режим и курсор — спросить можно, не выходя из vim
+          vbtn(RU('Спросить ИИ'), RU('ИИ-наставник видит этот файл (Alt+I)'), () => DV.assistant && DV.assistant.open(null)))),
+      E.vimScreen, E.vimIn, vkeys);
+    E.vim = H('div', { class: 'lab-vim', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'vim', hidden: true }, E.vimBox);
+
     doc.body.prepend(DV.page.skipLink(E.lab), head);
     E.step = H('div', { class: 'lab-step', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'lab-step-title', hidden: true, onclick: (e) => { if (e.target === E.step) stepClose(); } });
     E.step.addEventListener('keydown', (e) => {
@@ -2290,7 +2553,7 @@
         }
       }
     });
-    head.after(E.lab, E.ed, E.step);
+    head.after(E.lab, E.ed, E.vim, E.step);
     histBadge();
     // Alt+N — «Следующий шаг» откуда угодно, кроме редактора
     doc.addEventListener('keydown', (e) => {
@@ -2445,10 +2708,15 @@
       summary.push(RU('свободный режим'));
     }
     if (editor) {
-      let body = E.edText ? E.edText.value : editor.text;
+      let body = editor.vim ? editor.v.lines.join('\n') : E.edText ? E.edText.value : editor.text;
       if (body.length > CTX_EDITOR) body = body.slice(0, CTX_EDITOR) + '\n…';
-      const dirty = (E.edText ? E.edText.value : editor.text) !== editor.base;
-      lines.push('', RU('Сейчас открыт редактор (') + (editor.req.type === 'edit' ? 'kubectl edit' : editor.nano ? 'nano' : 'vim') + '): ' + editor.req.path + (editor.req.isNew ? RU(' (новый файл)') : '') + (dirty ? RU(', есть несохранённые изменения') : '') + RU('. Текст в редакторе:'), '```', body.replace(/\s+$/, ''), '```');
+      const dirty = editor.vim ? editor.v.modified : (E.edText ? E.edText.value : editor.text) !== editor.base;
+      const path = editor.vim ? editor.v.path || '[No Name]' : editor.req.path;
+      lines.push('', RU('Сейчас открыт редактор (') + (editor.req.type === 'edit' ? 'kubectl edit' : editor.nano ? 'nano' : 'vim') + '): ' + path + (editor.req.isNew ? RU(' (новый файл)') : '') + (dirty ? RU(', есть несохранённые изменения') : '') + RU('. Текст в редакторе:'), '```', body.replace(/\s+$/, ''), '```');
+      if (editor.vim) {
+        const sm = editor.v.summary();
+        lines.push(RU('Это настоящий модальный vim: режим ') + sm.mode + RU(', курсор — строка ') + sm.line + RU(', столбец ') + sm.col + RU(', тип файла ') + (sm.ft || '—') + RU('. Советуйте клавиши и команды vim (Esc, i, dd, :wq…).'));
+      }
       summary.push(RU('файл в редакторе'));
     }
     if (term) lines.push('', RU('Терминал: ') + E.where.textContent + (E.ns.hidden ? '' : ', ' + E.ns.textContent) + '.');

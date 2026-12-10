@@ -17,7 +17,7 @@
   const RU = (s, v) => (K.RU ? K.RU(s, v) : s); // перевод: lab/engine/i18n.js
   const U = K.util;
 
-  const HOST_CMDS = ['kubectl', 'k', 'alias', 'unalias', 'history', 'clear', 'cd', 'pwd', 'export', 'source', '.', 'ssh', 'exit', 'logout', 'sudo', 'systemctl', 'service', 'journalctl', 'crictl', 'etcdctl', 'etcdutl', 'kubeadm', 'kubelet', 'ps', 'ss', 'netstat', 'ip', 'vim', 'vi', 'nano', 'watch', 'man', 'help', 'cat', 'ls', 'mkdir', 'rm', 'cp', 'mv', 'touch', 'echo', 'grep', 'head', 'tail', 'wc', 'sort', 'uniq', 'cut', 'tr', 'sed', 'awk', 'base64', 'curl', 'wget', 'nslookup', 'dig', 'ping', 'nc', 'date', 'sleep', 'hostname', 'whoami', 'id', 'uname', 'env', 'printenv', 'which', 'chmod', 'chown', 'df', 'free', 'tee', 'stat', 'find', 'diff', 'openssl', 'apt', 'apt-get', 'true', 'false', 'test', 'printf', 'seq', 'basename', 'dirname', 'yes', 'tree', 'less', 'more', 'jq', 'yq', 'helm', 'reboot'];
+  const HOST_CMDS = ['kubectl', 'k', 'alias', 'unalias', 'history', 'clear', 'cd', 'pwd', 'export', 'source', '.', 'ssh', 'exit', 'logout', 'sudo', 'systemctl', 'service', 'journalctl', 'crictl', 'etcdctl', 'etcdutl', 'kubeadm', 'kubelet', 'ps', 'ss', 'netstat', 'ip', 'vim', 'vi', 'view', 'vimdiff', 'nano', 'watch', 'man', 'help', 'cat', 'ls', 'mkdir', 'rm', 'cp', 'mv', 'touch', 'echo', 'grep', 'head', 'tail', 'wc', 'sort', 'uniq', 'cut', 'tr', 'sed', 'awk', 'base64', 'curl', 'wget', 'nslookup', 'dig', 'ping', 'nc', 'date', 'sleep', 'hostname', 'whoami', 'id', 'uname', 'env', 'printenv', 'which', 'chmod', 'chown', 'df', 'free', 'tee', 'stat', 'find', 'diff', 'openssl', 'apt', 'apt-get', 'true', 'false', 'test', 'printf', 'seq', 'basename', 'dirname', 'yes', 'tree', 'less', 'more', 'jq', 'yq', 'helm', 'reboot'];
   const KUBECTL_SUB = ['get', 'describe', 'create', 'apply', 'delete', 'edit', 'run', 'expose', 'scale', 'set', 'rollout', 'logs', 'exec', 'label', 'annotate', 'taint', 'cordon', 'uncordon', 'drain', 'auth', 'top', 'patch', 'replace', 'explain', 'api-resources', 'api-versions', 'config', 'version', 'cluster-info', 'autoscale', 'wait', 'events'];
 
   const MOTD = (host) => 'Welcome to Ubuntu 24.04.3 LTS (GNU/Linux 6.8.0-79-generic x86_64)\n\n * Documentation:  https://help.ubuntu.com\n\nLast login: Thu Dec 10 08:51:02 2026 from 172.30.1.2\n'.replace('172.30.1.2', host === 'controlplane' ? '10.0.0.1' : '172.30.1.2');
@@ -115,7 +115,7 @@
       return res;
     }
 
-    hostRun(src, res, out, err) {
+    hostRun(src, res, out, err, stdin) {
       const f = this.frame;
       const c = this.c;
       const fs = c.hostFs(f.host);
@@ -149,12 +149,82 @@
         loopLimit: (io) => io.err('^C\n'),
         cmd: (argv, io, sh) => self.hostCmd(argv, io, sh, res),
       });
-      shell.run(src, { stdin: '', out, err });
+      const code = shell.run(src, { stdin: stdin || '', out, err });
       // переменные, заданные export/присваиванием, сохраняются
       for (const [k, v] of Object.entries(shell.vars)) if (!['PWD', '?', 'HOME', 'USER', 'HOSTNAME', 'PATH', 'SHELL'].includes(k) && /^[A-Za-z_]\w*$/.test(k)) f.vars[k] = v;
       if (shell.exited && this.stack.length > 1 && this.frame === f) {
         this.leave(out);
       }
+      return code;
+    }
+
+    /**
+     * Ввод-вывод для K.Vim: файлы узла, :!команда и :r !команда через ту же оболочку (без истории),
+     * дополнение имён по Tab. virt — путь временного файла kubectl edit: он живёт только в памяти.
+     */
+    vimIo(virt) {
+      const f = this.frame;
+      const fs = this.c.hostFs(f.host);
+      const P = (p) => K.norm(String(p).replace(/^~(?=\/|$)/, '/root'), f.cwd);
+      const mem = {};
+      const self = this;
+      return {
+        cwd: f.cwd,
+        home: '/root',
+        read: (p) => {
+          const pp = P(p);
+          if (virt && pp === virt) return pp in mem ? mem[pp] : null;
+          return fs.isDir(pp) ? null : fs.read(pp);
+        },
+        exists: (p) => {
+          const pp = P(p);
+          if (virt && pp === virt) return true;
+          return fs.isDir(pp) || fs.read(pp) !== null;
+        },
+        isDir: (p) => fs.isDir(P(p)),
+        write: (p, t) => {
+          const pp = P(p);
+          if (virt && pp === virt) {
+            mem[pp] = t;
+            return null;
+          }
+          if (fs.isDir(pp)) return 'E502: is a directory';
+          const dir = pp.slice(0, pp.lastIndexOf('/')) || '/';
+          if (!fs.isDir(dir)) return "E212: Can't open file for writing";
+          if (/^\/(proc|sys)\//.test(pp)) return "E212: Can't open file for writing";
+          fs.write(pp, t);
+          return null;
+        },
+        list: (prefix) => {
+          const s = String(prefix || '');
+          const cut = s.lastIndexOf('/');
+          const shown = cut >= 0 ? s.slice(0, cut + 1) : '';
+          const base = s.slice(cut + 1);
+          const dir = P(shown || '.');
+          if (!fs.isDir(dir)) return [];
+          return fs.list(dir).filter((n) => n.startsWith(base) && (n[0] !== '.' || base[0] === '.')).sort()
+            .map((n) => shown + n + (fs.isDir((dir === '/' ? '' : dir) + '/' + n) ? '/' : ''));
+        },
+        shell: (cmd, stdin) => {
+          let buf = '';
+          const r = { chunks: [], clear: false, interactive: null };
+          let code = 0;
+          try {
+            code = self.hostRun(cmd, r, (x) => (buf += x), (x) => (buf += x), stdin);
+          } catch (e) {
+            buf += RU('эмулятор: внутренняя ошибка (') + e.message + ')\n';
+            code = 1;
+          }
+          if (r.interactive) buf += RU('эмулятор: интерактивные программы из vim не запускаются\n');
+          return { out: buf, code: code || 0 };
+        },
+      };
+    }
+
+    /** Редактор kubectl edit: $KUBE_EDITOR, затем $EDITOR, иначе vi — как у kubectl. */
+    editorFor(vars) {
+      const e = String((vars && (vars.KUBE_EDITOR || vars.EDITOR)) || this.frame.vars.KUBE_EDITOR || this.frame.vars.EDITOR || 'vi');
+      return /nano/.test(e) ? 'nano' : 'vim';
     }
 
     leave(out) {
@@ -198,7 +268,7 @@
         case 'kubectl':
           return K.kubectl(c, argv.slice(1), {
             out: io.out, err: io.err, stdin: io.stdin, fs: env.fs, cwd: f.cwd, env: sh.vars, session: this.session,
-            interactive: (req) => (res.interactive = req),
+            interactive: (req) => (res.interactive = Object.assign(req, { editor: this.editorFor(sh.vars), io: this.vimIo(req.path) })),
           });
         case 'cd': {
           const to = argv[1] === undefined || argv[1] === '~' ? '/root' : argv[1] === '-' ? f.oldpwd || f.cwd : P(argv[1].replace(/^~/, '/root'));
@@ -299,6 +369,45 @@
         }
         case 'vim':
         case 'vi':
+        case 'view':
+        case 'vimdiff': {
+          // настоящий модальный vim (K.Vim): vim [-R] [+N | + | +/шаблон | -c команда] [файл]
+          const args = argv.slice(1);
+          if (args.includes('--version')) {
+            io.out('VIM - Vi IMproved ' + (K.Vim ? K.Vim.VERSION.replace(/\.\d+$/, '') : '9.1') + ' (DevOps lab)\n');
+            return 0;
+          }
+          if (name === 'vimdiff') {
+            io.err(RU('эмулятор: vimdiff не поддерживается — сравните файлы командой diff -u\n'));
+            return 1;
+          }
+          let file = null;
+          let line = null;
+          let readonly = name === 'view';
+          const cmds = [];
+          for (let i = 0; i < args.length; i++) {
+            const a = args[i];
+            if (a === '-R') readonly = true;
+            else if (a === '-c' && i + 1 < args.length) cmds.push(args[++i]);
+            else if (a === '+') line = '$';
+            else if (/^\+\d+$/.test(a)) line = Number(a.slice(1));
+            else if (a.startsWith('+')) cmds.push(a.slice(1));
+            else if (a === '--') continue;
+            else if (a.startsWith('-')) continue;
+            else if (file === null) file = a;
+          }
+          const p = file === null ? '' : P(file.replace(/^~(?=\/|$)/, '/root'));
+          if (file !== null && fs.isDir(p)) {
+            io.err(RU('эмулятор: vim здесь не открывает каталоги (netrw) — укажите файл: vim ') + file.replace(/\/$/, '') + '/' + RU('файл.yaml\n'));
+            return 1;
+          }
+          const text = file === null ? '' : fs.read(p);
+          res.interactive = {
+            type: 'file', path: p, name: file || '', text: text === null ? '' : text, isNew: file !== null && text === null,
+            editor: 'vim', line, readonly, cmds, io: this.vimIo(),
+          };
+          return 0;
+        }
         case 'nano':
         case 'less':
         case 'more': {

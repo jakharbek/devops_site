@@ -118,9 +118,10 @@ makefile…) плюс `dockerfile` и `nginx` (подключает `boot.js`). 
   (`kubectl kustomize`, `apply/get/delete -k`: базы и оверлеи, префиксы, метки, образы, генераторы с хешем, патчи SMP и
   JSON6902) → `helm` (Helm v4.2: учебный репозиторий `https://charts.lab.local` с чартами nginx и redis, релизы в
   Secret `sh.helm.release.v1.*`, install/upgrade/rollback/uninstall, template, pull, values) → `kubectl` (в том числе
-  `diff` с кодом выхода 1 при отличиях) → `term` (оболочка узла, ssh, systemctl, journalctl, crictl, etcdctl, kubeadm с
-  токенами, helm, jq/yq, diff, vim/nano, оболочка в контейнере, Tab) → `tasks` → `gen` (задачи от ИИ и проверка ИИ, ниже). Новый модуль — в этот порядок, в
-  `lab/index.html`, `tests/js/lab.test.js` и `tools/cert.mjs`.
+  `diff` с кодом выхода 1 при отличиях) → `vim` (модальный редактор `K.Vim`, ниже) → `term` (оболочка узла, ssh, systemctl,
+  journalctl, crictl, etcdctl, kubeadm с токенами, helm, jq/yq, diff, vim/nano, оболочка в контейнере, Tab) → `tasks` →
+  `gen` (задачи от ИИ и проверка ИИ, ниже). Новый модуль — в этот порядок, в `lab/index.html`, `en/lab/`, `uz/lab/`,
+  `tests/js/lab.test.js`, `tests/js/lab-i18n.test.js` и `tools/cert.mjs`.
 * **Время модельное:** `c.tick(сек)`. Команды, которые ждут (`rollout status`, `wait`, `delete`, `sleep`, `drain`),
   двигают часы сами; страница тикает раз в секунду, пока вкладка видна.
 * **Вывод — как у настоящих программ** (сверено с kubectl 1.37, crictl, systemd): формулировки ошибок, столбцы, describe.
@@ -135,12 +136,27 @@ makefile…) плюс `dockerfile` и `nginx` (подключает `boot.js`). 
   `solution` (через терминал) проходят все. Новая задача без такого решения не принимается.
 * **Интерфейс** (`lab.js`, `DV.app`; `boot.js` с `data-page="app"`): слева — задачи (условие, критерии, «Проверить»,
   подсказки по одной, решение с кнопкой «В терминал») и карта кластера (то, что видит kubectl), справа — терминал
-  (история, Tab, Ctrl+C/L/U/D, вставка нескольких строк, heredoc, цвета ANSI), редактор для vim/nano/kubectl edit
-  (`:w`, `:wq`, `:q!`, Ctrl+S; nano — Ctrl+O, Ctrl+X). Узкий экран — «Задача | Терминал | Кластер» и клавиши терминала.
+  (история, Tab, Ctrl+C/L/U/D, вставка нескольких строк, heredoc, цвета ANSI), vim (ниже) и простой редактор nano
+  (Ctrl+O, Ctrl+X). Узкий экран — «Задача | Терминал | Кластер» и клавиши терминала.
   Ctrl+R — обратный поиск по истории, как в bash (Enter — выполнить, Esc и стрелки — оставить в строке, Ctrl+C/G — отмена).
   Список задач — вкладки источника «Встроенные | Заказанные у ИИ» (`.lab-src`), под ними направления «Все / CKA / CKS /
   Практика» (DevOps-задачи ИИ — вместе с практикой); строка задачи везде одна — `taskRow`, выбор — `dv:lab:list`.
   Состояние — `dv:lab:state` (кластер, терминал, экран), решённые — `dv:lab:done`. Ссылка на задачу — `lab/#<id>`.
+* **vim** (`engine/vim.js` — `K.Vim`, движок без DOM; экран — `openVim/vimDraw` в `lab.js`, окно `.lab-vim`): настоящий
+  модальный vim, поведение и сообщения — как у Vim 9.1 с `defaults.vim` (без `autoindent` в .txt, `hlsearch` выключен,
+  `scrolloff=5`; YAML — `et sw=2 sts=2` и отступ после «:» и «- »). Обычный режим (счётчики, регистры `"a–z A–Z 0–9 - _ + . : / %`,
+  операторы `d c y < > = ! g~ gu gU g? gq`, текстовые объекты, движения, `.`, макросы, метки и прыжки, Ctrl+A/X), вставка
+  (Ctrl+W/U/T/D/R/V/O/N/P), замена `R`, визуальные `v V Ctrl+V` (в том числе блочные `I`/`A`), командная строка (история,
+  Tab, Ctrl+R), Ex: диапазоны, `:w :wq :x :q :q! :cq :e :r :r !cmd :!cmd :%!cmd :w !cmd :s///gc :g :v :norm :sort :m :t :j`
+  `:set :map :reg :marks :undo`, `~/.vimrc`. Окон, вкладок, буферов и свёрток нет — честное сообщение эмулятора.
+  API: `new K.Vim({path, text, isNew, io, rows, cols, line, readonly})`, `key(k)`, `feed('<Esc>:wq<CR>')`, `paste`,
+  `ex`, `screen()` (строки из отрезков `[текст, классы]`; классы `v-*` в `lab.css`), `posAt` (щелчок), `closed`,
+  `writes`, `summary()`. Ввод-вывод `io` — `term.vimIo()`: файлы узла, `:!` через ту же оболочку без истории, временный
+  файл `kubectl edit` только в памяти. `vim [-R] [+N|+|+/шаблон|-c cmd] [файл]`, `vi`, `view`; `kubectl edit` берёт
+  `$KUBE_EDITOR`/`$EDITOR` (nano — простой редактор), иначе vim; после выхода применяет записанное, ошибку — как kubectl,
+  повторным открытием с комментариями. Клавиши ловит скрытое `.vim-in` (IME, телефон: событие `input`); Alt+… и Cmd+…
+  остаются странице и браузеру; Ctrl+W/T/N браузер не отдаёт — для них кнопка «Ctrl» на панели клавиш. Наставник видит
+  буфер, режим и курсор. Проверка: `node --test tests/js/vim.test.js` (поведение, сверенное с Vim) и шаг vim в `qa.mjs`.
 * **Пробный экзамен** (`lab.js`, `examStart/examGo/examFinish`): набор — `K.tasks.exam(track, seed)` (CKA — 8 задач,
   CKS — 6; разные главы, хотя бы одна сложная; время — сумма оценок × 1,25, кратно 5 мин), у каждого вопроса свой
   кластер (переход сохраняет его, как смена контекста). Подсказок, решений, «Проверить» и карты кластера нет; итог —

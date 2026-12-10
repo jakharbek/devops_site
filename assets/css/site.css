@@ -33,6 +33,7 @@
   --mark: rgba(62, 106, 225, .16);
   --term-bg: #171A20; --term-fg: #EDEDED; --term-dim: #9A9CA0; --term-ps: #6B8DF0; --term-line: rgba(255, 255, 255, .08);
   --term-green: #7FD69B; --term-yellow: #E8C468; --term-red: #FF8A80; --term-sel: rgba(107, 141, 240, .35);
+  --term-cyan: #7CC8D4; --term-hl: rgba(232, 196, 104, .32); /* vim: ключи YAML, найденное поиском */
   --shadow: 0 12px 40px rgba(23, 26, 32, .10), 0 2px 6px rgba(23, 26, 32, .06);
   --sans: "Manrope", system-ui, -apple-system, "Segoe UI", sans-serif;
   --serif: "STIX Two Text", "Cambria Math", "Times New Roman", Georgia, serif;

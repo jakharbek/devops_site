@@ -5,7 +5,7 @@ const assert = require('node:assert/strict');
 const path = require('node:path');
 const { ROOT, read, exists } = require('../helpers.cjs');
 
-const ENGINE = ['i18n', 'util', 'yaml', 'jq', 'schema', 'sh', 'cluster', 'runtime', 'gateway', 'printers', 'kustomize', 'helm', 'kubectl', 'term', 'tasks', 'gen'];
+const ENGINE = ['i18n', 'util', 'yaml', 'jq', 'schema', 'sh', 'cluster', 'runtime', 'gateway', 'printers', 'kustomize', 'helm', 'kubectl', 'vim', 'term', 'tasks', 'gen'];
 delete globalThis.DV;
 for (const f of ENGINE) require(path.join(ROOT, 'lab/engine', f + '.js'));
 const K = globalThis.DV.k8s;
@@ -393,4 +393,49 @@ test('История «Следующего шага»: запись, чистк
   assert.match(md, /## Экзамен, вопрос 1 из 8: Вопрос/);
   assert.match(md, /```bash\nkubectl get nodes\n```/);
   assert.match(md, /Создать ConfigMap — .*\(заменён другим вариантом\)/);
+});
+
+test('vim в терминале: настоящий K.Vim пишет на узел, :!команда и :r !команда идут через оболочку', () => {
+  const { run, t } = shell();
+  const r = t.exec('vim +2 web.yaml');
+  const q = r.interactive;
+  assert.equal(q.type, 'file');
+  assert.equal(q.editor, 'vim');
+  assert.equal(q.name, 'web.yaml');
+  assert.equal(q.isNew, true);
+  assert.equal(q.line, 2);
+  const v = new K.Vim({ path: q.name, text: q.text, isNew: q.isNew, io: q.io, rows: 20, cols: 80 });
+  v.feed('iapiVersion: v1<CR>kind: Pod<CR>metadata:<CR>name: web<CR><BS>spec:<CR>containers:<CR>- name: web<CR>image: nginx:1.27<Esc>:w<CR>');
+  assert.equal(v.msg.text, '"web.yaml" [New] 8L, 107B written');
+  v.feed(':!kubectl apply -f %<CR>');
+  assert.ok(v.more.lines.some((x) => x.s === 'pod/web created'));
+  v.feed('<CR>:r !kubectl get po -o name<CR>');
+  assert.equal(v.lines[v.lines.length - 1], 'pod/web');
+  v.feed(':q!<CR>');
+  assert.deepEqual(v.closed, { code: 0 });
+  assert.match(run('cat web.yaml'), /^apiVersion: v1\nkind: Pod\n/);
+  assert.doesNotMatch(run('cat web.yaml'), /pod\/web/, ':q! не записал прочитанное');
+  // без файла — [No Name]; каталог — честный отказ; -R — только чтение
+  const n = t.exec('vi').interactive;
+  assert.equal(n.name, '');
+  assert.match(run('vim /etc'), /каталоги/);
+  assert.equal(t.exec('vim -R web.yaml').interactive.readonly, true);
+  assert.equal(t.exec('view web.yaml').interactive.readonly, true);
+});
+
+test('kubectl edit открывает vim ($KUBE_EDITOR / $EDITOR — nano), временный файл только в памяти', () => {
+  const { run, t } = shell();
+  run('kubectl create deploy web --image=nginx:1.27');
+  const q = t.exec('kubectl edit deploy web').interactive;
+  assert.equal(q.type, 'edit');
+  assert.equal(q.editor, 'vim');
+  q.io.write(q.path, q.text);
+  const v = new K.Vim({ path: q.path, text: q.text, io: q.io, rows: 20, cols: 80 });
+  v.feed('/replicas<CR>w3<C-a>:wq<CR>');
+  assert.deepEqual(v.closed, { code: 0 });
+  assert.equal(q.save(q.io.read(q.path)).done, 'deployment.apps/web edited\n');
+  assert.match(run('kubectl get deploy web -o jsonpath={.spec.replicas}'), /^4/);
+  assert.doesNotMatch(run('ls /tmp'), /kubectl-edit/);
+  run('export KUBE_EDITOR=nano');
+  assert.equal(t.exec('kubectl edit deploy web').interactive.editor, 'nano');
 });
