@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 /**
- * Карта сайта для поисковиков: главная и готовые уроки на трёх языках со ссылками hreflang.
+ * Карта сайта для поисковиков: главная и готовые уроки на трёх языках со ссылками hreflang,
+ * книги подготовки к сертификации (cka/, cks/).
  *
  *   node tools/sitemap.mjs            # записать sitemap.xml
  *   node tools/sitemap.mjs --stdout   # вывести, не записывая (так его сверяет тест)
@@ -23,7 +24,7 @@ delete globalThis.document;
 const { LESSONS, TR } = globalThis.DV.course.source;
 
 const pre = (lang) => (lang === 'ru' ? '' : lang + '/');
-const groups = [{ ru: '', en: 'en/', uz: 'uz/' }];
+const groups = [{ ru: '', en: 'en/', uz: 'uz/' }, { ru: 'cka/' }, { ru: 'cks/' }, { ru: 'lab/' }]; // книги подготовки к сертификации и эмулятор — пока только по-русски
 for (const l of LESSONS.filter((x) => x.status === 'ready')) {
   const rel = 'lessons/lesson_' + l.id.replace('.', '_') + '/';
   const g = { ru: rel };
