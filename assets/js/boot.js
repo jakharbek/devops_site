@@ -4,11 +4,12 @@
  *   <script src="../../assets/js/boot.js" data-root="../../" data-scripts="lesson.js"></script>
  *
  * data-root    — путь к корню сайта от страницы;
- * data-page    — 'lesson' (по умолчанию), 'home' или 'doc' (страница-документ без записи в программе);
+ * data-page    — 'lesson' (по умолчанию), 'home', 'doc' (страница-документ без записи в программе)
+ *                или 'app' (страница-приложение, например эмулятор: после модулей вызывается DV.app.init());
  * data-scripts — скрипты страницы через запятую (подключаются после модулей сайта).
  *
  * Порядок: тема до первой отрисовки → аналитика и highlight.js с CDN (не блокируют сайт) →
- * модули сайта строго по порядку → DV.page.init() / DV.home.init().
+ * модули сайта строго по порядку → DV.page.init() / DV.home.init() / DV.app.init().
  * Без CDN сайт работает: код остаётся без подсветки.
  * ===================================================================================== */
 (function () {
@@ -46,7 +47,7 @@
 
   // 2) Аналитика (analytics.js сам решает, включаться ли) и подсветка кода с CDN
   script(root + 'assets/js/analytics.js');
-  if (page !== 'home') {
+  if (page !== 'home' && page !== 'app') {
     var cdn = 'https://cdnjs.cloudflare.com/ajax/libs/highlight.js/' + HLJS + '/';
     script(cdn + 'highlight.min.js', function (ok) {
       if (!ok) return;
@@ -88,7 +89,10 @@
         return;
       }
       if (page === 'home') window.DV.home.init();
-      else window.DV.page.init();
+      else if (page === 'app') {
+        if (window.DV.app) window.DV.app.init();
+        else console.error('[DV] страница-приложение не задала DV.app');
+      } else window.DV.page.init();
     };
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', go);
     else go();
