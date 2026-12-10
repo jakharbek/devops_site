@@ -293,6 +293,63 @@
 .ed-actions .b2 { background: var(--term-line); color: var(--term-fg); }
 .ed-actions .b2:hover { background: rgba(255, 255, 255, .14); }
 
+/* ---------- vim (движок K.Vim; экран рисует lab.js) ---------- */
+.lab-vim { position: fixed; inset: 0; z-index: 120; display: flex; align-items: stretch; justify-content: center; padding: 24px; background: rgba(0, 0, 0, .45); }
+.lab-vim[hidden] { display: none; }
+.vim-box { position: relative; display: flex; flex-direction: column; width: min(1100px, 100%); min-height: 0; border-radius: 4px; overflow: hidden; background: var(--term-bg); color: var(--term-fg); }
+.vim-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; padding: 8px 10px 8px 14px; border-bottom: 1px solid var(--term-line); font: 12.5px var(--mono); }
+.vim-head b { min-width: 0; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.vim-mode { color: var(--term-dim); white-space: nowrap; }
+.vim-tools { display: flex; flex-wrap: wrap; gap: 6px; margin-left: auto; }
+.vim-btn { height: 26px; padding: 0 9px; border: 0; border-radius: 4px; background: var(--term-line); color: var(--term-fg); font: 12px var(--mono); cursor: pointer; }
+.vim-btn:hover { background: rgba(255, 255, 255, .14); }
+.vim-btn:focus-visible, .vim-key:focus-visible { outline: 2px solid var(--term-ps); outline-offset: 1px; }
+.vim-screen { flex: 1; min-height: 0; padding: 8px 12px; overflow: hidden; font: 13.5px/1.45 var(--mono); font-variant-ligatures: none; white-space: pre; cursor: text; user-select: none; -webkit-user-select: none; }
+.vim-row { height: 1.45em; overflow: hidden; }
+.vim-row.cul { background: var(--term-line); }
+.vim-probe { display: inline-block; visibility: hidden; position: absolute; }
+.vim-in { position: absolute; left: 0; top: 0; width: 2px; height: 1.2em; margin: 0; padding: 0; border: 0; outline: 0; resize: none; overflow: hidden; opacity: 0; font-size: 16px; color: transparent; background: transparent; caret-color: transparent; pointer-events: none; }
+.v-cur { background: var(--term-fg); color: var(--term-bg); }
+.v-cur:empty::before { content: ' '; }
+.vim-screen[data-shape="bar"] .v-cur { background: none; color: inherit; box-shadow: inset 2px 0 0 var(--term-fg); }
+.vim-screen[data-shape="und"] .v-cur { background: none; color: inherit; box-shadow: inset 0 -2px 0 var(--term-fg); }
+.v-nr { color: var(--term-dim); }
+.v-nrc { color: var(--term-yellow); }
+.v-nt, .v-sp { color: var(--term-ps); }
+.v-vis { background: var(--term-sel); }
+.v-srch { background: var(--term-hl); }
+.v-inc { background: var(--term-yellow); color: var(--term-bg); }
+.v-mp { background: var(--term-sel); }
+.v-wild { background: var(--term-line); }
+.v-wsel { background: var(--term-yellow); color: var(--term-bg); }
+.v-intro { color: var(--term-dim); }
+.v-err, .v-warn { color: var(--term-red); }
+.v-q { color: var(--term-green); }
+.v-mode { font-weight: 600; }
+.v-hk, .v-ha { color: var(--term-cyan); }
+.v-hs { color: var(--term-green); }
+.v-hn, .v-hb, .v-hd { color: var(--term-yellow); }
+.v-hc { color: var(--term-ps); }
+.v-hp { color: var(--term-dim); }
+.vim-keys { display: flex; gap: 6px; padding: 6px 10px; overflow-x: auto; border-top: 1px solid var(--term-line); scrollbar-width: none; }
+.vim-key { flex: none; min-width: 34px; height: 28px; padding: 0 8px; border: 0; border-radius: 4px; background: var(--term-line); color: var(--term-fg); font: 12px var(--mono); cursor: pointer; }
+.vim-key:hover { background: rgba(255, 255, 255, .14); }
+.vim-key.on { background: var(--term-fg); color: var(--term-bg); }
+@media (min-width: 1281px) {
+  .assistant-open .lab-vim { right: var(--assistant-w); }
+}
+@media (max-width: 900px) {
+  .lab-vim { padding: 0; }
+  .vim-box { border-radius: 0; }
+  .vim-mode { display: none; }
+  .vim-head { padding: 6px 8px; }
+  .vim-head b { flex: 1 1 100%; }
+  .vim-tools { margin-left: 0; }
+  .vim-screen { padding: 6px 6px; font-size: 12.5px; }
+  .vim-keys { padding: 8px 8px calc(8px + env(safe-area-inset-bottom, 0px)); }
+  .vim-key { min-width: 40px; height: 36px; padding: 0 10px; font-size: 13px; }
+}
+
 .lab-noscript { padding: 40px; text-align: center; }
 
 /* ---------- узкий экран: одна панель за раз ---------- */

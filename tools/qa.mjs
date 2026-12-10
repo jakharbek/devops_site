@@ -183,16 +183,31 @@ for (const pg of pages) {
           await page.click('.lab-check');
           if (!(await page.waitForSelector('.lab-win', { timeout: 8000 }).catch(() => null))) report(pg, theme, width, 'эмулятор: решение задачи не засчитано');
           if (mobile) await page.click('.lab-switch [data-v="term"]');
-          await page.fill('.term-in', 'vim /root/qa.txt');
+          // настоящий vim: режимы, отступ YAML, yyp/u, :%s, :wq — клавишами, как в терминале
+          await page.fill('.term-in', 'vim qa.yaml');
           await page.press('.term-in', 'Enter');
-          await page.fill('.ed-text', 'qa\n');
-          await page.press('.ed-text', 'Escape');
-          await page.keyboard.type('wq');
+          if (!(await page.waitForSelector('.lab-vim:not([hidden])', { timeout: 4000 }).catch(() => null))) report(pg, theme, width, 'эмулятор: vim не открылся');
+          if (!/"qa\.yaml" \[New\]/.test(await page.textContent('.vim-screen'))) report(pg, theme, width, 'эмулятор: vim не показал «[New]»');
+          await page.keyboard.type('ikind: Pod');
           await page.keyboard.press('Enter');
+          await page.keyboard.type('metadata:');
+          await page.keyboard.press('Enter');
+          await page.keyboard.type('name: qa');
+          if (!/-- INSERT --/.test(await page.textContent('.vim-screen'))) report(pg, theme, width, 'эмулятор: vim не показал «-- INSERT --»');
+          await page.keyboard.press('Escape');
+          await page.keyboard.type('yypu:%s/qa/web/');
+          await page.keyboard.press('Enter');
+          if (!(await page.$('.vim-screen .v-hk'))) report(pg, theme, width, 'эмулятор: vim без подсветки YAML');
+          await cyr('vim');
+          if (shots) await page.screenshot({ path: path.join(shots, 'vim-' + pg.lang + '-' + theme + '-' + width + '.png') });
+          await page.keyboard.type(':wq');
+          await page.keyboard.press('Enter');
+          if (await page.isVisible('.lab-vim')) report(pg, theme, width, 'эмулятор: vim не закрылся после :wq');
+          await page.fill('.term-in', 'cat qa.yaml');
+          await page.press('.term-in', 'Enter');
+          if (!(await page.textContent('.term-out')).includes('kind: Pod\nmetadata:\n  name: web\n')) report(pg, theme, width, 'эмулятор: vim записал не то: ожидался YAML с отступом и заменой');
           await page.fill('.term-in', 'cat /root/qa.txt');
           await page.press('.term-in', 'Enter');
-          if (!/\nqa\n/.test(await page.textContent('.term-out'))) report(pg, theme, width, 'эмулятор: vim не сохранил файл');
-          if (await page.isVisible('.lab-ed')) report(pg, theme, width, 'эмулятор: редактор не закрылся');
           // Ctrl+R — обратный поиск по истории
           await page.focus('.term-in');
           await page.keyboard.press('Control+r');
