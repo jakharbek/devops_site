@@ -308,8 +308,29 @@ for (const pg of pages) {
             await page.click('.lab-step .st-actions .b1');
             if (await page.isVisible('.lab-step')) report(pg, theme, width, 'эмулятор: окно шага не закрылось после «Вставить и выполнить»');
             if (!/node02\s+Ready/.test(await page.textContent('.term-out'))) report(pg, theme, width, 'эмулятор: команда шага не выполнилась в терминале');
+            // история шагов: значок со счётчиком, запись с пометкой «выполнен», запись целиком, вставка, очистка
+            if ((await page.textContent('.term-hist .n')).trim() !== '1') report(pg, theme, width, 'эмулятор: у значка истории шагов нет счётчика');
+            await page.click('.term-hist');
+            if (!(await page.waitForSelector('.lab-step .sh-row', { timeout: 5000 }).catch(() => null))) report(pg, theme, width, 'эмулятор: история шагов пуста');
+            else {
+              if (!/Смотрим узлы кластера/.test(await page.textContent('.lab-step .sh-row')) || !/выполнен/.test(await page.textContent('.lab-step .sh-row'))) report(pg, theme, width, 'эмулятор: в истории нет шага с пометкой «выполнен»');
+              if (shots) await page.screenshot({ path: path.join(shots, pg.id + '-history-' + theme + '-' + width + '.png') });
+              await page.click('.lab-step .sh-row');
+              if (!/kubectl get nodes/.test(await page.textContent('.lab-step .st-cmd').catch(() => ''))) report(pg, theme, width, 'эмулятор: запись истории не открылась целиком');
+              await page.keyboard.press('Escape');
+              if (!(await page.$('.lab-step .sh-row'))) report(pg, theme, width, 'эмулятор: Esc в записи не вернул к списку истории');
+              await page.click('.lab-step .sh-row');
+              await page.click('.lab-step .st-actions .b2');
+              if (await page.isVisible('.lab-step') || (await page.inputValue('.term-in')) !== 'kubectl get nodes') report(pg, theme, width, 'эмулятор: «Вставить в терминал» из истории не вставил команду');
+              await page.keyboard.press('Alt+Shift+N');
+              if (!(await page.waitForSelector('.lab-step:not([hidden]) .sh-row', { timeout: 3000 }).catch(() => null))) report(pg, theme, width, 'эмулятор: Alt+Shift+N не открыл историю');
+              await page.click('.lab-step .st-actions button:has-text("Очистить историю")');
+              await page.click('.lab-step .st-actions button:has-text("Да, очистить")');
+              if (!(await page.$('.lab-step .sh-empty'))) report(pg, theme, width, 'эмулятор: история шагов не очистилась');
+              await page.keyboard.press('Escape');
+            }
           }
-          await page.evaluate(() => { localStorage.removeItem('dv:lab:orders'); localStorage.removeItem('dv:lab:checkmode'); localStorage.removeItem('dv:lab:list'); });
+          await page.evaluate(() => { localStorage.removeItem('dv:lab:orders'); localStorage.removeItem('dv:lab:steps'); localStorage.removeItem('dv:lab:checkmode'); localStorage.removeItem('dv:lab:list'); });
         }
         if (r.quiz) {
           await page.click('.quiz .quiz-opt');

@@ -351,3 +351,46 @@ test('«Следующий шаг»: разбор ответа ИИ, пробн�
   const m = G.stepMessages({ ctx: 'x'.repeat(30000), solution: Array.from({ length: 40 }, () => 'y'.repeat(200)), exam: true, prev: Array.from({ length: 20 }, () => ({ title: 't'.repeat(300), commands: ['z'.repeat(900)] })), fix: 'f'.repeat(9000) });
   assert.ok(m.reduce((n, x) => n + x.content.length, 0) + JSON.stringify(G.STEP_SCHEMA).length < 22000, 'запрос шага в пределах лимита');
 });
+
+test('История «Следующего шага»: запись, чистка, порядок для ИИ, поиск, файл', () => {
+  const G = K.gen;
+  const step = { done: false, title: 'Посмотреть узлы', why: 'Сначала — что есть.', commands: ['$ kubectl get nodes'], what: '', expect: 'Три узла', caution: '', after: '' };
+  const dry = { ok: true, problems: [], runs: [{ cmd: 'kubectl get nodes', out: 'x'.repeat(5000), err: '' }] };
+  const a = G.stepRecord(G.parseStep(JSON.stringify(step)), dry, { key: 't1', task: 't1', taskTitle: 'Задача 1' }, { at: 1000, rnd: 0.1 });
+  assert.equal(a.key, 't1');
+  assert.deepEqual(a.step.commands, ['kubectl get nodes']);
+  assert.ok(a.dry.runs[0].out.length <= G.STEP_HIST.out, 'вывод пробы обрезан');
+  assert.deepEqual(a.used, []);
+  const b = G.stepRecord(Object.assign({}, step, { title: 'Создать ConfigMap', commands: ['kubectl create configmap app --from-literal=mode=prod'] }), null, { key: 't1', task: 't1', taskTitle: 'Задача 1' }, { at: 2000, rnd: 0.2 });
+  const x = G.stepRecord(Object.assign({}, step, { title: 'Экзамен' }), null, { key: 'exam-5-0', task: 't9', taskTitle: 'Вопрос', exam: true, q: 0, of: 8 }, { at: 3000, rnd: 0.3 });
+  b.replaced = true;
+  const c2 = G.stepRecord(Object.assign({}, step, { title: 'Проверить' }), null, { key: 't1', task: 't1', taskTitle: 'Задача 1' }, { at: 4000, rnd: 0.4 });
+  // из localStorage: чужие и битые записи отбрасываются, поля обрезаются, порядок — по времени
+  const raw = JSON.parse(JSON.stringify([c2, x, a, b, null, 5, { step: { commands: [] } }, { step: { commands: [7, 'ls'], title: 9 }, used: ['run', 'hack'], at: 500 }]));
+  const list = G.stepClean(raw);
+  assert.equal(list.length, 5);
+  assert.deepEqual(list.map((e) => e.at), [500, 1000, 2000, 3000, 4000]);
+  assert.deepEqual(list[0].used, ['run']);
+  assert.deepEqual(list[0].step.commands, ['ls']);
+  assert.equal(list[0].step.title, '');
+  assert.deepEqual(G.stepClean({}), []);
+  // ИИ получает прежние шаги своей задачи, без заменённых «Другим вариантом»
+  assert.deepEqual(G.stepPrev(list, 't1').map((p) => p.title), ['Посмотреть узлы', 'Проверить']);
+  assert.deepEqual(G.stepPrev(list, 'exam-5-0').map((p) => p.title), ['Экзамен']);
+  // поиск — по всем словам, без учёта регистра, и по командам
+  assert.deepEqual(G.stepFind(list, 'CONFIGMAP prod').map((e) => e.step.title), ['Создать ConfigMap']);
+  assert.equal(G.stepFind(list, '').length, 5);
+  assert.equal(G.stepFind(list, 'нет-такого').length, 0);
+  // ограничение по числу записей
+  const many = Array.from({ length: G.STEP_HIST.max + 30 }, (_, i) => Object.assign({}, a, { id: 'i' + i, at: i }));
+  const trimmed = G.stepTrim(many);
+  assert.equal(trimmed.length, G.STEP_HIST.max);
+  assert.equal(trimmed[0].at, 30, 'уходят старые');
+  // файл Markdown: группы по задачам, команды блоком bash, пометка заменённого
+  const md = G.stepMarkdown(list);
+  assert.match(md, /^# История «Следующего шага»/);
+  assert.match(md, /## Задача 1/);
+  assert.match(md, /## Экзамен, вопрос 1 из 8: Вопрос/);
+  assert.match(md, /```bash\nkubectl get nodes\n```/);
+  assert.match(md, /Создать ConfigMap — .*\(заменён другим вариантом\)/);
+});

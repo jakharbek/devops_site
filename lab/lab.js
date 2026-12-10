@@ -639,13 +639,13 @@
     const active = cur.task === t.id;
     const d = done()[t.id];
     const card = H('div', { class: 'lab-card' });
-    card.append(
+    card.append(...[
       back(),
       H('div', { class: 'lab-meta' }, t.ai ? H('span', { class: 'kicker' }, 'Задача от ИИ · ' + TRACK[t.track]) : chapterLink(t) || H('span', { class: 'kicker' }, 'Практика'), H('span', null, '~' + t.minutes + ' мин'), stars(t.level)),
       t.ai && t.topic ? H('p', { class: 'lab-topic' }, t.topic) : null,
       H('h1', null, t.title),
       H('div', { class: 'lab-story', html: t.story })
-    );
+    ].filter(Boolean)); // native append пишет null текстом
     if (d) card.appendChild(H('p', { class: 'lab-solved' }, DV.ui.icon('check'), 'Решена' + (d.ms ? ' за ' + fmtDur(d.ms) : '') + (d.hints ? ', подсказок: ' + d.hints : '') + (d.solution ? ', с решением' : '')));
     if (!active) {
       card.appendChild(H('div', { class: 'lab-actions' },
@@ -1206,15 +1206,54 @@
    * следующий шаг (ИИ видит, что уже сделано: команды, вывод, кластер, прежние шаги).
    * На экзамене шаг доступен, но это помощь: вопрос отмечается в итоге и истории.
    * ================================================================================= */
-  const stepS = { busy: false, abort: null, t0: 0, phase: '', data: null, dry: null, err: null, fixed: false, ret: null };
-  const stepLog = new Map(); // ключ контекста (задача / вопрос экзамена) → [{title, commands}]
+  const STEPS_KEY = 'lab:steps'; // история ответов «Следующего шага» (K.gen.stepRecord)
+  const stepS = { busy: false, abort: null, t0: 0, phase: '', data: null, dry: null, err: null, fixed: false, entry: null, ret: null, view: 'step' };
+  // история: все ответы ИИ, по задачам; filter — эта задача или все; open — открытая запись
+  const histS = { filter: null, q: '', open: null, clear: false, focus: null };
+  let steps = G.stepClean(DV.storage.get(STEPS_KEY, []));
+  function saveSteps() {
+    steps = G.stepTrim(steps);
+    if (!DV.storage.set(STEPS_KEY, steps)) {
+      // хранилище переполнено — отдаём старую половину истории, но не новые шаги
+      steps = steps.slice(Math.floor(steps.length / 2));
+      DV.storage.set(STEPS_KEY, steps);
+    }
+    histBadge();
+  }
+  function histBadge() {
+    if (!E.histBtn) return;
+    const n = steps.length;
+    E.histN.textContent = n ? String(n > 99 ? '99+' : n) : '';
+    E.histN.hidden = !n;
+    E.histBtn.title = 'История шагов: ' + (n ? n + ' ' + G.plural(n, 'ответ', 'ответа', 'ответов') + ' ИИ' : 'пока пусто') + ' (Alt+Shift+N)';
+  }
+  /** Ученик что-то сделал с шагом — отмечаем в истории (выполнен / вставлен / скопирован). */
+  function stepUsed(entry, how) {
+    if (!entry) return;
+    const e = steps.find((x) => x.id === entry.id) || entry;
+    if (!e.used.includes(how)) e.used.push(how);
+    saveSteps();
+  }
   function stepOpen() {
     if (editor) return;
-    stepS.ret = doc.activeElement;
+    if (E.step.hidden) stepS.ret = doc.activeElement;
+    stepS.view = 'step';
     E.step.hidden = false;
     doc.documentElement.classList.add('lab-stepping');
     if (!stepS.busy) stepRequest();
     else stepRender();
+  }
+  /** Открыть историю шагов (из терминала, из окна шага или Alt+Shift+N). */
+  function histOpen(id) {
+    if (editor) return;
+    if (E.step.hidden) stepS.ret = doc.activeElement;
+    stepS.view = 'hist';
+    histS.open = id || null;
+    histS.clear = false;
+    if (!histS.filter) histS.filter = 'auto';
+    E.step.hidden = false;
+    doc.documentElement.classList.add('lab-stepping');
+    stepRender();
   }
   function stepClose() {
     if (E.step.hidden) return;
@@ -1225,7 +1264,7 @@
   }
   function stepPhase(text) {
     stepS.phase = text;
-    if (!E.step.hidden) stepRender();
+    if (!E.step.hidden && stepS.view === 'step') stepRender();
   }
   async function stepRequest() {
     stepS.busy = true;
@@ -1234,6 +1273,7 @@
     stepS.dry = null;
     stepS.err = null;
     stepS.fixed = false;
+    stepS.entry = null;
     stepS.abort = new AbortController();
     const signal = stepS.abort.signal;
     stepPhase('Проверяю, запущен ли ИИ-наставник…');
@@ -1244,7 +1284,7 @@
       const ctx = context();
       const t = cur.task ? byId(cur.task) : null;
       const ex = examOn();
-      const prev = stepLog.get(ctx.key) || [];
+      const prev = G.stepPrev(steps, ctx.key, 6);
       const ask = async (fix) => G.parseStep(await DV.assistant.complete(G.stepMessages({ ctx: ctx.text, solution: t ? t.solution : null, exam: ex, prev, fix }), { jsonSchema: G.STEP_SCHEMA, signal }));
       stepPhase('ИИ разбирает, что уже сделано, и готовит следующий шаг…');
       let step = await ask();
@@ -1268,7 +1308,11 @@
       }
       stepS.data = step;
       stepS.dry = dry;
-      stepLog.set(ctx.key, prev.concat([{ title: step.title, commands: step.commands }]).slice(-10));
+      // в историю — каждый ответ: задача, время, проба, что ученик с ним сделал
+      const entry = G.stepRecord(step, dry, { key: ctx.key, task: cur.task, taskTitle: t ? t.title : 'Свободный режим', exam: ex, q: ex ? exam.at || 0 : null, of: ex ? exam.ids.length : null }, { fixed: stepS.fixed });
+      steps.push(entry);
+      stepS.entry = entry;
+      saveSteps();
       if (ex) {
         const id = exam.ids[exam.at];
         exam.helped = exam.helped || {};
@@ -1284,14 +1328,14 @@
     } finally {
       stepS.busy = false;
       stepS.abort = null;
-      if (!E.step.hidden) stepRender();
+      if (!E.step.hidden && stepS.view === 'step') stepRender();
     }
   }
-  /** Вставить команды шага: paste — в строку ввода, run — сразу выполнить. */
-  function stepApply(mode) {
-    const d = stepS.data;
-    if (!d || !d.commands.length) return;
-    const text = d.commands.join('\n');
+  /** Вставить команды: paste — в строку ввода, run — сразу выполнить. entry — запись истории. */
+  function stepApply(mode, cmds, entry) {
+    if (!cmds || !cmds.length) return;
+    const text = cmds.join('\n');
+    stepUsed(entry, mode === 'run' ? 'run' : 'paste');
     stepClose();
     if (mode === 'run') {
       E.input.value = '';
@@ -1304,11 +1348,53 @@
     E.input.focus();
     scrollDown();
   }
+  async function stepCopy(cmds, entry) {
+    const ok = await DV.ui.copyText(cmds.join('\n'));
+    if (ok) stepUsed(entry, 'copy');
+    DV.ui.toast(ok ? 'Команды скопированы' : 'Не удалось скопировать');
+    if (ok && stepS.view === 'hist') stepRender();
+  }
+  /** Содержимое шага — одно для свежего ответа и для записи истории. */
+  function stepContent(d, dry, fixed) {
+    const rich = (t) => H('div', { class: 'st-rich', html: G.richHtml(t) });
+    const out = [];
+    if (d.done) out.push(H('p', { class: 'st-done' }, DV.ui.icon('check'), 'Похоже, задача уже решена — шаг ниже только проверяет это.'));
+    if (d.why) out.push(H('section', null, H('h3', null, 'Зачем этот шаг'), rich(d.why)));
+    if (d.commands.length) {
+      const cmds = H('div', { class: 'st-cmds' });
+      for (const cmd of d.commands) cmds.appendChild(H('pre', { class: 'st-cmd' }, H('span', { class: 'ps', 'aria-hidden': 'true' }, '$ '), cmd));
+      out.push(H('section', null, H('h3', null, d.commands.length > 1 ? 'Команды (' + d.commands.length + ', по порядку)' : 'Команда'), cmds));
+    }
+    if (d.what) out.push(H('section', null, H('h3', null, 'Что делает команда'), rich(d.what)));
+    if (d.expect) out.push(H('section', null, H('h3', null, 'Что вы увидите'), rich(d.expect)));
+    if (d.caution) out.push(H('div', { class: 'st-caution' }, H('b', null, 'Осторожно'), rich(d.caution)));
+    if (dry && dry.runs.length) {
+      const det = H('details', { class: 'st-dry' + (dry.ok ? ' ok' : ' bad') },
+        H('summary', null, dry.ok ? 'Эмулятор попробовал шаг на копии кластера: команды выполняются' + (fixed ? ' (ИИ исправил шаг после пробы)' : '') : 'Эмулятор на копии кластера: ' + dry.problems.join('; ')));
+      for (const r of dry.runs) det.appendChild(H('pre', { class: 'st-out' }, '$ ' + r.cmd + '\n' + (((r.out || '') + (r.err || '')).trim() || '(вывода нет)')));
+      out.push(det);
+    }
+    if (d.after) out.push(H('p', { class: 'lab-note st-after' }, H('b', null, 'Дальше: '), d.after));
+    return out;
+  }
+  /** Каркас окна: шапка, тело, кнопки; фокус — на главную кнопку или на заданный элемент. */
+  function stepFrame(head, body, acts, focus) {
+    E.step.replaceChildren(H('div', { class: 'st-box' + (stepS.view === 'hist' ? ' st-hist' : '') },
+      H('header', { class: 'st-head' + (head.tool ? ' has-tool' : '') },
+        head.back || null,
+        H('span', { class: 'kicker' }, head.kicker),
+        H('h2', { id: 'lab-step-title' }, head.title),
+        head.sub ? H('small', null, head.sub) : null,
+        head.tool || null,
+        H('button', { type: 'button', class: 'icon-btn st-x', title: 'Закрыть (Esc)', 'aria-label': 'Закрыть', onclick: () => stepClose() }, '×')),
+      body, acts));
+    const f = focus || acts.querySelector('.b1') || acts.lastChild;
+    if (f) f.focus();
+  }
   function stepRender() {
-    const box = E.step;
+    if (stepS.view === 'hist') return histRender();
     const ex = examOn();
     const d = stepS.data;
-    const rich = (t) => H('div', { class: 'st-rich', html: G.richHtml(t) });
     const body = H('div', { class: 'st-body' });
     const t = cur.task ? byId(cur.task) : null;
     if (ex) body.appendChild(H('p', { class: 'lab-warn' }, 'Идёт пробный экзамен. Шаг от ИИ — это помощь: вопрос будет отмечен в итоге «с помощью ИИ». Баллы считаются как обычно — по кластеру.'));
@@ -1324,44 +1410,177 @@
       body.appendChild(H('div', { class: 'lab-omsg-box ' + m.kind }, H('b', null, m.title), m.text ? H('p', null, m.text) : null,
         m.offline ? H('div', { class: 'lab-actions' }, DV.ui.button('Как запустить ИИ-наставника', { small: true, onclick: () => { stepClose(); DV.assistant && DV.assistant.open(null); } })) : null));
     } else if (d) {
-      if (d.done) body.appendChild(H('p', { class: 'st-done' }, DV.ui.icon('check'), 'Похоже, задача уже решена — шаг ниже только проверяет это.'));
-      body.appendChild(H('section', null, H('h3', null, 'Зачем этот шаг'), rich(d.why)));
-      if (d.commands.length) {
-        const cmds = H('div', { class: 'st-cmds' });
-        for (const cmd of d.commands) cmds.appendChild(H('pre', { class: 'st-cmd' }, H('span', { class: 'ps', 'aria-hidden': 'true' }, '$ '), cmd));
-        body.appendChild(H('section', null, H('h3', null, d.commands.length > 1 ? 'Команды (' + d.commands.length + ', по порядку)' : 'Команда'), cmds));
-      }
-      if (d.what) body.appendChild(H('section', null, H('h3', null, 'Что делает команда'), rich(d.what)));
-      if (d.expect) body.appendChild(H('section', null, H('h3', null, 'Что вы увидите'), rich(d.expect)));
-      if (d.caution) body.appendChild(H('div', { class: 'st-caution' }, H('b', null, 'Осторожно'), rich(d.caution)));
-      const dry = stepS.dry;
-      if (dry && dry.runs.length) {
-        const det = H('details', { class: 'st-dry' + (dry.ok ? ' ok' : ' bad') },
-          H('summary', null, dry.ok ? 'Эмулятор попробовал шаг на копии кластера: команды выполняются' + (stepS.fixed ? ' (ИИ исправил шаг после пробы)' : '') : 'Эмулятор на копии кластера: ' + dry.problems.join('; ')));
-        for (const r of dry.runs) det.appendChild(H('pre', { class: 'st-out' }, '$ ' + r.cmd + '\n' + ((r.out + r.err).trim() || '(вывода нет)')));
-        body.appendChild(det);
-      }
-      if (d.after) body.appendChild(H('p', { class: 'lab-note st-after' }, H('b', null, 'Дальше: '), d.after));
+      body.append(...stepContent(d, stepS.dry, stepS.fixed));
     }
     const acts = H('div', { class: 'st-actions' });
     if (d && d.commands.length && !stepS.busy) {
-      acts.appendChild(DV.ui.button('Вставить и выполнить', { kind: 'primary', icon: 'terminal', title: 'Ctrl+Enter', onclick: () => stepApply('run') }));
-      acts.appendChild(DV.ui.button('Вставить в терминал', { onclick: () => stepApply('paste') }));
-      acts.appendChild(DV.ui.button('Скопировать', { icon: 'copy', onclick: async () => DV.ui.toast((await DV.ui.copyText(d.commands.join('\n'))) ? 'Команды скопированы' : 'Не удалось скопировать') }));
+      acts.appendChild(DV.ui.button('Вставить и выполнить', { kind: 'primary', icon: 'terminal', title: 'Ctrl+Enter', onclick: () => stepApply('run', d.commands, stepS.entry) }));
+      acts.appendChild(DV.ui.button('Вставить в терминал', { onclick: () => stepApply('paste', d.commands, stepS.entry) }));
+      acts.appendChild(DV.ui.button('Скопировать', { icon: 'copy', onclick: () => stepCopy(d.commands, stepS.entry) }));
     }
     if (d && d.done && t && !ex && !stepS.busy) acts.appendChild(DV.ui.button('Проверить задачу', { icon: 'check', onclick: () => { stepClose(); check(t); } }));
-    if (!stepS.busy && (d || stepS.err)) acts.appendChild(DV.ui.button(d ? 'Другой вариант' : 'Ещё раз', { icon: 'reset', onclick: () => { if (d) stepLog.set(context().key, (stepLog.get(context().key) || []).slice(0, -1)); stepRequest(); } }));
+    if (!stepS.busy && (d || stepS.err)) {
+      acts.appendChild(DV.ui.button(d ? 'Другой вариант' : 'Ещё раз', { icon: 'reset', onclick: () => {
+        // заменённый шаг остаётся в истории (с пометкой), но ИИ его больше не считает сделанным
+        if (d && stepS.entry) {
+          stepS.entry.replaced = true;
+          saveSteps();
+        }
+        stepRequest();
+      } }));
+    }
     acts.appendChild(DV.ui.button('Закрыть', { onclick: () => stepClose() }));
     const where = t ? (ex ? 'Вопрос ' + (exam.at + 1) + ' из ' + exam.ids.length + ' · ' : '') + t.title : 'Свободный режим';
-    box.replaceChildren(H('div', { class: 'st-box' },
-      H('header', { class: 'st-head' },
-        H('span', { class: 'kicker' }, 'Следующий шаг · ИИ-наставник' + (ex ? ' · экзамен' : '')),
-        H('h2', { id: 'lab-step-title' }, d ? d.title : stepS.busy ? 'Готовлю следующий шаг' : stepS.err ? stepS.err.title : 'Следующий шаг'),
-        H('small', null, where),
-        H('button', { type: 'button', class: 'icon-btn st-x', title: 'Закрыть (Esc)', 'aria-label': 'Закрыть', onclick: () => stepClose() }, '×')),
-      body, acts));
-    const first = acts.querySelector('.b1') || acts.lastChild;
-    if (first && !stepS.busy) first.focus();
+    const tool = steps.length && !stepS.busy ? H('button', { type: 'button', class: 'st-tool', title: 'Все ответы «Следующего шага» (Alt+Shift+N)', onclick: () => histOpen() }, DV.ui.icon('history'), 'История', H('span', { class: 'n' }, String(steps.length))) : null;
+    stepFrame({ tool, kicker: 'Следующий шаг · ИИ-наставник' + (ex ? ' · экзамен' : ''), title: d ? d.title : stepS.busy ? 'Готовлю следующий шаг' : stepS.err ? stepS.err.title : 'Следующий шаг', sub: where }, body, acts, stepS.busy ? acts.lastChild : null);
+  }
+
+  /* ---- История шагов: список по задачам, поиск, запись целиком, повтор, файл ---- */
+  const stepWhen = (at) => {
+    const d = new Date(at);
+    const now = new Date();
+    const hm = d.toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' });
+    if (d.toDateString() === now.toDateString()) return 'сегодня, ' + hm;
+    const y = new Date(now);
+    y.setDate(now.getDate() - 1);
+    if (d.toDateString() === y.toDateString()) return 'вчера, ' + hm;
+    return d.toLocaleDateString('ru-RU', { day: 'numeric', month: 'long', year: d.getFullYear() === now.getFullYear() ? undefined : 'numeric' }) + ', ' + hm;
+  };
+  const groupTitle = (e) => (e.exam ? 'Экзамен · вопрос ' + ((e.q || 0) + 1) + (e.of ? ' из ' + e.of : '') + ' · ' : '') + e.taskTitle;
+  const USED_TEXT = { run: 'выполнен', paste: 'вставлен', copy: 'скопирован' };
+  function histTags(e) {
+    const tags = [];
+    for (const u of ['run', 'paste', 'copy']) if (e.used.includes(u)) tags.push(H('span', { class: 'sh-tag ok' }, USED_TEXT[u]));
+    if (e.step.done) tags.push(H('span', { class: 'sh-tag ok' }, 'задача решена'));
+    if (e.replaced) tags.push(H('span', { class: 'sh-tag' }, 'заменён другим вариантом'));
+    if (e.dry && !e.dry.ok) tags.push(H('span', { class: 'sh-tag warm' }, 'проба: есть замечания'));
+    if (e.exam) tags.push(H('span', { class: 'sh-tag warm' }, 'экзамен'));
+    return tags;
+  }
+  function histDownload() {
+    const md = G.stepMarkdown(steps);
+    const url = URL.createObjectURL(new Blob([md], { type: 'text/markdown;charset=utf-8' }));
+    const a = H('a', { href: url, download: 'devops-lab-next-steps-' + new Date().toISOString().slice(0, 10) + '.md' });
+    doc.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    DV.ui.toast('История сохранена в файл Markdown');
+  }
+  function histRender() {
+    const key = context().key;
+    const e = histS.open ? steps.find((x) => x.id === histS.open) : null;
+    if (e) return histEntry(e, key);
+    histS.open = null;
+    // на идущем экзамене — только шаги этого экзамена: остальная история (с решениями) откроется после него
+    const ex = examOn();
+    const base = ex ? steps.filter((x) => x.key.startsWith('exam-' + exam.started + '-')) : steps;
+    const mine = base.filter((x) => x.key === key);
+    if (histS.filter === 'auto') histS.filter = mine.length ? 'task' : 'all';
+    if (histS.filter === 'task' && !mine.length) histS.filter = 'all';
+    const pool = histS.filter === 'task' ? mine : base;
+    const found = G.stepFind(pool, histS.q);
+    const body = H('div', { class: 'st-body' });
+
+    const seg = H('div', { class: 'sh-seg', role: 'tablist', 'aria-label': 'Какие шаги показать' });
+    for (const [k, label, n] of [['task', ex ? 'Этот вопрос' : 'Эта задача', mine.length], ['all', ex ? 'Весь экзамен' : 'Все задачи', base.length]]) {
+      seg.appendChild(H('button', { type: 'button', role: 'tab', 'aria-selected': String(histS.filter === k), disabled: k === 'task' && !mine.length ? true : null,
+        onclick: () => { histS.filter = k; stepRender(); } }, label, H('span', { class: 'n' }, String(n))));
+    }
+    const search = H('input', { type: 'search', class: 'sh-q', placeholder: 'Поиск: команда, ресурс, слово…', 'aria-label': 'Поиск по истории шагов' });
+    search.value = histS.q;
+    search.addEventListener('input', () => {
+      histS.q = search.value;
+      histS.focus = 'q';
+      const pos = search.selectionStart;
+      stepRender();
+      const q = E.step.querySelector('.sh-q');
+      if (q) {
+        q.focus();
+        q.setSelectionRange(pos, pos);
+      }
+    });
+    if (ex) body.appendChild(H('p', { class: 'lab-note' }, 'Идёт пробный экзамен: здесь только шаги этого экзамена. Вся остальная история откроется после него.'));
+    if (base.length) body.appendChild(H('div', { class: 'sh-tools' }, seg, search));
+
+    if (!base.length) {
+      body.appendChild(H('div', { class: 'sh-empty' },
+        DV.ui.icon('history'),
+        H('b', null, ex ? 'На этом экзамене шагов от ИИ не было' : 'Пока нет ни одного шага'),
+        H('p', null, 'Нажмите «Следующий шаг» в шапке терминала (Alt+N) — каждый ответ ИИ появится здесь целиком: зачем шаг, команды, что они делают, что вы увидите. Из истории шаг можно снова вставить или выполнить.')));
+    } else if (!found.length) {
+      body.appendChild(H('p', { class: 'sh-none' }, histS.q ? 'По запросу «' + histS.q.trim() + '» ничего не нашлось.' : 'В этой задаче шагов пока нет.'));
+    } else {
+      // группы — по задачам (вопросам экзамена), свежие сверху; внутри — по порядку, как шло решение
+      const groups = new Map();
+      for (const x of found) {
+        if (!groups.has(x.key)) groups.set(x.key, []);
+        groups.get(x.key).push(x);
+      }
+      const order = [...groups.entries()].sort((a, b) => b[1][b[1].length - 1].at - a[1][a[1].length - 1].at);
+      for (const [k, items] of order) {
+        const all = steps.filter((x) => x.key === k);
+        const g = H('section', { class: 'sh-group' + (k === key ? ' cur' : '') },
+          H('h3', null, H('span', null, groupTitle(items[0])), k === key ? H('span', { class: 'sh-here' }, 'сейчас') : null, H('span', { class: 'sh-cnt' }, items.length === all.length ? all.length + ' ' + G.plural(all.length, 'шаг', 'шага', 'шагов') : items.length + ' из ' + all.length)));
+        const ol = H('ol', { class: 'sh-list' });
+        for (const x of items) {
+          const n = all.indexOf(x) + 1;
+          ol.appendChild(H('li', null, H('button', { type: 'button', class: 'sh-row' + (x.replaced ? ' replaced' : ''), 'data-id': x.id, onclick: () => { histS.open = x.id; stepRender(); } },
+            H('span', { class: 'sh-num' }, String(n)),
+            H('span', { class: 'sh-main' },
+              H('b', null, x.step.title || 'Шаг'),
+              x.step.commands.length ? H('code', null, '$ ' + x.step.commands[0].split('\n')[0] + (x.step.commands.length > 1 || x.step.commands[0].includes('\n') ? ' …' : '')) : null,
+              H('span', { class: 'sh-meta' }, H('span', null, stepWhen(x.at)), ...histTags(x))),
+            H('span', { class: 'sh-go', 'aria-hidden': 'true' }, DV.ui.icon('arrow')))));
+        }
+        g.appendChild(ol);
+        body.appendChild(g);
+      }
+    }
+
+    const acts = H('div', { class: 'st-actions' });
+    if (histS.clear) {
+      acts.appendChild(H('span', { class: 'sh-confirm' }, 'Удалить все ' + steps.length + ' ' + G.plural(steps.length, 'шаг', 'шага', 'шагов') + ' из истории?'));
+      acts.appendChild(DV.ui.button('Да, очистить', { kind: 'primary', onclick: () => { steps = []; saveSteps(); histS.clear = false; histS.q = ''; DV.ui.toast('История шагов очищена'); stepRender(); } }));
+      acts.appendChild(DV.ui.button('Отмена', { onclick: () => { histS.clear = false; stepRender(); } }));
+    } else {
+      acts.appendChild(DV.ui.button('Следующий шаг', { kind: 'primary', icon: 'arrow', title: 'Alt+N', onclick: () => stepOpen() }));
+      if (steps.length && !ex) {
+        acts.appendChild(DV.ui.button('Скачать (.md)', { icon: 'file', title: 'Вся история одним файлом Markdown', onclick: histDownload }));
+        acts.appendChild(DV.ui.button('Очистить историю', { onclick: () => { histS.clear = true; stepRender(); } }));
+      }
+      acts.appendChild(DV.ui.button('Закрыть', { onclick: () => stepClose() }));
+    }
+    const sub = steps.length ? steps.length + ' ' + G.plural(steps.length, 'ответ', 'ответа', 'ответов') + ' ИИ · хранятся в этом браузере, последние ' + G.STEP_HIST.max : 'Ответы ИИ хранятся в этом браузере';
+    const want = histS.focus;
+    histS.focus = null;
+    const focus = want === 'q' ? search : want ? body.querySelector('.sh-row[data-id="' + want + '"]') : body.querySelector('.sh-row') || acts.querySelector('.b1');
+    stepFrame({ kicker: 'История шагов · ИИ-наставник', title: 'Все ответы «Следующего шага»', sub }, body, acts, focus);
+  }
+  /** Одна запись истории целиком: тот же вид, что у свежего шага, и те же кнопки. */
+  function histEntry(e, key) {
+    const all = steps.filter((x) => x.key === e.key);
+    const n = all.indexOf(e);
+    const body = H('div', { class: 'st-body' });
+    const del = H('button', { type: 'button', class: 'sh-del', title: 'Удалить этот шаг из истории', onclick: () => { steps = steps.filter((x) => x.id !== e.id); saveSteps(); histS.open = null; DV.ui.toast('Шаг удалён из истории'); stepRender(); } }, 'Удалить');
+    const meta = H('p', { class: 'sh-meta sh-meta-top' }, H('span', null, 'Шаг ' + (n + 1) + ' из ' + all.length + ' · ' + stepWhen(e.at)), ...histTags(e), del);
+    body.appendChild(meta);
+    if (e.key !== key) body.appendChild(H('p', { class: 'lab-warn' }, 'Этот шаг ИИ составил для другой задачи' + (e.exam ? ' (вопрос пробного экзамена)' : '') + '. Перед выполнением убедитесь, что он подходит к текущему кластеру.'));
+    else if (n < all.length - 1) body.appendChild(H('p', { class: 'lab-note' }, 'Это не последний шаг задачи: после него были ещё ' + (all.length - 1 - n) + '. Повторное выполнение может ничего не изменить или дать ошибку «уже существует».'));
+    body.append(...stepContent(e.step, e.dry, e.fixed));
+    const nav = H('div', { class: 'sh-nav' });
+    if (n > 0) nav.appendChild(H('button', { type: 'button', class: 'lab-mini', onclick: () => { histS.open = all[n - 1].id; stepRender(); } }, '‹ Шаг ' + n));
+    if (n < all.length - 1) nav.appendChild(H('button', { type: 'button', class: 'lab-mini next', onclick: () => { histS.open = all[n + 1].id; stepRender(); } }, 'Шаг ' + (n + 2) + ' ›'));
+    if (nav.childNodes.length) body.appendChild(nav);
+    const acts = H('div', { class: 'st-actions' });
+    if (e.step.commands.length) {
+      acts.appendChild(DV.ui.button('Вставить и выполнить', { kind: 'primary', icon: 'terminal', title: 'Ctrl+Enter', onclick: () => stepApply('run', e.step.commands, e) }));
+      acts.appendChild(DV.ui.button('Вставить в терминал', { onclick: () => stepApply('paste', e.step.commands, e) }));
+      acts.appendChild(DV.ui.button('Скопировать', { icon: 'copy', onclick: () => stepCopy(e.step.commands, e) }));
+    }
+    acts.appendChild(DV.ui.button('Закрыть', { onclick: () => stepClose() }));
+    const back = H('button', { type: 'button', class: 'st-back', title: 'Esc', onclick: () => { histS.open = null; histS.focus = e.id; stepRender(); } }, '‹ Вся история');
+    stepFrame({ back, kicker: 'История шагов · ' + groupTitle(e), title: e.step.title || 'Шаг', sub: null }, body, acts);
   }
 
   /* =================================================================================
@@ -1992,6 +2211,7 @@
         E.timer = H('span', { class: 'term-timer', role: 'timer', 'aria-label': 'Осталось времени экзамена', hidden: true }),
         H('span', { class: 'term-tools' },
           E.stepBtn = H('button', { type: 'button', class: 'term-btn term-step', title: 'ИИ предложит и объяснит следующее действие, команду можно вставить в терминал (Alt+N)', onclick: () => stepOpen() }, DV.ui.icon('arrow'), H('span', { class: 'full' }, 'Следующий шаг'), H('span', { class: 'short' }, 'Шаг')),
+          E.histBtn = H('button', { type: 'button', class: 'term-btn term-hist', 'aria-label': 'История шагов', onclick: () => histOpen() }, DV.ui.icon('history'), E.histN = H('span', { class: 'n', hidden: true })),
           H('button', { type: 'button', class: 'term-btn', title: 'Очистить экран (Ctrl+L)', onclick: () => { clearScreen(); E.input.focus(); } }, 'clear'))),
       E.screen,
       keys);
@@ -2049,18 +2269,33 @@
     E.step.addEventListener('keydown', (e) => {
       if (e.key === 'Escape') {
         e.preventDefault();
-        stepClose();
-      } else if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && stepS.data && stepS.data.commands.length) {
-        e.preventDefault();
-        stepApply('run');
+        if (stepS.view === 'hist' && histS.clear) {
+          histS.clear = false;
+          stepRender();
+        } else if (stepS.view === 'hist' && histS.open) {
+          histS.focus = histS.open;
+          histS.open = null;
+          stepRender();
+        } else stepClose();
+      } else if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
+        const he = stepS.view === 'hist' && histS.open ? steps.find((x) => x.id === histS.open) : null;
+        if (he && he.step.commands.length) {
+          e.preventDefault();
+          stepApply('run', he.step.commands, he);
+        } else if (stepS.view === 'step' && stepS.data && stepS.data.commands.length && !stepS.busy) {
+          e.preventDefault();
+          stepApply('run', stepS.data.commands, stepS.entry);
+        }
       }
     });
     head.after(E.lab, E.ed, E.step);
+    histBadge();
     // Alt+N — «Следующий шаг» откуда угодно, кроме редактора
     doc.addEventListener('keydown', (e) => {
-      if (e.altKey && !e.ctrlKey && !e.metaKey && (e.code === 'KeyN' || e.key === 'n' || e.key === 'т') && !editor && E.step.hidden) {
+      if (e.altKey && !e.ctrlKey && !e.metaKey && (e.code === 'KeyN' || e.key === 'n' || e.key === 'N' || e.key === 'т' || e.key === 'Т') && !editor && E.step.hidden) {
         e.preventDefault();
-        stepOpen();
+        if (e.shiftKey) histOpen();
+        else stepOpen();
       }
     });
     DV.page.wireHeader(head);
