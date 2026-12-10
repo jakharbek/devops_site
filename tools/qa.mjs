@@ -90,6 +90,7 @@ for (const pg of pages) {
           return b.width > 0 && b.right > window.innerWidth + 1 && !el.closest('pre, .table-wrap, svg.bg, .hero, .skip');
         }).slice(0, 3).map((el) => el.tagName.toLowerCase() + (el.className && typeof el.className === 'string' ? '.' + el.className.split(' ')[0] : ''));
         out.header = !!document.querySelector('.site-header .brand');
+        out.assistant = !!document.querySelector('.site-header .assistant-toggle');
         out.footer = !!document.querySelector('.site-footer');
         out.langs = document.querySelectorAll('.langs a').length;
         out.current = (document.querySelector('.langs a[aria-current="true"]') || {}).lang || null;
@@ -110,6 +111,7 @@ for (const pg of pages) {
       if (!r.header || (!r.footer && pg.kind !== 'app')) report(pg, theme, width, 'нет шапки или подвала');
       if (r.langs !== 3 || r.current !== pg.lang || r.lang !== pg.lang) report(pg, theme, width, 'переключатель языка: ' + JSON.stringify([r.langs, r.current, r.lang]));
       if (r.empty) report(pg, theme, width, 'пустых ссылок: ' + r.empty);
+      if (!r.assistant) report(pg, theme, width, 'нет кнопки ИИ-наставника в шапке (подробная проверка — tools/qa_assistant.mjs)');
       if (pg.kind === 'home') {
         if (r.parts < 1) report(pg, theme, width, 'программа не построилась');
         if (r.stages !== 8) report(pg, theme, width, 'этапов петли: ' + r.stages);
