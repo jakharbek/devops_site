@@ -51,7 +51,7 @@
 .lab-stars .off { color: var(--curve); }
 
 /* карточка задачи */
-.lab-back { margin: -4px 0 18px; padding: 0; border: 0; background: none; color: var(--fg3); font-size: 13px; font-weight: 500; cursor: pointer; }
+.lab-back { display: block; margin: -4px 0 18px; padding: 0; border: 0; background: none; color: var(--fg3); font-size: 13px; font-weight: 500; cursor: pointer; }
 .lab-back:hover { color: var(--fg); }
 .lab-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; font-size: 13px; color: var(--fg3); }
 .lab-ch { color: var(--fg2); font-weight: 500; background-image: linear-gradient(var(--accent-line), var(--accent-line)); background-size: 100% 1px; background-repeat: no-repeat; background-position: 0 100%; }
@@ -92,6 +92,40 @@
 .lab-win p { margin: 4px 0 12px; font-size: 14px; color: var(--fg2); }
 .lab-win .b2 { height: auto; min-height: 34px; max-width: 100%; padding: 7px 14px; justify-content: flex-start; white-space: normal; text-align: left; line-height: 1.4; background: var(--bg); }
 .lab-win .b2 svg { width: 16px; height: 16px; flex: none; order: 2; }
+
+/* пробный экзамен */
+.lab-free.lab-exbtn { margin-top: -18px; }
+.lab-exopts { display: flex; flex-direction: column; gap: 10px; margin: 22px 0 0; }
+.lab-exopts .lab-free { margin: 0; }
+.lab-exhead { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 14px; }
+.lab-exleft { display: inline-flex; align-items: center; gap: 6px; color: var(--fg3); }
+.lab-exleft svg { width: 16px; height: 16px; }
+.lab-exclock { font: 500 18px var(--mono); color: var(--fg); font-variant-numeric: tabular-nums; }
+.lab-exclock.low { color: var(--err); }
+.lab-exnav { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 18px; }
+.lab-exnav button { position: relative; min-width: 36px; height: 36px; padding: 0 8px; border: 0; border-radius: 4px; background: var(--bg2); color: var(--fg3); font: 500 13.5px var(--mono); cursor: pointer; }
+.lab-exnav button:hover { background: var(--bg3); color: var(--fg); }
+.lab-exnav button.seen { color: var(--fg); }
+.lab-exnav button.cur { background: var(--pb); color: var(--pf); }
+.lab-exnav button.flag::after { content: ""; position: absolute; top: 4px; right: 4px; width: 7px; height: 7px; border-radius: 50%; background: var(--warm); }
+.lab-exam .lab-actions { margin: 18px 0 0; }
+.lab-exam .lab-actions .b2:disabled { opacity: .45; cursor: default; }
+.lab-exscore { display: flex; align-items: center; gap: 18px; margin: 10px 0 8px; padding: 18px 20px; border-radius: 4px; }
+.lab-exscore.ok { background: var(--ok-soft); }
+.lab-exscore.bad { background: var(--err-soft); }
+.lab-exscore b { font: 500 40px/1 var(--mono); font-variant-numeric: tabular-nums; }
+.lab-exscore.ok b, .lab-exscore.ok span { color: var(--ok); }
+.lab-exscore.bad b, .lab-exscore.bad span { color: var(--err); }
+.lab-exscore b i { margin-left: 4px; font-size: 24px; font-style: normal; }
+.lab-exscore span { font-size: 17px; font-weight: 600; }
+.lab-exscore small { display: block; margin-top: 4px; font-size: 13px; font-weight: 400; color: var(--fg2); }
+.lab-exres .lab-extitle { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; margin: 0 0 10px; font-size: 15px; font-weight: 500; color: var(--fg); }
+.lab-exres .lab-ch { font-size: 13px; }
+.lab-exres .lab-mini { margin-top: 8px; padding-left: 0; }
+.lab-exhist .when { color: var(--fg3); }
+.term-timer { padding: 3px 8px; border-radius: 4px; background: var(--term-line); color: var(--term-fg); font-variant-numeric: tabular-nums; }
+.term-timer.low { color: var(--term-red); }
+.term-timer[hidden] { display: none; }
 
 /* карта кластера */
 .lab-maphead { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; }

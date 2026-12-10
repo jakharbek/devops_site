@@ -22,6 +22,8 @@
 
   const STATE_KEY = 'lab:state';
   const DONE_KEY = 'lab:done';
+  const EXAM_KEY = 'lab:exam'; // идущий или только что завершённый пробный экзамен
+  const EXAMS_KEY = 'lab:exams'; // история экзаменов (последние 10)
   const VERSION = 1;
   const MAX_SEGMENTS = 1500; // кусков текста на экране терминала
   const TRACK = { cka: 'CKA', cks: 'CKS', practice: 'Практика' };
@@ -42,6 +44,8 @@
   let showSystem = false;
   let editor = null; // открытый редактор
   let dirty = false;
+  let exam = null; // пробный экзамен: {track, ids, minutes, pass, started, at, flags, visited, states, finished}
+  let rsearch = null; // Ctrl+R: {q, pos, draft}
 
   const done = () => DV.storage.get(DONE_KEY, {}) || {};
 
@@ -191,8 +195,69 @@
     E.input.setSelectionRange(end, end);
   }
 
+  /* ---------------- Ctrl+R: обратный поиск по истории, как в bash ---------------- */
+  function rFind(from) {
+    const h = term.hist;
+    const q = rsearch.q;
+    for (let i = Math.min(from, h.length - 1); i >= 0; i--) if (!q || h[i].includes(q)) return i;
+    return -1;
+  }
+  function rRender(fail) {
+    E.ps.textContent = (fail ? '(failed reverse-i-search)`' : '(reverse-i-search)`') + rsearch.q + "': ";
+    E.input.value = rsearch.pos >= 0 ? term.hist[rsearch.pos] : '';
+    fitInput();
+  }
+  function rStep(next) {
+    const at = rFind(next ? rsearch.pos - 1 : rsearch.pos < 0 ? term.hist.length - 1 : rsearch.pos);
+    if (at >= 0) rsearch.pos = at;
+    rRender(at < 0);
+  }
+  function rEnd(keep) {
+    const line = keep ? E.input.value : rsearch.draft;
+    rsearch = null;
+    E.input.value = line;
+    setPrompt();
+    fitInput();
+    E.input.setSelectionRange(line.length, line.length);
+  }
+  function rKey(e) {
+    const k = e.key;
+    if (e.ctrlKey && (k === 'r' || k === 'R')) return e.preventDefault(), rStep(true);
+    if (e.ctrlKey && /^[cgCG]$/.test(k)) return e.preventDefault(), rEnd(false);
+    if (k === 'Enter') {
+      e.preventDefault();
+      rEnd(true);
+      const v = E.input.value;
+      E.input.value = '';
+      fitInput();
+      return submit(v);
+    }
+    if (k === 'Backspace') {
+      e.preventDefault();
+      rsearch.q = rsearch.q.slice(0, -1);
+      rsearch.pos = -1;
+      return rStep(false);
+    }
+    if (k.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      e.preventDefault();
+      rsearch.q += k;
+      return rStep(false);
+    }
+    if (k === 'Escape' || k.startsWith('Arrow') || k === 'Tab' || k === 'Home' || k === 'End') {
+      if (k === 'Escape' || k === 'Tab') e.preventDefault();
+      return rEnd(true);
+    }
+  }
+
   function onKey(e) {
     const el = E.input;
+    if (rsearch) return rKey(e);
+    if (e.ctrlKey && !e.altKey && !e.metaKey && (e.key === 'r' || e.key === 'R') && !pending) {
+      e.preventDefault();
+      rsearch = { q: '', pos: -1, draft: el.value };
+      rRender(false);
+      return;
+    }
     if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault();
       const v = el.value;
@@ -235,6 +300,7 @@
     }
   }
   function interrupt() {
+    if (rsearch) rEnd(false);
     write((pending ? '> ' : term.prompt()), 'ps');
     write(E.input.value + '^C\n', 'cmd');
     E.input.value = '';
@@ -262,7 +328,8 @@
   function welcome() {
     write('Ubuntu 24.04.3 LTS · Kubernetes ' + K.K8S_VERSION + ' · узлы: controlplane, node01, node02\n', 'dim');
     write('Это эмулятор: kubectl, ssh, systemctl, journalctl, crictl, etcdctl, kubeadm, vim/nano и привычные утилиты.\n', 'dim');
-    write('Алиас k=kubectl, $do = --dry-run=client -o yaml, $now = --force --grace-period 0. Tab дополняет, ↑ ↓ — история.\n\n', 'dim');
+    write('Алиас k=kubectl, $do = --dry-run=client -o yaml, $now = --force --grace-period 0. Tab дополняет, ↑ ↓ и Ctrl+R — история.\n', 'dim');
+    write('Ещё есть helm (репозиторий https://charts.lab.local), kubectl kustomize и diff, jq, yq.\n\n', 'dim');
   }
 
   /* =================================================================================
@@ -428,6 +495,10 @@
   }
 
   function renderSide() {
+    const ex = examOn();
+    if (ex) side = 'task';
+    E.tabCluster.hidden = ex;
+    for (const b of E.mswitch.querySelectorAll('button')) if (b.dataset.v === 'cluster') b.hidden = ex;
     E.tabTask.setAttribute('aria-selected', String(side === 'task'));
     E.tabCluster.setAttribute('aria-selected', String(side === 'cluster'));
     E.panelTask.hidden = side !== 'task';
@@ -441,7 +512,9 @@
   function renderTask() {
     const box = E.panelTask;
     box.textContent = '';
-    if (viewTask === '__free') box.appendChild(freeCard());
+    if (examOn()) box.appendChild(examCard());
+    else if (viewTask === '__exam') box.appendChild(exam && exam.finished ? examResult() : examSetup());
+    else if (viewTask === '__free') box.appendChild(freeCard());
     else if (viewTask && byId(viewTask)) box.appendChild(taskCard(byId(viewTask)));
     else box.appendChild(taskList());
   }
@@ -459,6 +532,9 @@
     wrap.appendChild(H('button', { type: 'button', class: 'lab-free' + (freeActive ? ' on' : ''), onclick: () => openTask('__free') },
       DV.ui.icon('terminal'),
       H('span', null, H('b', null, 'Свободный режим'), H('small', null, freeActive ? 'Идёт сейчас: чистый кластер без задачи' : 'Чистый кластер — пробуйте что угодно'))));
+    wrap.appendChild(H('button', { type: 'button', class: 'lab-free lab-exbtn', onclick: () => openTask('__exam') },
+      DV.ui.icon('clock'),
+      H('span', null, H('b', null, 'Пробный экзамен'), H('small', null, exam && exam.finished ? 'Итог: ' + exam.finished.score + ' % — посмотреть разбор' : 'CKA или CKS: случайные задачи, таймер, итог в процентах'))));
     const bar = H('div', { class: 'lab-filter', role: 'group', 'aria-label': 'Набор задач' });
     for (const [k, label] of [['all', 'Все'], ['cka', 'CKA'], ['cks', 'CKS'], ['practice', 'Практика']]) {
       const n = k === 'all' ? TASKS.length : TASKS.filter((t) => t.track === k).length;
@@ -611,10 +687,11 @@
   }
 
   function openTask(id) {
+    if (examOn()) id = '__exam';
     viewTask = id;
     side = 'task';
     mview = 'side';
-    const hash = id && id !== '__free' ? '#' + id : ' ';
+    const hash = id && id !== '__free' && id !== '__exam' ? '#' + id : ' ';
     try {
       root.history.replaceState(null, '', hash === ' ' ? root.location.pathname + root.location.search : hash);
     } catch (e) {
@@ -626,6 +703,7 @@
 
   /** Начать задачу (или свободный режим — id null): свежий кластер, поломка, чистый экран. */
   function start(id) {
+    if (examOn()) return;
     const t = id ? byId(id) : null;
     c = t ? K.tasks.prepare(t, Date.now() % 100000) : K.Cluster.fresh(Date.now() % 100000);
     term = new K.Term(c);
@@ -662,6 +740,248 @@
     save();
     renderTask();
     renderCluster();
+  }
+
+  /* =================================================================================
+   * Пробный экзамен: случайный набор задач, у каждой свой кластер, общий таймер,
+   * без подсказок, решений и проверки до конца; итог — частичный зачёт с весами.
+   * ================================================================================= */
+  const examOn = () => !!(exam && !exam.finished);
+  const examLeft = () => (exam ? exam.started + exam.minutes * 60000 - Date.now() : 0);
+  function fmtClock(ms) {
+    const s = Math.max(0, Math.ceil(ms / 1000));
+    const h = Math.floor(s / 3600);
+    const mm = String(Math.floor((s % 3600) / 60)).padStart(h ? 2 : 1, '0');
+    return (h ? h + ':' : '') + mm + ':' + String(s % 60).padStart(2, '0');
+  }
+  function examWeights() {
+    const total = exam.ids.reduce((a, id) => a + byId(id).minutes, 0);
+    return (id) => Math.round((byId(id).minutes / total) * 100);
+  }
+
+  function examSetup() {
+    const card = H('div', { class: 'lab-card' }, back(),
+      H('span', { class: 'kicker' }, 'Как на экзамене CNCF'),
+      H('h1', null, 'Пробный экзамен'),
+      H('div', { class: 'lab-story', html: '<p>Случайный набор задач из разных глав, общий таймер и только терминал. У каждого вопроса свой кластер: переходите между вопросами в любом порядке — состояние каждого кластера сохраняется, как при смене контекста на настоящем экзамене.</p><ul><li>подсказок, решений и кнопки «Проверить» нет, карта кластера скрыта;</li><li>вопрос можно отметить, чтобы вернуться к нему;</li><li>итог — после «Завершить» или по таймеру: за каждый критерий задачи — часть её баллов, вес задачи пропорционален её объёму;</li><li>проходной балл — как у CNCF: CKA 66 %, CKS 67 %.</li></ul>' }));
+    const opts = H('div', { class: 'lab-exopts' });
+    for (const tr of ['cka', 'cks']) {
+      const cfg = K.tasks.EXAM[tr];
+      const pool = TASKS.filter((t) => t.track === tr);
+      const avg = pool.reduce((a, t) => a + t.minutes, 0) / pool.length;
+      const approx = Math.round((avg * cfg.size * 1.25) / 5) * 5;
+      opts.appendChild(H('button', { type: 'button', class: 'lab-free lab-exopt', onclick: () => examStart(tr) },
+        DV.ui.icon('clock'),
+        H('span', null, H('b', null, TRACK_LONG[tr]), H('small', null, cfg.size + ' задач · около ' + approx + ' мин · проходной ' + cfg.pass + ' %'))));
+    }
+    card.appendChild(opts);
+    card.appendChild(H('p', { class: 'lab-note' }, cur.task || segments.length ? 'Текущий сеанс (задача или свободный режим) сохранится и вернётся после экзамена.' : 'После экзамена вернётся обычный режим.'));
+    const hist = DV.storage.get(EXAMS_KEY, []) || [];
+    if (hist.length) {
+      const ul = H('ul', { class: 'lab-crit lab-exhist' });
+      for (const h of hist.slice().reverse()) {
+        ul.appendChild(H('li', { class: h.pass ? 'ok' : 'bad' },
+          H('span', { class: 'dot', 'aria-hidden': 'true' }, h.pass ? DV.ui.icon('check') : '×'),
+          H('span', null, TRACK[h.track] + ' — ' + h.score + ' %' + (h.pass ? ', сдан' : ', не сдан'), H('small', { class: 'when' }, new Date(h.at).toLocaleString('ru-RU', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' }) + ' · ' + h.n + ' задач · ' + fmtDur(h.used)))));
+      }
+      card.appendChild(H('section', { class: 'lab-sec' }, H('h2', null, 'Ваши экзамены'), ul));
+    }
+    return card;
+  }
+
+  function examStart(track) {
+    if (c && !examOn()) saveNow();
+    const pick = K.tasks.exam(track, Date.now() % 1000003);
+    exam = Object.assign(pick, { v: VERSION, started: Date.now(), at: 0, flags: {}, visited: {}, states: {}, seeds: {}, finished: null });
+    pick.ids.forEach((id, i) => (exam.seeds[id] = (Date.now() + i * 7919) % 100000));
+    examLoad(0);
+    save(true);
+    showTerm();
+    E.input.focus();
+  }
+
+  /** Сохранить кластер текущего вопроса в exam.states. */
+  function examStash() {
+    if (!examOn() || !c) return;
+    exam.states[exam.ids[exam.at]] = { cluster: c.toJSON(), term: term.toJSON(), screen: segments.slice(-600) };
+  }
+  /** Открыть вопрос i: восстановить его кластер или подготовить новый. */
+  function examLoad(i) {
+    exam.at = i;
+    const id = exam.ids[i];
+    const t = byId(id);
+    const st = exam.states[id];
+    clearScreen();
+    pending = '';
+    if (rsearch) rsearch = null;
+    if (st) {
+      c = K.Cluster.fromJSON(st.cluster);
+      term = new K.Term(c, st.term);
+      for (const seg of st.screen || []) write(seg.t, seg.k);
+    } else {
+      c = K.tasks.prepare(t, exam.seeds[id]);
+      term = new K.Term(c);
+      write('Пробный экзамен ' + TRACK[exam.track] + ' · вопрос ' + (i + 1) + ' из ' + exam.ids.length + ' · свой кластер\n', 'dim');
+      write('Задача: ' + t.title + '\n\n', 'a-blue');
+    }
+    exam.visited[id] = true;
+    cur = { task: id, started: exam.started, hints: 0, solution: false, results: null, solvedAt: 0 };
+    viewTask = '__exam';
+    side = 'task';
+    setPrompt();
+    renderSide();
+    scrollDown();
+    examTick();
+  }
+  function examGo(i) {
+    if (!examOn() || i === exam.at || i < 0 || i >= exam.ids.length) return;
+    if (editor) closeEditor('', false);
+    examStash();
+    examLoad(i);
+    save(true);
+    if (!narrow()) E.input.focus({ preventScroll: true });
+  }
+
+  function examCard() {
+    const n = exam.ids.length;
+    const t = byId(exam.ids[exam.at]);
+    const w = examWeights();
+    const card = H('div', { class: 'lab-card lab-exam' });
+    E.examClock = H('b', { class: 'lab-exclock', role: 'timer', 'aria-label': 'Осталось времени' }, fmtClock(examLeft()));
+    card.appendChild(H('div', { class: 'lab-exhead' },
+      H('span', { class: 'kicker' }, 'Пробный экзамен ' + TRACK[exam.track]),
+      H('span', { class: 'lab-exleft' }, DV.ui.icon('clock'), E.examClock)));
+    const nav = H('div', { class: 'lab-exnav', role: 'group', 'aria-label': 'Вопросы' });
+    exam.ids.forEach((id, i) => {
+      const cls = [i === exam.at ? 'cur' : '', exam.flags[id] ? 'flag' : '', exam.visited[id] ? 'seen' : ''].filter(Boolean).join(' ');
+      nav.appendChild(H('button', { type: 'button', class: cls || null, 'aria-current': i === exam.at ? 'step' : null, title: byId(id).title + (exam.flags[id] ? ' (отмечен)' : ''), onclick: () => examGo(i) }, String(i + 1)));
+    });
+    card.appendChild(nav);
+    card.appendChild(H('div', { class: 'lab-meta' }, H('span', null, 'Вопрос ' + (exam.at + 1) + ' из ' + n), H('span', null, 'вес ' + w(t.id) + ' %'), stars(t.level)));
+    card.appendChild(H('h1', null, t.title));
+    card.appendChild(H('div', { class: 'lab-story', html: t.story }));
+    const flag = DV.ui.button(exam.flags[t.id] ? 'Снять отметку' : 'Отметить, чтобы вернуться', { small: true, onclick: () => {
+      exam.flags[t.id] = !exam.flags[t.id];
+      if (!exam.flags[t.id]) delete exam.flags[t.id];
+      save();
+      renderTask();
+    } });
+    const row = H('div', { class: 'lab-actions' },
+      DV.ui.button('← Назад', { small: true, onclick: () => examGo(exam.at - 1) }),
+      DV.ui.button('Дальше →', { small: true, onclick: () => examGo(exam.at + 1) }),
+      flag);
+    if (exam.at === 0) row.firstChild.disabled = true;
+    if (exam.at === n - 1) row.children[1].disabled = true;
+    card.appendChild(row);
+    const fin = DV.ui.button('Завершить экзамен', { kind: 'primary', icon: 'check' });
+    let armed = 0;
+    fin.addEventListener('click', () => {
+      if (Date.now() - armed < 4000) return examFinish('done');
+      armed = Date.now();
+      const left = exam.ids.filter((id) => !exam.visited[id]).length;
+      fin.lastChild.textContent = left ? 'Не открыто вопросов: ' + left + '. Нажмите ещё раз' : 'Нажмите ещё раз — работа будет проверена';
+      setTimeout(() => {
+        if (fin.isConnected) fin.lastChild.textContent = 'Завершить экзамен';
+      }, 4000);
+    });
+    card.appendChild(H('section', { class: 'lab-sec' }, H('h2', null, 'Сдать работу'),
+      H('p', { class: 'lab-note' }, 'Проверка всех вопросов — только в конце. По истечении времени экзамен завершится сам.'),
+      H('div', { class: 'lab-actions' }, fin)));
+    return card;
+  }
+
+  /** Завершить: проверить каждый кластер, посчитать баллы, вернуть обычный сеанс. */
+  function examFinish(reason) {
+    if (!examOn()) return;
+    if (editor) closeEditor('', false);
+    examStash();
+    const results = {};
+    for (const id of exam.ids) {
+      const t = byId(id);
+      const st = exam.states[id];
+      if (!st) {
+        results[id] = t.checks.map((ch) => ({ text: ch.text, ok: false, why: 'вопрос не открывался' }));
+        continue;
+      }
+      try {
+        results[id] = K.tasks.runChecks(K.Cluster.fromJSON(st.cluster), t);
+      } catch (e) {
+        results[id] = t.checks.map((ch) => ({ text: ch.text, ok: false, why: 'кластер не читается' }));
+      }
+    }
+    const sc = K.tasks.examScore(exam.ids, results);
+    const used = Math.min(exam.minutes * 60000, Date.now() - exam.started);
+    exam.finished = { at: Date.now(), used, reason, score: sc.score, per: sc.per, pass: sc.score >= exam.pass, results };
+    exam.states = {};
+    DV.storage.set(EXAM_KEY, exam);
+    const hist = (DV.storage.get(EXAMS_KEY, []) || []).concat([{ at: exam.finished.at, track: exam.track, score: sc.score, pass: exam.finished.pass, n: exam.ids.length, used }]).slice(-10);
+    DV.storage.set(EXAMS_KEY, hist);
+    const d = done();
+    for (const id of exam.ids) if (sc.per[id] === 100 && !d[id]) d[id] = { at: exam.finished.at, exam: true, hints: 0, solution: false };
+    DV.storage.set(DONE_KEY, d);
+    // обычный сеанс — как был до экзамена
+    clearScreen();
+    pending = '';
+    if (!restore()) {
+      c = K.Cluster.fresh(Date.now() % 100000);
+      term = new K.Term(c);
+      cur = { task: null, started: Date.now(), hints: 0, solution: false, results: null, solvedAt: 0 };
+      welcome();
+    }
+    viewTask = '__exam';
+    side = 'task';
+    mview = 'side';
+    setPrompt();
+    renderSide();
+    renderCluster(true);
+    scrollDown();
+    examTick();
+    DV.ui.toast(reason === 'time' ? 'Время вышло — экзамен завершён' : 'Экзамен завершён');
+  }
+
+  function examResult() {
+    const f = exam.finished;
+    const card = H('div', { class: 'lab-card' }, back(),
+      H('span', { class: 'kicker' }, 'Пробный экзамен ' + TRACK[exam.track] + (f.reason === 'time' ? ' · время вышло' : '')),
+      H('div', { class: 'lab-exscore ' + (f.pass ? 'ok' : 'bad'), role: 'status' },
+        H('b', null, String(f.score), H('i', null, '%')),
+        H('span', null, f.pass ? 'Сдан' : 'Не сдан', H('small', null, 'проходной балл ' + exam.pass + ' % · время ' + fmtDur(f.used) + ' из ' + exam.minutes + ' мин'))));
+    const w = examWeights();
+    exam.ids.forEach((id, i) => {
+      const t = byId(id);
+      const pct = f.per[id];
+      card.appendChild(H('section', { class: 'lab-sec lab-exres' },
+        H('h2', null, 'Вопрос ' + (i + 1) + ' · ' + pct + ' % · вес ' + w(id) + ' %'),
+        H('p', { class: 'lab-extitle' }, t.title, ' ', chapterLink(t)),
+        criteria(t, f.results[id]).lastChild,
+        H('button', { type: 'button', class: 'lab-mini', onclick: () => openTask(id) }, DV.ui.icon('terminal'), pct === 100 ? 'Открыть задачу' : 'Разобрать с подсказками')));
+    });
+    card.appendChild(H('div', { class: 'lab-actions' },
+      DV.ui.button('Новый экзамен', { kind: 'primary', icon: 'reset', onclick: () => examClose(true) }),
+      DV.ui.button('К задачам', { onclick: () => examClose(false) })));
+    return card;
+  }
+  function examClose(again) {
+    exam = null;
+    DV.storage.set(EXAM_KEY, null);
+    openTask(again ? '__exam' : null);
+  }
+  /** Раз в секунду: таймер и конец времени (идёт и во скрытой вкладке). */
+  function examTick() {
+    if (!examOn()) {
+      E.timer.hidden = true;
+      return;
+    }
+    const left = examLeft();
+    if (left <= 0) return examFinish('time');
+    const txt = fmtClock(left);
+    E.timer.hidden = false;
+    E.timer.textContent = txt;
+    E.timer.classList.toggle('low', left < 5 * 60000);
+    if (E.examClock && E.examClock.isConnected) {
+      E.examClock.textContent = txt;
+      E.examClock.classList.toggle('low', left < 5 * 60000);
+    }
   }
 
   /* =================================================================================
@@ -746,6 +1066,12 @@
   }
   function saveNow() {
     if (!c) return;
+    if (examOn()) {
+      examStash();
+      if (!DV.storage.set(EXAM_KEY, exam)) console.warn('[lab] не удалось сохранить экзамен (localStorage переполнен?)');
+      dirty = false;
+      return;
+    }
     const segs = segments.slice(-600);
     const ok = DV.storage.set(STATE_KEY, { v: VERSION, cur: Object.assign({}, cur, { results: null }), cluster: c.toJSON(), term: term.toJSON(), screen: segs });
     if (!ok) console.warn('[lab] не удалось сохранить состояние (localStorage недоступен или переполнен)');
@@ -802,6 +1128,7 @@
       H('div', { class: 'term-bar' },
         H('span', { class: 'term-dots', 'aria-hidden': 'true' }, H('i'), H('i'), H('i')),
         H('span', { class: 'term-where' }, E.where, E.ns),
+        E.timer = H('span', { class: 'term-timer', role: 'timer', 'aria-label': 'Осталось времени экзамена', hidden: true }),
         H('span', { class: 'term-tools' },
           H('button', { type: 'button', class: 'term-btn', title: 'Очистить экран (Ctrl+L)', onclick: () => { clearScreen(); E.input.focus(); } }, 'clear'))),
       E.screen,
@@ -876,6 +1203,7 @@
   }
 
   function tick() {
+    examTick();
     if (!c || doc.hidden) return;
     c.tick(1);
     renderCluster();
@@ -887,16 +1215,30 @@
   function init() {
     DV.storage.set('lang', 'ru');
     build();
-    const restored = restore();
-    if (!restored) {
+    const ex = DV.storage.get(EXAM_KEY, null);
+    exam = ex && ex.v === VERSION && Array.isArray(ex.ids) && ex.ids.every(byId) ? ex : null;
+    let restored = false;
+    if (examOn()) {
+      try {
+        examLoad(Math.min(exam.at || 0, exam.ids.length - 1));
+        write('— экзамен продолжается —\n\n', 'dim');
+        restored = true;
+      } catch (e) {
+        console.warn('[lab] экзамен не читается', e);
+        exam = null;
+      }
+    }
+    if (!restored) restored = restore();
+    if (!c) {
       c = K.Cluster.fresh(Date.now() % 100000);
       term = new K.Term(c);
       welcome();
     }
     const hash = decodeURIComponent((root.location.hash || '').slice(1));
-    viewTask = byId(hash) ? hash : restored ? (cur.task || null) : null;
+    viewTask = examOn() ? '__exam' : byId(hash) ? hash : restored ? (cur.task || null) : null;
     setPrompt();
     renderSide();
+    examTick();
     scrollDown();
     if (!narrow()) E.input.focus({ preventScroll: true });
     setInterval(tick, 1000);
@@ -915,5 +1257,5 @@
     DV.bus.emit('pageready', { main: E.lab });
   }
 
-  DV.app = { init, get cluster() { return c; }, get term() { return term; }, submit, start, openTask, check: () => cur.task && check(byId(cur.task)) };
+  DV.app = { init, get cluster() { return c; }, get term() { return term; }, submit, start, openTask, check: () => cur.task && !examOn() && check(byId(cur.task)), examStart, examGo, examFinish: () => examFinish('done'), get exam() { return exam; } };
 })(typeof window !== 'undefined' ? window : globalThis);

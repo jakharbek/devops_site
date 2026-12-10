@@ -5,7 +5,7 @@ const assert = require('node:assert/strict');
 const path = require('node:path');
 const { ROOT, read, exists } = require('../helpers.cjs');
 
-const ENGINE = ['util', 'yaml', 'schema', 'sh', 'cluster', 'runtime', 'printers', 'kubectl', 'term', 'tasks'];
+const ENGINE = ['util', 'yaml', 'jq', 'schema', 'sh', 'cluster', 'runtime', 'gateway', 'printers', 'kustomize', 'helm', 'kubectl', 'term', 'tasks'];
 delete globalThis.DV;
 for (const f of ENGINE) require(path.join(ROOT, 'lab/engine', f + '.js'));
 const K = globalThis.DV.k8s;
@@ -94,6 +94,72 @@ test('задачи: уникальные id, поля, главы есть в к
     }
   }
   assert.ok(K.tasks.list.length >= 40);
+});
+
+test('jq и yq: фильтры, интерполяция, ошибки как у jq 1.7', () => {
+  const { run } = shell();
+  assert.equal(run('echo \'{"a":[1,2,3]}\' | jq -c \'.a | map(. * 2)\''), '[2,4,6]\n');
+  assert.equal(run('echo \'{"n":"x"}\' | jq -r \'"name: \\(.n)"\''), 'name: x\n');
+  assert.match(run('kubectl get nodes -o json | jq -r \'.items[].metadata.name\''), /^controlplane\nnode01\nnode02\n$/);
+  assert.match(run('echo \'{"a":\' | jq .'), /^jq: error/);
+  run("printf 'a:\\n  b: 1\\n' > /root/y.yaml");
+  assert.equal(run('yq \'.a.b\' /root/y.yaml'), '1\n');
+});
+
+test('kubectl diff и kustomize: изменения видны до применения', () => {
+  const { run } = shell();
+  run('k create deploy web --image=nginx:1.27');
+  run('k get deploy web -o yaml > /root/w.yaml');
+  run("sed -i 's/nginx:1.27/nginx:1.28/' /root/w.yaml");
+  const d = run('k diff -f /root/w.yaml');
+  assert.match(d, /^diff -u -N /m);
+  assert.match(d, /^-\s+- image: nginx:1\.27$/m);
+  assert.match(d, /^\+\s+- image: nginx:1\.28$/m);
+  run('mkdir -p /root/k');
+  run("printf 'resources:\\n- w.yaml\\nnamePrefix: dev-\\n' > /root/k/kustomization.yaml");
+  run('cp /root/w.yaml /root/k/w.yaml');
+  assert.match(run('k kustomize /root/k'), /name: dev-web/);
+});
+
+test('EndpointSlice повторяет Endpoints сервиса', () => {
+  const { c, run } = shell();
+  run('k create deploy web --image=nginx:1.27 --replicas=2');
+  run('k expose deploy web --port=80');
+  c.tick(30);
+  const out = run('k get endpointslices -l kubernetes.io/service-name=web');
+  assert.match(out, /^NAME\s+ADDRESSTYPE\s+PORTS\s+ENDPOINTS\s+AGE\n/);
+  assert.match(out, /web-\w{5}\s+IPv4\s+80\s+[\d.]+,[\d.]+/);
+});
+
+test('нативный sidecar: tail -F работает всё время, под 2/2', () => {
+  const { c, run } = shell();
+  run("cat <<'EOF' | kubectl apply -f -\napiVersion: v1\nkind: Pod\nmetadata:\n  name: s\nspec:\n  initContainers:\n  - name: agent\n    image: busybox:1.36\n    restartPolicy: Always\n    command: [\"sh\", \"-c\", \"tail -F /var/log/app.log\"]\n  containers:\n  - name: main\n    image: nginx:1.27\nEOF");
+  c.tick(60);
+  assert.match(run('k get po s'), /s\s+2\/2\s+Running\s+0/);
+});
+
+test('пробный экзамен: разные главы, хотя бы одна сложная, вес по времени', () => {
+  for (const track of ['cka', 'cks']) {
+    for (const seed of [1, 2, 3, 99]) {
+      const e = K.tasks.exam(track, seed);
+      const ts = e.ids.map((id) => K.tasks.list.find((t) => t.id === id));
+      assert.equal(ts.length, K.tasks.EXAM[track].size);
+      assert.ok(ts.every((t) => t.track === track));
+      assert.equal(new Set(e.ids).size, e.ids.length);
+      assert.ok(ts.some((t) => t.level === 3), track + ' без сложной задачи');
+      assert.equal(e.minutes % 5, 0);
+      assert.ok(e.minutes >= ts.reduce((s, t) => s + t.minutes, 0));
+    }
+    assert.deepEqual(K.tasks.exam(track, 5), K.tasks.exam(track, 5));
+  }
+  const e = K.tasks.exam('cka', 1);
+  const res = {};
+  e.ids.forEach((id, i) => (res[id] = i === 0 ? [{ ok: true }, { ok: false }] : [{ ok: true }]));
+  const t0 = K.tasks.list.find((t) => t.id === e.ids[0]);
+  const total = e.ids.reduce((s, id) => s + K.tasks.list.find((t) => t.id === id).minutes, 0);
+  const sc = K.tasks.examScore(e.ids, res);
+  assert.equal(sc.per[e.ids[0]], 50);
+  assert.equal(sc.score, Math.round(((total - t0.minutes / 2) / total) * 100));
 });
 
 for (const task of K.tasks.list) {

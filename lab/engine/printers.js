@@ -32,6 +32,8 @@
     for (let i = 0; i < inits.length; i++) {
       const s = inits[i].state || {};
       if (s.terminated && s.terminated.exitCode === 0) continue;
+      const sidecar = ((p.spec.initContainers || [])[i] || {}).restartPolicy === 'Always';
+      if (sidecar && s.running && inits[i].started) continue;
       initializing = true;
       if (s.terminated) reason = 'Init:' + (s.terminated.reason || 'ExitCode:' + s.terminated.exitCode);
       else if (s.waiting && s.waiting.reason && s.waiting.reason !== 'PodInitializing') reason = 'Init:' + s.waiting.reason;
@@ -68,7 +70,9 @@
   }
   function podReady(p) {
     const cs = p.status.containerStatuses || [];
-    return cs.filter((s) => s.ready).length + '/' + p.spec.containers.length;
+    const sidecars = (p.spec.initContainers || []).filter((c) => c.restartPolicy === 'Always');
+    const sideReady = (p.status.initContainerStatuses || []).filter((s) => s.ready && sidecars.some((c) => c.name === s.name)).length;
+    return cs.filter((s) => s.ready).length + sideReady + '/' + (p.spec.containers.length + sidecars.length);
   }
 
   function svcPorts(s) {
@@ -160,6 +164,17 @@
         for (const ss of e.subsets || []) for (const a of ss.addresses || []) for (const p of ss.ports || []) list.push(a.ip + ':' + p.port);
         const shown = list.slice(0, 3).join(',') + (list.length > 3 ? ' + ' + (list.length - 3) + ' more...' : '');
         return [e.metadata.name, shown || '<none>', ageOf(c, e)];
+      },
+    },
+    CustomResourceDefinition: { head: ['NAME', 'CREATED AT'], row: (c, o) => [o.metadata.name, o.metadata.creationTimestamp] },
+    EndpointSlice: {
+      head: ['NAME', 'ADDRESSTYPE', 'PORTS', 'ENDPOINTS', 'AGE'],
+      row: (c, e) => {
+        const ips = [];
+        for (const x of e.endpoints || []) ips.push(...(x.addresses || []));
+        const ports = (e.ports || []).map((p) => p.port).join(',');
+        const shown = ips.slice(0, 3).join(',') + (ips.length > 3 ? ' + ' + (ips.length - 3) + ' more...' : '');
+        return [e.metadata.name, e.addressType, ports || '<unset>', shown || '<unset>', ageOf(c, e)];
       },
     },
     Namespace: { head: ['NAME', 'STATUS', 'AGE'], row: (c, n) => [n.metadata.name, (n.status || {}).phase || 'Active', ageOf(c, n)] },
@@ -292,9 +307,30 @@
    * Таблица get. opt: {wide, showKind, allNs, showLabels, labelCols:[], noHeaders, sortBy}
    * Возвращает строку без завершающего перевода строки.
    */
+  /** Колонки ресурса из CRD: additionalPrinterColumns версии хранения (Age — как дата → возраст). */
+  function crdCols(c, r) {
+    const crd = c.get('CustomResourceDefinition', '', r.crd);
+    const ver = crd && (crd.spec.versions.find((v) => v.storage) || crd.spec.versions[0]);
+    const cols = ver && ver.additionalPrinterColumns;
+    if (!cols || !cols.length) return null;
+    const main = cols.filter((x) => !x.priority);
+    const wide = cols.filter((x) => x.priority);
+    const val = (cc, o, col) => {
+      const v = jpEval(jpSteps(col.jsonPath.startsWith('.') ? col.jsonPath : '.' + col.jsonPath), [o]);
+      if (!v.length || v[0] === null || v[0] === undefined) return '';
+      if (col.type === 'date') return U.age(cc.time - Date.parse(v[0]));
+      return v.map((x) => (typeof x === 'object' ? JSON.stringify(x) : String(x))).join(',');
+    };
+    return {
+      head: ['NAME'].concat(main.map((x) => x.name.toUpperCase())),
+      row: (cc, o) => [o.metadata.name].concat(main.map((col) => val(cc, o, col))),
+      wide: wide.length ? wide.map((x) => x.name.toUpperCase()) : undefined,
+      wrow: wide.length ? (cc, o) => wide.map((col) => val(cc, o, col)) : undefined,
+    };
+  }
   function table(c, kind, items, opt = {}) {
-    const def = COLS[kind] || { head: ['NAME', 'AGE'], row: (cc, o) => [o.metadata.name, ageOf(cc, o)] };
     const r = K.byKind.get(kind);
+    const def = COLS[kind] || (r && r.crd && crdCols(c, r)) || { head: ['NAME', 'AGE'], row: (cc, o) => [o.metadata.name, ageOf(cc, o)] };
     let head = def.head.slice();
     if (opt.wide && def.wide) head = head.concat(def.wide);
     if (opt.allNs && r && r.namespaced) head.unshift('NAMESPACE');
@@ -1160,19 +1196,33 @@
     const r = K.byKind.get(o.kind);
     const d = new Doc();
     metaBlock(d, o, r && r.namespaced);
+    // ключи как у kubectl: creationTimestamp → Creation Timestamp
+    const cap = (k) => (k === 'uid' ? 'UID' : k === 'apiVersion' ? 'API Version' : k.replace(/([a-z0-9])([A-Z])/g, '$1 $2').replace(/^./, (x) => x.toUpperCase()));
     const walk = (v, key, ind) => {
       if (v === undefined || v === null) return;
       if (Array.isArray(v)) {
         if (!v.length) return;
-        if (v.every((x) => typeof x !== 'object')) return d.kv(cap(key), v.join(', '), ind);
         d.head(cap(key), ind);
-        v.forEach((x) => walk(x, '-', ind + 1));
+        for (const x of v) {
+          if (x !== null && typeof x === 'object' && !Array.isArray(x)) for (const [k, y] of Object.entries(x)) walk(y, k, ind + 1);
+          else if (Array.isArray(x)) walk(x, '-', ind + 1);
+          else d.raw(String(x), ind + 1);
+        }
       } else if (typeof v === 'object') {
-        if (key !== null) d.head(cap(key), ind);
+        if (key !== null) {
+          if (!Object.keys(v).length) return d.kv(cap(key), '', ind);
+          d.head(cap(key), ind);
+        }
         for (const [k, x] of Object.entries(v)) walk(x, k, key === null ? ind : ind + 1);
-      } else d.kv(cap(key), v, ind);
+      } else d.kv(cap(key), v === '' ? '' : v, ind);
     };
-    const cap = (k) => (k === '-' ? '-' : k.charAt(0).toUpperCase() + k.slice(1));
+    if (r && r.crd) {
+      d.kv('API Version', o.apiVersion);
+      d.kv('Kind', o.kind);
+      const md = {};
+      for (const k of ['creationTimestamp', 'deletionTimestamp', 'finalizers', 'generation', 'ownerReferences', 'resourceVersion', 'uid']) if (o.metadata[k] !== undefined) md[k] = o.metadata[k];
+      walk(md, 'metadata', 0);
+    }
     const body = Object.assign({}, o);
     for (const k of ['apiVersion', 'kind', 'metadata']) delete body[k];
     walk(K.strip(body), null, 0);

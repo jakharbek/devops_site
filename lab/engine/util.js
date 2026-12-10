@@ -222,7 +222,103 @@
     return d[a.length][b.length];
   }
 
+  /** Построчное сравнение (LCS): [{t:' '|'-'|'+', s}] — для diff и kubectl diff. */
+  function diffLines(a, b) {
+    const n = a.length;
+    const m = b.length;
+    const L = Array.from({ length: n + 1 }, () => new Int32Array(m + 1));
+    for (let i = n - 1; i >= 0; i--) for (let j = m - 1; j >= 0; j--) L[i][j] = a[i] === b[j] ? L[i + 1][j + 1] + 1 : Math.max(L[i + 1][j], L[i][j + 1]);
+    const ops = [];
+    let i = 0;
+    let j = 0;
+    while (i < n && j < m) {
+      if (a[i] === b[j]) {
+        ops.push({ t: ' ', s: a[i++] });
+        j++;
+      } else if (L[i + 1][j] >= L[i][j + 1]) ops.push({ t: '-', s: a[i++] });
+      else ops.push({ t: '+', s: b[j++] });
+    }
+    while (i < n) ops.push({ t: '-', s: a[i++] });
+    while (j < m) ops.push({ t: '+', s: b[j++] });
+    return ops;
+  }
+  const splitText = (t) => {
+    if (t === '') return [];
+    const l = t.split('\n');
+    if (l[l.length - 1] === '') l.pop();
+    return l;
+  };
+  /** Единый формат (diff -u): заголовки и блоки @@ с контекстом ctx строк. '' — нет различий. */
+  function udiff(a, b, nameA, nameB, ctx = 3) {
+    const ops = diffLines(splitText(a), splitText(b));
+    if (!ops.some((o) => o.t !== ' ')) return '';
+    let out = '--- ' + nameA + '\n+++ ' + nameB + '\n';
+    // позиции строк
+    let ai = 0;
+    let bi = 0;
+    const pos = ops.map((o) => {
+      const p = { a: ai, b: bi };
+      if (o.t !== '+') ai++;
+      if (o.t !== '-') bi++;
+      return p;
+    });
+    let k = 0;
+    while (k < ops.length) {
+      if (ops[k].t === ' ') {
+        k++;
+        continue;
+      }
+      let start = Math.max(0, k - ctx);
+      let end = k;
+      // расширяем блок, пока изменения ближе 2*ctx
+      let last = k;
+      for (let q = k; q < ops.length; q++) {
+        if (ops[q].t !== ' ') last = q;
+        else if (q - last > 2 * ctx) break;
+      }
+      end = Math.min(ops.length, last + ctx + 1);
+      const h = ops.slice(start, end);
+      const na = h.filter((o) => o.t !== '+').length;
+      const nb = h.filter((o) => o.t !== '-').length;
+      const sa = na ? pos[start].a + 1 : pos[start].a;
+      const sb = nb ? pos[start].b + 1 : pos[start].b;
+      out += '@@ -' + sa + (na === 1 ? '' : ',' + na) + ' +' + sb + (nb === 1 ? '' : ',' + nb) + ' @@\n';
+      for (const o of h) out += o.t + o.s + '\n';
+      k = end;
+    }
+    return out;
+  }
+  /** Обычный формат diff: 3c3, 5a6, 7d6. */
+  function ndiff(a, b) {
+    const ops = diffLines(splitText(a), splitText(b));
+    let out = '';
+    let ai = 0;
+    let bi = 0;
+    let k = 0;
+    const rng = (s, n) => (n <= 1 ? String(n ? s + 1 : s) : s + 1 + ',' + (s + n));
+    while (k < ops.length) {
+      if (ops[k].t === ' ') {
+        ai++;
+        bi++;
+        k++;
+        continue;
+      }
+      const del = [];
+      const add = [];
+      while (k < ops.length && ops[k].t !== ' ') (ops[k].t === '-' ? del : add).push(ops[k++].s);
+      const op = del.length && add.length ? 'c' : del.length ? 'd' : 'a';
+      out += rng(ai, del.length) + op + rng(bi, add.length) + '\n';
+      for (const s of del) out += '< ' + s + '\n';
+      if (del.length && add.length) out += '---\n';
+      for (const s of add) out += '> ' + s + '\n';
+      ai += del.length;
+      bi += add.length;
+    }
+    return out;
+  }
+
   K.util = {
+    diffLines, udiff, ndiff,
     clone, rng, ALPHA, hashStr, templateHash, sortKeys,
     parseQuantity, validQuantity, fmtCpu, fmtMem,
     matchSelector, matchMap, emptySelector, parseSelectorString, selectorString,

@@ -16,7 +16,7 @@
   const K = DV.k8s || (DV.k8s = {});
   const U = K.util;
 
-  const HOST_CMDS = ['kubectl', 'k', 'alias', 'unalias', 'history', 'clear', 'cd', 'pwd', 'export', 'source', '.', 'ssh', 'exit', 'logout', 'sudo', 'systemctl', 'service', 'journalctl', 'crictl', 'etcdctl', 'etcdutl', 'kubeadm', 'kubelet', 'ps', 'ss', 'netstat', 'ip', 'vim', 'vi', 'nano', 'watch', 'man', 'help', 'cat', 'ls', 'mkdir', 'rm', 'cp', 'mv', 'touch', 'echo', 'grep', 'head', 'tail', 'wc', 'sort', 'uniq', 'cut', 'tr', 'sed', 'awk', 'base64', 'curl', 'wget', 'nslookup', 'dig', 'ping', 'nc', 'date', 'sleep', 'hostname', 'whoami', 'id', 'uname', 'env', 'printenv', 'which', 'chmod', 'chown', 'df', 'free', 'tee', 'stat', 'find', 'diff', 'openssl', 'apt', 'apt-get', 'true', 'false', 'test', 'printf', 'seq', 'basename', 'dirname', 'yes', 'tree', 'less', 'more', 'jq', 'yq', 'reboot'];
+  const HOST_CMDS = ['kubectl', 'k', 'alias', 'unalias', 'history', 'clear', 'cd', 'pwd', 'export', 'source', '.', 'ssh', 'exit', 'logout', 'sudo', 'systemctl', 'service', 'journalctl', 'crictl', 'etcdctl', 'etcdutl', 'kubeadm', 'kubelet', 'ps', 'ss', 'netstat', 'ip', 'vim', 'vi', 'nano', 'watch', 'man', 'help', 'cat', 'ls', 'mkdir', 'rm', 'cp', 'mv', 'touch', 'echo', 'grep', 'head', 'tail', 'wc', 'sort', 'uniq', 'cut', 'tr', 'sed', 'awk', 'base64', 'curl', 'wget', 'nslookup', 'dig', 'ping', 'nc', 'date', 'sleep', 'hostname', 'whoami', 'id', 'uname', 'env', 'printenv', 'which', 'chmod', 'chown', 'df', 'free', 'tee', 'stat', 'find', 'diff', 'openssl', 'apt', 'apt-get', 'true', 'false', 'test', 'printf', 'seq', 'basename', 'dirname', 'yes', 'tree', 'less', 'more', 'jq', 'yq', 'helm', 'reboot'];
   const KUBECTL_SUB = ['get', 'describe', 'create', 'apply', 'delete', 'edit', 'run', 'expose', 'scale', 'set', 'rollout', 'logs', 'exec', 'label', 'annotate', 'taint', 'cordon', 'uncordon', 'drain', 'auth', 'top', 'patch', 'replace', 'explain', 'api-resources', 'api-versions', 'config', 'version', 'cluster-info', 'autoscale', 'wait', 'events'];
 
   const MOTD = (host) => 'Welcome to Ubuntu 24.04.3 LTS (GNU/Linux 6.8.0-79-generic x86_64)\n\n * Documentation:  https://help.ubuntu.com\n\nLast login: Thu Dec 10 08:51:02 2026 from 172.30.1.2\n'.replace('172.30.1.2', host === 'controlplane' ? '10.0.0.1' : '172.30.1.2');
@@ -346,6 +346,9 @@
           return this.etcd(name, argv.slice(1), io, sh);
         case 'kubeadm':
           return this.kubeadm(argv.slice(1), io);
+        case 'helm':
+          if (f.host !== 'controlplane') return this.notFound(name, io);
+          return K.helm.run(c, argv.slice(1), io, { fs, P, host: f.host, tick: (n) => c.tick(n), session: this.session });
         case 'kubelet':
           if (argv.includes('--version')) {
             io.out('Kubernetes ' + K.K8S_VERSION + '\n');
@@ -396,22 +399,19 @@
         }
         case 'jq':
         case 'yq':
-          io.err(name + ': в эмуляторе нет — используйте kubectl -o jsonpath=\'{…}\' или grep\n');
-          return 127;
+          return K.jq.run(name, argv, io, fs, P);
         case 'diff': {
-          const a = fs.read(P(argv[1] || ''));
-          const b = fs.read(P(argv[2] || ''));
+          const files = argv.slice(1).filter((x) => !x.startsWith('-'));
+          const uni = argv.some((x) => x === '-u' || x === '--unified' || /^-\w*u/.test(x));
+          const a = fs.read(P(files[0] || ''));
+          const b = fs.read(P(files[1] || ''));
           if (a === null || b === null) {
-            io.err('diff: ' + (a === null ? argv[1] : argv[2]) + ': No such file or directory\n');
+            io.err('diff: ' + (a === null ? files[0] : files[1]) + ': No such file or directory\n');
             return 2;
           }
           if (a === b) return 0;
-          const la = a.split('\n');
-          const lb = b.split('\n');
-          for (let i = 0; i < Math.max(la.length, lb.length); i++) {
-            if (la[i] === lb[i]) continue;
-            io.out((i + 1) + 'c' + (i + 1) + '\n< ' + (la[i] === undefined ? '' : la[i]) + '\n---\n> ' + (lb[i] === undefined ? '' : lb[i]) + '\n');
-          }
+          const stamp = ' ' + c.now().replace('T', ' ').replace('Z', '.000000000 +0000');
+          io.out(uni ? U.udiff(a, b, files[0] + stamp, files[1] + stamp) : U.ndiff(a, b));
           return 1;
         }
         default: {
@@ -821,8 +821,63 @@
           io.err('failed to load admin kubeconfig: open /etc/kubernetes/admin.conf: no such file or directory\nTo see the stack trace of this error execute with --v=5 or higher\n');
           return 1;
         }
-        const tok = (U.hashStr('tok' + c.time).toString(36) + 'abcdef').slice(0, 6) + '.' + (U.hashStr('sec' + c.time).toString(36) + '0123456789abcdef').slice(0, 16);
+        const given = args.filter((a) => !a.startsWith('-'))[2];
+        if (given && !/^[a-z0-9]{6}\.[a-z0-9]{16}$/.test(given)) {
+          io.err('token "' + given + '" was not of form "\\\\A([a-z0-9]{6})\\\\.([a-z0-9]{16})\\\\z"\nTo see the stack trace of this error execute with --v=5 or higher\n');
+          return 1;
+        }
+        const tok = given || (U.hashStr('tok' + c.time + c.seq).toString(36) + 'abcdef').slice(0, 6) + '.' + (U.hashStr('sec' + c.time + c.seq).toString(36) + U.hashStr('x' + c.seq).toString(36) + '0123456789abcdef').slice(0, 16);
+        const ttlArg = (args.find((a) => a.startsWith('--ttl=')) || '').slice(6) || (args.includes('--ttl') ? args[args.indexOf('--ttl') + 1] : '24h');
+        const ttlSec = ttlArg === '0' ? 0 : (Number((/^(\d+)h/.exec(ttlArg) || [])[1] || 0) * 3600 + Number((/(\d+)m/.exec(ttlArg) || [])[1] || 0) * 60 + Number((/(\d+)s$/.exec(ttlArg) || [])[1] || 0)) || 86400;
+        const [tid, tsec] = tok.split('.');
+        const data = { 'token-id': tid, 'token-secret': tsec, 'usage-bootstrap-authentication': 'true', 'usage-bootstrap-signing': 'true', 'auth-extra-groups': 'system:bootstrappers:kubeadm:default-node-token' };
+        if (ttlSec) data.expiration = new Date(c.time + ttlSec * 1000).toISOString().replace(/\.\d+Z$/, 'Z');
+        const enc = {};
+        for (const [k, v] of Object.entries(data)) enc[k] = U.b64enc(v);
+        try {
+          c.create({ apiVersion: 'v1', kind: 'Secret', type: 'bootstrap.kubernetes.io/token', metadata: { name: 'bootstrap-token-' + tid, namespace: 'kube-system' }, data: enc }, { namespace: 'kube-system' });
+        } catch (e) {
+          io.err('failed to create or update bootstrap token with name bootstrap-token-' + tid + ': ' + e.message + '\n');
+          return 1;
+        }
         io.out(args.includes('--print-join-command') ? 'kubeadm join 172.30.1.2:6443 --token ' + tok + ' --discovery-token-ca-cert-hash sha256:5f1c8e0b2d6a4f7c9e3b1a8d0c6e4f2a7b9d1c3e5f7a9b0c2d4e6f8a1b3c5d7e\n' : tok + '\n');
+        return 0;
+      }
+      if (sub === 'token list' || sub.startsWith('token delete')) {
+        if (this.frame.host !== 'controlplane') {
+          io.err('failed to load admin kubeconfig: open /etc/kubernetes/admin.conf: no such file or directory\nTo see the stack trace of this error execute with --v=5 or higher\n');
+          return 1;
+        }
+        const toks = c.list('Secret', 'kube-system').filter((x) => x.type === 'bootstrap.kubernetes.io/token');
+        const dec = (x, k) => (x.data && x.data[k] ? U.b64dec(x.data[k]) : '');
+        if (sub.startsWith('token delete')) {
+          const ids = args.filter((a) => !a.startsWith('-')).slice(2);
+          if (!ids.length) {
+            io.err('missing subcommand; \'token delete\' is missing token of form "\\\\A([a-z0-9]{6})\\\\z" or "\\\\A([a-z0-9]{6})\\\\.([a-z0-9]{16})\\\\z"\nTo see the stack trace of this error execute with --v=5 or higher\n');
+            return 1;
+          }
+          for (const id of ids) {
+            const tid = id.split('.')[0];
+            const x = toks.find((t) => dec(t, 'token-id') === tid);
+            if (!x) {
+              io.err('failed to delete bootstrap token with name "bootstrap-token-' + tid + '": secrets "bootstrap-token-' + tid + '" not found\nTo see the stack trace of this error execute with --v=5 or higher\n');
+              return 1;
+            }
+            c.remove('Secret', 'kube-system', x.metadata.name, { grace: 0 });
+            io.out('bootstrap token "' + tid + '" deleted\n');
+          }
+          return 0;
+        }
+        const rows = [['TOKEN', 'TTL', 'EXPIRES', 'USAGES', 'DESCRIPTION', 'EXTRA GROUPS']];
+        for (const x of toks) {
+          const exp = dec(x, 'expiration');
+          const left = exp ? Math.max(0, Math.floor((Date.parse(exp) - c.time) / 1000)) : null;
+          if (left === 0) continue;
+          const ttl = left === null ? '<forever>' : left >= 3600 ? Math.floor(left / 3600) + 'h' : left >= 60 ? Math.floor(left / 60) + 'm' : left + 's';
+          const usages = ['authentication', 'signing'].filter((u) => dec(x, 'usage-bootstrap-' + u) === 'true').join(',');
+          rows.push([dec(x, 'token-id') + '.' + dec(x, 'token-secret'), ttl, exp || '<never>', usages, dec(x, 'description') || '<none>', dec(x, 'auth-extra-groups')]);
+        }
+        if (rows.length > 1) io.out(U.table(null, rows) + '\n');
         return 0;
       }
       if (sub.startsWith('certs check-expiration')) {
@@ -834,7 +889,7 @@
         io.out('[preflight] Running pre-flight checks.\n[upgrade/config] Reading configuration from the "kubeadm-config" ConfigMap in namespace "kube-system"...\n[upgrade] Running cluster health checks\n[upgrade] Fetching available versions to upgrade to\n[upgrade/versions] Cluster version: ' + K.K8S_VERSION + '\n[upgrade/versions] kubeadm version: ' + K.K8S_VERSION + '\n[upgrade/versions] Target version: ' + K.K8S_VERSION + '\n\nAwesome, you\'re up-to-date! Enjoy!\n');
         return 0;
       }
-      io.err('kubeadm ' + (sub || '') + ': в эмуляторе доступны version, token create --print-join-command, certs check-expiration, upgrade plan\n');
+      io.err('kubeadm ' + (sub || '') + ': в эмуляторе доступны version, token create|list|delete, certs check-expiration, upgrade plan\n');
       return 1;
     }
 

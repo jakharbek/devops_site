@@ -25,12 +25,12 @@
     'max-unavailable tail since timeout grace-period cascade to-revision revision min max cpu-percent cpu memory as as-group sort-by ' +
     'field-selector label-columns for kubeconfig context dry-run patch request-timeout protocol external-ip cluster-ip limits requests ' +
     'containers subresource duration overrides image-pull-policy preemption-policy cluster raw validate field-manager template ' +
-    'pod-running-timeout since-time limit-bytes max-log-requests chunk-size output-version show-kind zone').split(' '));
+    'pod-running-timeout since-time limit-bytes max-log-requests chunk-size output-version show-kind zone api-group verbs kustomize').split(' '));
   const BOOL = new Set(('all-namespaces show-labels watch stdin tty rm force all overwrite record ignore-daemonsets delete-emptydir-data ' +
     'no-headers recursive previous command expose quiet help global-default local list follow current wait server-side prune ' +
     'save-config minify raw-output timestamps prefix flatten allow-missing-template-keys disable-eviction ignore-not-found ' +
     'include-uninitialized privileged keep-annotations client short insecure-skip-tls-verify watch-only no-preemption show-managed-fields ' +
-    'export dry-run-bool attach use-openapi-print-columns').split(' '));
+    'export dry-run-bool attach use-openapi-print-columns namespaced enable-helm load-restrictor').split(' '));
   const REPEAT = new Set(['filename', 'from-literal', 'from-file', 'env', 'tcp', 'rule', 'verb', 'resource', 'resource-name', 'user', 'group', 'serviceaccount', 'label-columns', 'labels-arr']);
   const SHORT = { n: 'namespace', o: 'output', l: 'selector', f: 'filename', c: 'container', A: 'all-namespaces', i: 'stdin', t: 'tty', w: 'watch', L: 'label-columns', R: 'recursive', h: 'help', q: 'quiet', k: 'kustomize', r: 'replicas' };
 
@@ -158,6 +158,7 @@
     if (item && item.port !== undefined) return 's' + item.port + '/' + (item.protocol || 'TCP');
     return JSON.stringify(item);
   }
+  K.smp = (base, patch) => merge3(base, null, patch);
   function merge3(live, last, want, key) {
     if (want === null) return undefined;
     if (want && typeof want === 'object' && !Array.isArray(want)) {
@@ -260,7 +261,7 @@
     const nsFlag = F.namespace;
     const ns = nsFlag || session.ns || 'default';
     const allNs = !!F['all-namespaces'];
-    const dry = F['dry-run'] === 'client-deprecated' ? 'client' : F['dry-run'] && F['dry-run'] !== 'none' ? F['dry-run'] : null;
+    const dry = cmd === 'diff' ? 'server' : F['dry-run'] === 'client-deprecated' ? 'client' : F['dry-run'] && F['dry-run'] !== 'none' ? F['dry-run'] : null;
     if (F['dry-run'] === 'client-deprecated') err('W' + '1210 ' + new Date(c.time).toISOString().slice(11, 23) + '000   ' + (3000 + (c.seq % 900)) + ' helpers.go:734] --dry-run is deprecated and can be replaced with --dry-run=client.\n');
     if (F['dry-run'] && !['client', 'server', 'none', 'client-deprecated'].includes(F['dry-run'])) {
       err('error: Invalid dry-run value (' + F['dry-run'] + '). Must be "none", "server", or "client".\n');
@@ -307,7 +308,6 @@
           for (const k of ['Pod', 'Service', 'DaemonSet', 'Deployment', 'ReplicaSet', 'StatefulSet', 'HorizontalPodAutoscaler', 'CronJob', 'Job']) out2.push({ r: K.byKind.get(k), names: [], all: true });
         } else out2.push({ r: res(t), names: pos.slice(1) });
       }
-      if (types.length > 1 && pos.length > 1) throw new Fail('error: arguments in resource/name form must have a single resource and name');
       return out2;
     };
     const getObj = (r, name, nsx) => {
@@ -329,7 +329,22 @@
     };
 
     /** Файлы из -f: [{name, text}] */
+    const kustomizeFiles = (dir) => {
+      const p = norm(dir);
+      let objs;
+      try {
+        objs = K.kustomize.build(fs, p);
+      } catch (e) {
+        if (e instanceof K.kustomize.Error) throw new Fail(e.message);
+        throw e;
+      }
+      return [{ name: dir.replace(/\/$/, ''), text: '', docs: objs }];
+    };
     const readFiles = () => {
+      if (F.kustomize) {
+        if (F.filename) throw new Fail('error: only one of -f or -k can be specified');
+        return kustomizeFiles(F.kustomize);
+      }
       const list = [].concat(F.filename || []);
       if (!list.length) throw new Fail('error: must specify one of -f and -k');
       const files = [];
@@ -351,6 +366,7 @@
       return files;
     };
     const docsOf = (file) => {
+      if (file.docs) return JSON.parse(JSON.stringify(file.docs));
       let docs;
       try {
         const t = file.text.trim();
@@ -457,12 +473,21 @@
           else fail('Error from server (NotFound): the server could not find the requested resource');
           return 0;
         }
-        if (!A.pos.length) fail('You must specify the type of resource to get. Use "kubectl api-resources" for a complete list of supported resources.\n\nerror: Required resource not specified.\nUse "kubectl explain <resource>" for a detailed description of that resource (e.g. kubectl explain pods).\nSee \'kubectl get -h\' for help and examples');
-        const groups = targets(A.pos);
+        let fileGroups = null;
+        if (F.filename || F.kustomize) {
+          fileGroups = [];
+          for (const f of readFiles()) for (const d of docsOf(f)) {
+            const r = K.byKind.get(d.kind);
+            if (!r) fail('error: resource mapping not found for name: "' + (d.metadata || {}).name + '" namespace: "" from "' + f.name + '": no matches for kind "' + d.kind + '" in version "' + d.apiVersion + '"\nensure CRDs are installed first');
+            fileGroups.push({ r, names: [d.metadata.name], ns: r.namespaced ? nsOfDoc(d) : undefined });
+          }
+        }
+        if (!A.pos.length && !fileGroups) fail('You must specify the type of resource to get. Use "kubectl api-resources" for a complete list of supported resources.\n\nerror: Required resource not specified.\nUse "kubectl explain <resource>" for a detailed description of that resource (e.g. kubectl explain pods).\nSee \'kubectl get -h\' for help and examples');
+        const groups = fileGroups || targets(A.pos);
         apiCheck();
         const fmt = F.output;
         const wide = fmt === 'wide';
-        const multi = groups.length > 1 || A.pos[0].includes('/') || groups.some((g) => g.all);
+        const multi = fileGroups ? new Set(groups.map((g) => g.r.kind)).size > 1 : groups.length > 1 || A.pos[0].includes('/') || groups.some((g) => g.all);
         const collected = [];
         const notFoundErrs = [];
         const sections = [];
@@ -472,7 +497,7 @@
             items = [];
             for (const n of g.names) {
               try {
-                items.push(getObj(g.r, n, ns));
+                items.push(getObj(g.r, n, g.ns || ns));
               } catch (e) {
                 if (e instanceof K.ApiError && e.reason === 'NotFound') {
                   if (!F['ignore-not-found']) notFoundErrs.push(errorText(e));
@@ -917,7 +942,6 @@
 
       /* ------------------------------ apply ------------------------------ */
       apply() {
-        if (F.kustomize) fail('error: kustomize в эмуляторе не поддерживается');
         if (A.pos[0] === 'edit-last-applied' || A.pos[0] === 'view-last-applied') {
           const g = targets(A.pos.slice(1))[0];
           apiCheck();
@@ -932,6 +956,14 @@
       replace() {
         return fromFiles('replace');
       },
+      diff() {
+        return fromFiles('diff');
+      },
+      kustomize() {
+        const objs = kustomizeFiles(A.pos[0] || '.')[0].docs;
+        out(K.kustomize.render(objs));
+        return 0;
+      },
 
       /* ------------------------------ delete ------------------------------ */
       delete() {
@@ -941,7 +973,7 @@
         if (opts.force && opts.grace > 0) fail('error: --force and --grace-period greater than 0 cannot be specified together');
         let objs = [];
         let code = 0;
-        if (F.filename) {
+        if (F.filename || F.kustomize) {
           const files = readFiles();
           apiCheck();
           for (const f of files) for (const d of docsOf(f)) {
@@ -1698,13 +1730,17 @@
       'api-resources'() {
         apiCheck();
         let list = K.RES.slice();
-        if (F.namespaced !== undefined) list = list.filter((r) => r.namespaced === (F.namespaced !== 'false'));
+        if (F.namespaced !== undefined) list = list.filter((r) => r.namespaced === (String(F.namespaced) !== 'false'));
+        if (F['api-group'] !== undefined) list = list.filter((r) => r.group === F['api-group']);
+        if (F.verbs) list = list.filter(() => true);
         list.sort((a, b) => (a.group || '').localeCompare(b.group || '') || a.plural.localeCompare(b.plural));
         if (F.output === 'name') {
           for (const r of list) out(K.qualified(r) + '\n');
           return 0;
         }
-        out(U.table(['NAME', 'SHORTNAMES', 'APIVERSION', 'NAMESPACED', 'KIND'], list.map((r) => [r.plural, r.short.join(','), K.apiVersionOf(r), r.namespaced ? 'true' : 'false', r.kind])) + '\n');
+        const wide = F.output === 'wide';
+        const verbs = (r) => '[' + (r.kind === 'Event' ? 'create delete deletecollection get list patch update watch' : r.kind === 'Node' || r.kind === 'Namespace' ? 'create delete get list patch update watch' : 'create delete deletecollection get list patch update watch') + ']';
+        out(U.table(['NAME', 'SHORTNAMES', 'APIVERSION', 'NAMESPACED', 'KIND'].concat(wide ? ['VERBS'] : []), list.map((r) => [r.plural, r.short.join(','), K.apiVersionOf(r), r.namespaced ? 'true' : 'false', r.kind].concat(wide ? [verbs(r)] : []))) + '\n');
         return 0;
       },
       'api-versions'() {
@@ -1761,10 +1797,6 @@
         fail('error: CertificateSigningRequest в эмуляторе пока не поддерживается');
         return 1;
       },
-      diff() {
-        fail('error: kubectl diff в эмуляторе пока не поддерживается — используйте apply --dry-run=server -o yaml');
-        return 1;
-      },
     };
 
     /* ============================== реализации ============================== */
@@ -1813,6 +1845,28 @@
     function fromFiles(verb) {
       const files = readFiles();
       let code = 0;
+      const isDiff = verb === 'diff';
+      if (isDiff) verb = 'apply';
+      let diffOut = '';
+      const diffTag = 100000000 + ((c.seq * 7919) % 899999999);
+      const diffOne = (before, after) => {
+        const o = after || before;
+        const r = K.byKind.get(o.kind);
+        const fname = (r.group ? r.group + '.' : '') + String(o.apiVersion).split('/').pop() + '.' + o.kind + '.' + (o.metadata.namespace ? o.metadata.namespace + '.' : '') + o.metadata.name;
+        const view = (x) => {
+          if (!x) return '';
+          const v = K.publicView(x);
+          delete v.metadata.managedFields;
+          return DV.yaml.stringify(U.sortKeys(v));
+        };
+        if (before && after) {
+          after = clone(after);
+          after.metadata.resourceVersion = before.metadata.resourceVersion;
+          if (before.metadata.generation && JSON.stringify(before.spec) !== JSON.stringify(after.spec)) after.metadata.generation = before.metadata.generation + 1;
+        }
+        const d = U.udiff(view(before), view(after), '/tmp/LIVE-' + diffTag + '/' + fname + '\t' + c.now(), '/tmp/MERGED-' + diffTag + '/' + fname + '\t' + c.now());
+        if (d) diffOut += 'diff -u -N /tmp/LIVE-' + diffTag + '/' + fname + ' /tmp/MERGED-' + diffTag + '/' + fname + '\n' + d;
+      };
       if (dry !== 'client') apiCheck();
       const printed = [];
       for (const f of files) {
@@ -1878,6 +1932,10 @@
               if (!live) {
                 authz('create', r, nsx);
                 const res2 = c.create(desired, { namespace: nsx, dryRun: dry === 'server', explicitNs: !!nsFlag });
+                if (isDiff) {
+                  diffOne(null, res2.obj);
+                  continue;
+                }
                 warn(res2.warnings);
                 if (F.output) printed.push(res2.obj);
                 else out(refOf(res2.obj) + ' created' + (dry ? ' (server dry run)' : '') + '\n');
@@ -1896,6 +1954,10 @@
                 delete merged.metadata.resourceVersion;
                 merged.status = live.status;
                 const res2 = c.update(merged, { namespace: nsx, dryRun: dry === 'server' });
+                if (isDiff) {
+                  if (res2.changed) diffOne(live, res2.obj);
+                  continue;
+                }
                 warn(res2.warnings);
                 if (F.output) printed.push(res2.obj);
                 else out(refOf(live) + ' ' + (res2.changed ? 'configured' : 'unchanged') + (dry ? ' (server dry run)' : '') + '\n');
@@ -1919,6 +1981,10 @@
             } else throw e;
           }
         }
+      }
+      if (isDiff) {
+        out(diffOut);
+        return code ? code : diffOut ? 1 : 0;
       }
       if (printed.length) printObjs(printed, F.output, { single: printed.length === 1, raw: dry === 'client' });
       return code;
@@ -2175,6 +2241,7 @@
     }
 
     /* ============================== запуск ============================== */
+    c.syncCrds();
     const run = commands[cmd];
     if (!run) {
       const names = Object.keys(commands);
