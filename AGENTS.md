@@ -29,6 +29,7 @@
 ├── index.html, en/index.html, uz/index.html   # главная: герой, петля DevOps, программа, «как устроено», проекты автора
 ├── lessons/lesson_X_Y/index.html             # урок (ru): только содержание; en/lessons/…, uz/lessons/… — переводы
 ├── styleguide/index.html                     # «Образец оформления»: все компоненты (noindex) — и сценарий QA
+├── cka/index.html, cks/index.html            # книги подготовки к CKA и CKS (пока оглавления, ru) — собирает tools/cert.mjs
 ├── 404.html                                  # одна страница на три языка (пути от корня)
 ├── assets/
 │   ├── css/site.css                          # дизайн-система: токены, каркас, компоненты
@@ -41,7 +42,7 @@
 │       ├── home.js                           # главная: граф коммитов, петля DevOps, программа
 │       └── analytics.js                      # GA4: GA_ID; только на devops.javharbek.uz, без рекламных cookie
 ├── sitemap.xml, robots.txt, site.webmanifest
-├── tools/                                    # new_lesson.mjs, sitemap.mjs, images.mjs, qa.mjs, serve.py
+├── tools/                                    # new_lesson.mjs, sitemap.mjs, images.mjs, qa.mjs, serve.py, cert.mjs + cert/*.mjs
 ├── tests/js/                                 # node --test: программа, переводы, ссылки, карта сайта, аналитика, главная
 └── .github/workflows/                        # pages.yml — публикация из main; ci.yml — проверка pull request
 ```
@@ -83,6 +84,19 @@
 Языки кода для подсветки: всё из стандартной сборки highlight.js (bash, yaml, json, ini, python, go, sql, diff,
 makefile…) плюс `dockerfile` и `nginx` (подключает `boot.js`). Для HCL пишите `language-plaintext`.
 
+## 3а. Книги подготовки к сертификации (CKA, CKS)
+
+* Источник — `tools/cert/cka.mjs` и `tools/cert/cks.mjs`: факты об экзамене (сверены по официальным страницам, дата в
+  `checked`), домены CNCF с весами и компетенциями, части → главы → параграфы `[название, 'материалы', [пункты]]`,
+  приложения. Материалы — коды с числом: `e` примеры, `r` рецепты, `t` советы, `p` ловушки, `l` лабораторные,
+  `k` задачи в формате экзамена, `q` контрольные вопросы. Глава: `domain`, `cover` (номера компетенций домена), `goal`,
+  `test: [задач, минут]`; часть — `mock: [задач, минут]` (промежуточный экзамен). Пробный экзамен — параграф,
+  название которого начинается с «Пробный экзамен».
+* `node tools/cert.mjs` собирает `cka/index.html` и `cks/index.html`: нумерацию, «Книгу в цифрах», время, долю доменов,
+  план по неделям (`weeks`) и полное содержание в конце. Страницы руками не правьте.
+* Тест `cert.test.js`: страницы актуальны, веса дают 100 %, каждая компетенция покрыта главой, якоря целы, число глав
+  на карточках главной совпадает. Книги пока только на русском; при изменении программы CNCF обновите домены и `checked`.
+
 ## 4. Языки
 
 * Перевод урока — `node tools/new_lesson.mjs 1.1 --translate`, затем перевести текст, не меняя разметку
@@ -97,6 +111,7 @@ makefile…) плюс `dockerfile` и `nginx` (подключает `boot.js`). 
 node --test "tests/js/*.test.js"    # обязательно перед коммитом
 node tools/qa.mjs                   # браузер: ошибки JS, прокрутка на 390 px, каркас, код, вкладки, тест; обе темы
 node tools/sitemap.mjs              # после публикации или перевода урока (тест сверяет sitemap.xml)
+node tools/cert.mjs                 # после правки tools/cert/*.mjs — пересобрать cka/ и cks/
 ```
 
 Чек-лист перед завершением: тесты зелёные; `qa.mjs` без проблем; страница просмотрена глазами в светлой и
