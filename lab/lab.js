@@ -486,7 +486,8 @@
    * ================================================================================= */
   function chapterLink(t) {
     if ((t.track !== 'cka' && t.track !== 'cks') || !t.chapter) return null;
-    return H('a', { href: DV.page.rootPath() + t.track + '/index.html#ch-' + t.chapter, class: 'lab-ch' }, TRACK[t.track] + RU(' · глава ') + t.chapter);
+    // книги cka/ и cks/ пока только на русском — на en и uz так и подписываем
+    return H('a', { href: DV.page.rootPath() + t.track + '/index.html#ch-' + t.chapter, class: 'lab-ch', title: K.i18n.lang === 'ru' ? null : RU('Книга пока только на русском'), hreflang: 'ru' }, TRACK[t.track] + RU(' · глава ') + t.chapter + (K.i18n.lang === 'ru' ? '' : RU(' (книга на русском)')));
   }
   function stars(n) {
     return H('span', { class: 'lab-stars', title: RU('Сложность: ') + LEVEL[n], 'aria-label': RU('Сложность: ') + LEVEL[n] }, '★'.repeat(n), H('span', { class: 'off' }, '★'.repeat(3 - n)));
@@ -2424,7 +2425,7 @@
       summary.push(RU('Экзамен ') + TRACK[exam.track] + RU(': вопрос ') + ((exam.at || 0) + 1) + RU(' из ') + n + RU(', осталось ') + fmtClock(examLeft()));
     }
     if (t) {
-      lines.push('', RU('Задача: «') + t.title + '» (' + TRACK_LONG[t.track] + RU(', сложность: ') + LEVEL[t.level] + ').', RU('Условие: ') + plain(t.story), RU('Что проверяется:'));
+      lines.push('', RU('Задача: «') + t.title + RU('» (') + TRACK_LONG[t.track] + RU(', сложность: ') + LEVEL[t.level] + ').', RU('Условие: ') + plain(t.story), RU('Что проверяется:'));
       t.checks.forEach((ch, i) => {
         const r = !ex && cur.results && !cur.results.stale ? cur.results[i] : null;
         lines.push('- ' + ch.text + (r ? (r.ok ? RU(' — выполнено') : RU(' — не выполнено') + (r.why ? ' (' + r.why + ')' : '')) : ''));

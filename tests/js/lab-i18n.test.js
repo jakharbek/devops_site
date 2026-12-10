@@ -46,6 +46,9 @@ test('каждая строка RU(…) и каждый текст задачи 
   for (const lang of ['en', 'uz']) {
     const miss = all.filter((s) => !K.i18n.has(lang, s));
     assert.deepEqual(miss.slice(0, 10), [], lang + ': нет перевода (' + miss.length + ')');
+    const used = new Set([...lits.keys(), ...taskTexts()]);
+    const stale = Object.keys(K.i18n.dicts[lang]).filter((s) => !used.has(s));
+    assert.deepEqual(stale.slice(0, 10), [], lang + ': перевод строки, которой больше нет в коде (' + stale.length + ')');
   }
 });
 

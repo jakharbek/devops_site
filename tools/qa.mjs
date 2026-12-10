@@ -55,7 +55,7 @@ for (const lang of langs) {
   const pre = lang === 'ru' ? '' : lang + '/';
   const list = [{ id: 'home', url: pre + 'index.html', kind: 'home' }, ...globalThis.DV.course.ready().map((l) => ({ id: l.id, url: pre + 'lessons/' + l.folder + '/index.html', kind: 'lesson' })), { id: '404', url: pre + 'no-such-page/', kind: '404' }];
   if (lang === 'ru') list.push({ id: 'styleguide', url: 'styleguide/index.html', kind: 'doc' }, { id: 'cka', url: 'cka/index.html', kind: 'doc' }, { id: 'cks', url: 'cks/index.html', kind: 'doc' }, { id: 'lab', url: 'lab/index.html', kind: 'app' });
-  else list.push({ id: 'lab', url: lang + '/lab/index.html', kind: 'app-i18n' });
+  else list.push({ id: 'lab', url: lang + '/lab/index.html', kind: 'app' });
   for (const p of list) if ((!only || p.id === only) && (p.kind === '404' || fs.existsSync(path.join(ROOT, p.url)))) pages.push({ ...p, lang });
 }
 
@@ -153,43 +153,26 @@ for (const pg of pages) {
             if (text !== null && /^\$ |\n\$ /.test(text)) report(pg, theme, width, 'в буфер попало приглашение «$»');
           }
         }
-        if (pg.kind === 'app-i18n') {
-          // эмулятор на en/uz: интерфейс, задача, подсказки, решение и сообщения — без русского текста
-          await page.evaluate(() => localStorage.removeItem('dv:lab:state'));
-          await page.goto(base + pg.url + '#cks-psa', { waitUntil: 'load' });
-          await page.waitForTimeout(500);
-          const cyr = async (where) => {
-            const t = await page.evaluate(() => document.body.innerText);
-            const m = t.match(/[^\n]{0,40}[\u0400-\u04FF]+[^\n]{0,40}/g);
-            if (m) report(pg, theme, width, where + ': русский текст: ' + m.slice(0, 3).join(' | '));
-          };
-          await cyr('эмулятор');
-          const mobile = width < 900;
-          if (mobile) await page.click('.lab-switch [data-v="task"]');
-          await page.click('.lab-actions .b1');
-          for (const ru of ['Показать подсказку (1 из ', 'Показать решение']) {
-            const name = await page.evaluate((s) => window.DV.k8s.RU(s).trim(), ru);
-            const b = page.locator('.lab-card button', { hasText: name }).first();
-            if (await b.count()) await b.click();
-            else report(pg, theme, width, 'нет кнопки «' + name + '»');
-          }
-          if (mobile) await page.click('.lab-switch [data-v="term"]');
-          await page.fill('.term-in', 'kubectl proxy');
-          await page.press('.term-in', 'Enter');
-          await page.waitForTimeout(200);
-          await cyr('после проверки и команды');
-          const sw = await page.locator('.site-header .langs a').evaluateAll((a) => a.map((x) => x.getAttribute('href')));
-          if (!sw.some((h) => /(^|\/)lab\/$/.test(h)) || !sw.some((h) => /uz\/lab\/$/.test(h))) report(pg, theme, width, 'переключатель языка не ведёт на эмулятор: ' + sw.join(', '));
-        }
         if (pg.kind === 'app') {
-          // эмулятор: задача от поломки до «Задача решена» через интерфейс, редактор vim
+          // эмулятор на языке страницы: задача от поломки до «Задача решена» через интерфейс, редактор vim.
+          // Подписи ищем по переводу русского источника (DV.k8s.RU), на en и uz — ещё и русский текст на экране.
           await page.evaluate(() => localStorage.removeItem('dv:lab:state'));
           await page.goto(base + pg.url + '#cka-imagepull', { waitUntil: 'load' });
           await page.waitForTimeout(500);
           const mobile = width < 900;
+          const L = (ru) => page.evaluate((x) => DV.k8s.RU(x).trim(), ru);
+          const cyr = async (where) => {
+            if (pg.lang === 'ru') return;
+            const t = await page.evaluate(() => document.body.innerText);
+            const m = t.match(/[^\n]{0,40}[\u0400-\u04FF]+[^\n]{0,40}/g);
+            if (m) report(pg, theme, width, 'эмулятор, ' + where + ': русский текст: ' + m.slice(0, 3).join(' | '));
+          };
+          const sw = await page.locator('.site-header .langs a').evaluateAll((a) => a.map((x) => x.getAttribute('href')));
+          if (!sw.some((h) => /(^|\/)lab\/$/.test(h) && !/(en|uz)\/lab\/$/.test(h)) || !sw.some((h) => /en\/lab\/$/.test(h)) || !sw.some((h) => /uz\/lab\/$/.test(h))) report(pg, theme, width, 'переключатель языка не ведёт на эмулятор: ' + sw.join(', '));
+          await cyr('задача');
           await page.click('.lab-actions .b1');
           if (mobile) await page.click('.lab-switch [data-v="task"]');
-          await page.click('text=Показать решение');
+          await page.locator('.lab-card button', { hasText: await L('Показать решение') }).click();
           const n = await page.locator('.lab-sol li').count();
           for (let i = 0; i < n; i++) {
             if (mobile) await page.click('.lab-switch [data-v="task"]');
@@ -217,6 +200,10 @@ for (const pg of pages) {
           if ((await page.inputValue('.term-in')) !== 'cat /root/qa.txt') report(pg, theme, width, 'эмулятор: Ctrl+R не нашёл команду');
           if (!/reverse-i-search/.test(await page.textContent('.term-ps'))) report(pg, theme, width, 'эмулятор: нет приглашения reverse-i-search');
           await page.keyboard.press('Control+c');
+          if (mobile) await page.click('.lab-switch [data-v="task"]');
+          await cyr('решённая задача, vim, Ctrl+R');
+          if (mobile) await page.click('.lab-switch [data-v="cluster"]');
+          await cyr('карта кластера');
           // пробный экзамен: свой кластер у вопроса, переход сохраняет состояние, итог, возврат сеанса
           await page.evaluate(() => { localStorage.removeItem('dv:lab:exam'); DV.app.examStart('cka'); });
           if ((await page.locator('.lab-exnav button').count()) !== 8) report(pg, theme, width, 'эмулятор: в экзамене не 8 вопросов');
@@ -227,6 +214,8 @@ for (const pg of pages) {
           if (/exam-q1/.test(await page.textContent('.term-out'))) report(pg, theme, width, 'эмулятор: у вопроса 2 экран вопроса 1');
           await page.evaluate(() => DV.app.examGo(0));
           if (!/exam-q1/.test(await page.textContent('.term-out'))) report(pg, theme, width, 'эмулятор: вопрос 1 не сохранил терминал');
+          if (mobile) await page.click('.lab-switch [data-v="task"]');
+          await cyr('экзамен');
           if (shots) {
             if (mobile) await page.click('.lab-switch [data-v="task"]');
             await page.screenshot({ path: path.join(shots, pg.id + '-exam-' + theme + '-' + width + '.png') });
@@ -234,6 +223,7 @@ for (const pg of pages) {
           await page.evaluate(() => DV.app.examFinish());
           if (mobile) await page.click('.lab-switch [data-v="task"]');
           if (!(await page.$('.lab-exscore'))) report(pg, theme, width, 'эмулятор: нет итога экзамена');
+          await cyr('итог экзамена');
           if (shots) await page.screenshot({ path: path.join(shots, pg.id + '-examres-' + theme + '-' + width + '.png') });
           if (!/cat \/root\/qa\.txt/.test(await page.textContent('.term-out'))) report(pg, theme, width, 'эмулятор: после экзамена не вернулся прежний сеанс');
           await page.evaluate(() => localStorage.removeItem('dv:lab:exam'));
@@ -246,12 +236,14 @@ for (const pg of pages) {
             DV.assistant.ping = async () => ({ online: window.__qaOnline });
             DV.assistant.complete = async (msgs, o) => {
               if (o.jsonSchema === G.CHECK_SCHEMA) return JSON.stringify({ verdict: 'pass', summary: 'Селектор исправлен.', criteria: [{ text: '', ok: true, why: '' }, { text: '', ok: true, why: '' }, { text: '', ok: true, why: '' }], next: 'Начинайте с `kubectl get endpoints`.' });
-              const broken = Object.assign({}, G.EXAMPLE, { title: 'Не чинится', solution: ['kubectl get po'] });
-              return JSON.stringify({ tasks: msgs[1].content.includes('эмулятор её не принял') ? [broken] : [G.EXAMPLE, broken] });
+              const broken = Object.assign({}, G.EXAMPLE, { title: 'QA unfixable', solution: ['kubectl get po'] });
+              const refused = DV.k8s.RU('\n\nТы прислал задачу, но эмулятор её не принял:\n').trim();
+              return JSON.stringify({ tasks: msgs[1].content.includes(refused) ? [broken] : [G.EXAMPLE, broken] });
             };
             DV.app.openTask('__order');
           });
           if (mobile) await page.click('.lab-switch [data-v="task"]');
+          await cyr('заказ у ИИ');
           await page.click('.lab-order .lab-actions .b1');
           if (!(await page.waitForSelector('.lab-omsg-box.off', { timeout: 5000 }).catch(() => null))) report(pg, theme, width, 'эмулятор: заказ без ИИ не предложил запуск или встроенные задачи');
           await page.evaluate(() => (window.__qaOnline = true));
@@ -286,23 +278,25 @@ for (const pg of pages) {
             window.__qaOnline = true;
             DV.assistant.complete = async (msgs) => {
               const req = msgs[msgs.length - 1].content;
-              const n = (req.match(/^\d+\. Домен: /gm) || []).length || 1;
-              const broken = Object.assign({}, G.EXAMPLE, { title: 'Экзамен: не чинится', solution: ['kubectl get po'] });
-              if (req.includes('эмулятор её не принял')) return JSON.stringify({ tasks: [broken] });
-              const first = /^1\. Домен: Архитектура/m.test(req);
-              return JSON.stringify({ tasks: Array.from({ length: n }, (_, k) => (first && k === 1 ? broken : Object.assign({}, G.EXAMPLE, { title: 'Экзамен ' + Math.random().toString(36).slice(2, 6) }))) });
+              const dom = DV.k8s.RU('. Домен: ');
+              const n = req.split('\n').filter((l) => /^\d+$/.test(l.split(dom)[0]) && l.includes(dom)).length || 1;
+              const broken = Object.assign({}, G.EXAMPLE, { title: 'QA exam: unfixable', solution: ['kubectl get po'] });
+              if (req.includes(DV.k8s.RU('\n\nТы прислал задачу, но эмулятор её не принял:\n').trim())) return JSON.stringify({ tasks: [broken] });
+              const first = req.includes('\n1' + dom + G.TRACKS.cka.topics[0][1]);
+              return JSON.stringify({ tasks: Array.from({ length: n }, (_, k) => (first && k === 1 ? broken : Object.assign({}, G.EXAMPLE, { title: 'QA exam ' + Math.random().toString(36).slice(2, 6) }))) });
             };
             DV.app.openTask('__exam');
           });
           if (mobile) await page.click('.lab-switch [data-v="task"]');
           if (await page.$('.lab-exscore')) await page.click('.lab-card > .lab-actions .b1'); // «Новый экзамен» после итога прежнего
-          await page.click('.lab-xai .lab-seg button:has-text("Короткий")');
+          await cyr('экзамен от ИИ');
+          await page.locator('.lab-xai .lab-seg button', { hasText: await L('Короткий · ') }).click();
           if ((await page.locator('.lab-xplan .lab-stars').count()) !== 4) report(pg, theme, width, 'эмулятор: план экзамена от ИИ — не 4 вопроса');
           await page.click('.lab-xai > .lab-actions button');
           if (!(await page.waitForSelector('.lab-xready', { timeout: 30000 }).catch(() => null))) report(pg, theme, width, 'эмулятор: экзамен от ИИ не составлен');
           else {
             if ((await page.locator('.lab-xq li').count()) !== 4) report(pg, theme, width, 'эмулятор: в экзамене от ИИ не 4 вопроса');
-            if ((await page.locator('.lab-xq li:has-text("встроенная задача")').count()) !== 1) report(pg, theme, width, 'эмулятор: не прошедшая прогон задача ИИ не заменена встроенной');
+            if ((await page.locator('.lab-xq li', { hasText: await L('встроенная задача вместо не прошедшей проверку') }).count()) !== 1) report(pg, theme, width, 'эмулятор: не прошедшая прогон задача ИИ не заменена встроенной');
             if (shots) {
               await page.locator('.lab-xai').scrollIntoViewIfNeeded();
               await page.screenshot({ path: path.join(shots, pg.id + '-xready-' + theme + '-' + width + '.png') });
@@ -311,7 +305,7 @@ for (const pg of pages) {
             const ex = await page.evaluate(() => DV.app.exam && { n: DV.app.exam.ids.length, ai: !!DV.app.exam.ai });
             if (!ex || ex.n !== 4 || !ex.ai) report(pg, theme, width, 'эмулятор: экзамен от ИИ не начался');
             if (mobile) await page.click('.lab-switch [data-v="task"]');
-            if (!/от ИИ/.test(await page.textContent('.lab-exam .kicker'))) report(pg, theme, width, 'эмулятор: в экзамене нет пометки «от ИИ»');
+            if (!(await page.textContent('.lab-exam .kicker')).includes(await L(' · от ИИ'))) report(pg, theme, width, 'эмулятор: в экзамене нет пометки «от ИИ»');
             await page.evaluate(() => DV.app.examFinish());
             if (mobile) await page.click('.lab-switch [data-v="task"]');
             if (!(await page.$('.lab-exscore'))) report(pg, theme, width, 'эмулятор: нет итога экзамена от ИИ');
@@ -323,8 +317,9 @@ for (const pg of pages) {
             window.__qaOnline = true;
             DV.assistant.complete = async (msgs, o) => {
               if (o.jsonSchema !== G.STEP_SCHEMA) throw new Error('не тот запрос');
-              const fixed = msgs[1].content.includes('не подошёл');
-              return JSON.stringify({ done: false, title: fixed ? 'Смотрим узлы кластера' : 'Открываем файл', why: 'Сначала убедимся, что **все узлы** готовы: `kubectl get nodes`.', commands: [fixed ? 'kubectl get nodes' : 'vim /root/a.yaml'], what: '- `get nodes` — список узлов и их состояние', expect: 'Три узла в состоянии `Ready`.', caution: '', after: 'Посмотрим поды.' });
+              const fixed = msgs[1].content.includes(DV.k8s.RU('Твой прошлый ответ на этот запрос не подошёл. Пробный запуск на копии кластера:'));
+              // ответ подставного ИИ — без кириллицы: на en и uz сценарий ищет русский текст на экране
+              return JSON.stringify({ done: false, title: fixed ? 'Check the cluster nodes' : 'Open the file', why: 'First make sure **all nodes** are ready: `kubectl get nodes`.', commands: [fixed ? 'kubectl get nodes' : 'vim /root/a.yaml'], what: '- `get nodes` — nodes and their state', expect: 'Three nodes in the `Ready` state.', caution: '', after: 'Then look at the pods.' });
             };
           });
           if (mobile) await page.click('.lab-switch [data-v="term"]');
@@ -342,7 +337,7 @@ for (const pg of pages) {
             await page.click('.term-hist');
             if (!(await page.waitForSelector('.lab-step .sh-row', { timeout: 5000 }).catch(() => null))) report(pg, theme, width, 'эмулятор: история шагов пуста');
             else {
-              if (!/Смотрим узлы кластера/.test(await page.textContent('.lab-step .sh-row')) || !/выполнен/.test(await page.textContent('.lab-step .sh-row'))) report(pg, theme, width, 'эмулятор: в истории нет шага с пометкой «выполнен»');
+              if (!/Check the cluster nodes/.test(await page.textContent('.lab-step .sh-row')) || !(await page.textContent('.lab-step .sh-row')).includes(await L('выполнен'))) report(pg, theme, width, 'эмулятор: в истории нет шага с пометкой «выполнен»');
               if (shots) await page.screenshot({ path: path.join(shots, pg.id + '-history-' + theme + '-' + width + '.png') });
               await page.click('.lab-step .sh-row');
               if (!/kubectl get nodes/.test(await page.textContent('.lab-step .st-cmd').catch(() => ''))) report(pg, theme, width, 'эмулятор: запись истории не открылась целиком');
@@ -353,8 +348,9 @@ for (const pg of pages) {
               if (await page.isVisible('.lab-step') || (await page.inputValue('.term-in')) !== 'kubectl get nodes') report(pg, theme, width, 'эмулятор: «Вставить в терминал» из истории не вставил команду');
               await page.keyboard.press('Alt+Shift+N');
               if (!(await page.waitForSelector('.lab-step:not([hidden]) .sh-row', { timeout: 3000 }).catch(() => null))) report(pg, theme, width, 'эмулятор: Alt+Shift+N не открыл историю');
-              await page.click('.lab-step .st-actions button:has-text("Очистить историю")');
-              await page.click('.lab-step .st-actions button:has-text("Да, очистить")');
+              await cyr('история шагов');
+              await page.locator('.lab-step .st-actions button', { hasText: await L('Очистить историю') }).click();
+              await page.locator('.lab-step .st-actions button', { hasText: await L('Да, очистить') }).click();
               if (!(await page.$('.lab-step .sh-empty'))) report(pg, theme, width, 'эмулятор: история шагов не очистилась');
               await page.keyboard.press('Escape');
             }
