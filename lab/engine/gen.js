@@ -326,14 +326,20 @@
     explain: 'Service находит поды по `selector`. Опечатка `apl` вместо `api` — и список Endpoints пуст, хотя поды работают. Первое, что смотрят при «сервис не отвечает», — `kubectl get endpoints`.',
   };
 
-  function systemPrompt() {
+  /** Что умеет эмулятор — общая часть промптов (задачи, следующий шаг). */
+  function emulatorText() {
     return [
-      'Ты составляешь практические задачи «почините / настройте» для эмулятора Kubernetes на сайте «DevOps по косточкам». Задачи решают в терминале, проверяет их программа, поэтому всё должно работать именно в эмуляторе. Пиши по-русски, термины при первом упоминании — с английским оригиналом.',
-      '',
       'ЭМУЛЯТОР. Kubernetes ' + K.K8S_VERSION + ', кластер kubeadm: controlplane (172.30.1.2; control plane — статические поды из /etc/kubernetes/manifests, etcd с сертификатами в /etc/kubernetes/pki/etcd), node01, node02. Ubuntu 24.04, containerd, kubelet под systemd (/var/lib/kubelet/config.yaml). Есть CoreDNS, Calico (NetworkPolicy работает), ingress-nginx (IngressClass nginx, NodePort 30080), metrics-server (kubectl top), local-path (StorageClass по умолчанию), Gateway API v1.4 с NGINX Gateway Fabric (GatewayClass nginx). Интернета нет; Helm 4 видит только учебный репозиторий https://charts.lab.local (чарты nginx и redis).',
       'Ресурсы: ' + K.RES.map((r) => r.kind).join(', ') + '; свои — через CRD.',
       'Образы (только эти, с тегом, не latest; опечатка в имени или теге даёт ErrImagePull — годится как поломка): ' + imagesText() + '.',
       'Команды controlplane: kubectl (get, describe, create, apply, delete, edit, run, expose, scale, set, rollout, logs, exec, label, annotate, taint, cordon, uncordon, drain, auth can-i, top, patch, replace, explain, wait, events, kustomize, diff, config), helm, ssh node01|node02 <команда>, systemctl, journalctl, crictl, etcdctl, kubeadm, ' + 'cat, ls, mkdir, rm, cp, mv, touch, echo, printf, grep, head, tail, wc, sort, uniq, cut, tr, sed, awk, base64, curl, wget, nslookup, dig, ping, nc, find, diff, chmod, chown, stat, tee, jq, yq, openssl, ps, ss, ip; конвейеры, перенаправления, heredoc, &&, ;. Нет: apt, useradd, docker, cron, установки пакетов.',
+    ];
+  }
+  function systemPrompt() {
+    return [
+      'Ты составляешь практические задачи «почините / настройте» для эмулятора Kubernetes на сайте «DevOps по косточкам». Задачи решают в терминале, проверяет их программа, поэтому всё должно работать именно в эмуляторе. Пиши по-русски, термины при первом упоминании — с английским оригиналом.',
+      '',
+      ...emulatorText(),
       '',
       'ФОРМАТ. Ответ — JSON по схеме. Поля задачи:',
       '- title — короткое название; level 1–3; minutes — честная оценка времени; topic — тема из заказа.',
@@ -492,5 +498,79 @@
     return lines.join('\n');
   }
 
-  K.gen = { TRACKS, WEIGHTS, EXAM_SIZES, EXAM_MIX, examPlan, examRequestText, OPS, LIMIT, SCHEMA, CHECK_SCHEMA, EXAMPLE, richHtml, sanitize, compile, validate, probe, judge, systemPrompt, requestText, messages, fixMessages, parse, checkMessages, parseCheck, bank, plural };
+  /* ------------------------------ «Следующий шаг» ------------------------------ */
+  /** Один следующий шаг к решению: объяснение и команды (выполняет ученик, кнопкой или сам). */
+  const STEP_SCHEMA = obj({
+    done: { type: 'boolean' },
+    title: str,
+    why: str,
+    commands: arr(str),
+    what: str,
+    expect: str,
+    caution: str,
+    after: str,
+  });
+  const STEP_LIMIT = { commands: 4, cmd: 3000, text: 2500, title: 120 };
+  /**
+   * Запрос шага: ctx — контекст эмулятора (DV.app.context().text: задача, команды, вывод, кластер, редактор),
+   * solution — эталон, если есть (на экзамене тоже: ученик сам попросил помощь), prev — шаги, уже предложенные в этой задаче.
+   */
+  function stepMessages(o) {
+    const sys = [
+      'Ты — наставник эмулятора Kubernetes на сайте «DevOps по косточкам». Ученик нажал «Следующий шаг»: определи ОДИН следующий шаг к решению текущей задачи, исходя из того, что уже сделано, — по командам ученика, выводу терминала и состоянию кластера. Шаг — одно логическое действие (диагностика или исправление), 1–4 команды. Не повторяй уже сделанное; если прошлая команда дала ошибку — объясни её и исправь.',
+      '',
+      ...emulatorText(),
+      '',
+      'ПРАВИЛА КОМАНД. Команды выполняются в терминале ученика как есть, поэтому только неинтерактивные: никаких vim, nano, kubectl edit, less, top без -b, интерактивного exec. Вместо редактора — kubectl patch/set/scale/label, sed -i, heredoc (cat <<\'EOF\' | kubectl apply -f - … EOF) или kubectl create … --dry-run=client -o yaml > файл. Многострочный heredoc — одна строка массива commands. Имена — точно из условия и вывода. Учитывай, где сейчас терминал (controlplane или узел после ssh) и namespace.',
+      'Если в контексте открыт редактор — шаг касается его содержимого: дай команду, которая делает то же без редактора (sed -i, heredoc), и скажи, что редактор можно закрыть.',
+      'Если задача уже решена — done = true, commands — 1–2 команды проверки, after — «нажмите «Проверить»».',
+      '',
+      'ФОРМАТ (JSON по схеме): title — суть шага в 3–8 словах; why — почему именно этот шаг сейчас: что мы уже знаем, что ищем или исправляем (2–5 предложений, учи, а не только командуй); commands — команды; what — что делает каждая команда и её важные флаги (список «- »); expect — что увидит ученик при успехе и как понять, что что-то не так; caution — риск или ловушка, если есть, иначе пустая строка; after — что будет следующим шагом в общих чертах. Пиши по-русски, команды и имена в тексте — в `обратных кавычках`, **важное** выделяй.',
+    ].join('\n');
+    const lines = [clip(o.ctx || '', 9000)];
+    if (o.solution && o.solution.length) lines.push('', 'Эталонное решение задачи (ориентир; ученик может идти своим путём — подстраивайся под фактическое состояние): ' + clip(o.solution.join(' ; '), 2500));
+    if (o.exam) lines.push('', 'Идёт пробный экзамен: ученик сам попросил помощь, шаг будет отмечен в итоге. Давай шаг полностью.');
+    if (o.prev && o.prev.length) lines.push('', 'Шаги, которые ты уже предлагал в этой задаче (по порядку; выполнил ли их ученик — смотри по командам):', o.prev.slice(-6).map((p, i) => (i + 1) + '. ' + clip(p.title, 120) + ': ' + clip(p.commands.join(' ; '), 400)).join('\n'));
+    if (o.fix) lines.push('', 'Твой прошлый ответ на этот запрос не подошёл. Пробный запуск на копии кластера:', clip(o.fix, 2500), 'Дай исправленный шаг.');
+    return [
+      { role: 'system', content: sys },
+      { role: 'user', content: clip(lines.join('\n'), 15000) },
+    ];
+  }
+  function parseStep(text) {
+    const s = String(text || '').trim().replace(/^```(?:json)?\s*/, '').replace(/```\s*$/, '');
+    const j = JSON.parse(s);
+    if (!j || typeof j !== 'object') throw new SyntaxError('ответ не объект');
+    const t = (v, n) => clip(isStr(v) ? v.trim() : '', n);
+    const commands = (Array.isArray(j.commands) ? j.commands : [])
+      .filter(isStr)
+      .map((c) => c.replace(/^\s*\$\s+/, '').replace(/\s+$/, ''))
+      .filter(Boolean)
+      .slice(0, STEP_LIMIT.commands)
+      .map((c) => clip(c, STEP_LIMIT.cmd));
+    const step = { done: j.done === true, title: t(j.title, STEP_LIMIT.title) || 'Следующий шаг', why: t(j.why, STEP_LIMIT.text), commands, what: t(j.what, STEP_LIMIT.text), expect: t(j.expect, STEP_LIMIT.text), caution: t(j.caution, 800), after: t(j.after, 800) };
+    if (!step.commands.length && !step.done) throw new SyntaxError('нет команд шага');
+    return step;
+  }
+  /**
+   * Пробный запуск шага на копии кластера и оболочки ученика: ничего не меняет у ученика.
+   * {ok, runs: [{cmd, out, err, interactive}], problems: [текст]} — ok = false, если команда открывает
+   * редактор или эмулятор её не знает (такой шаг один раз уходит модели на исправление).
+   */
+  function dryRun(c, termState, commands) {
+    const copy = K.Cluster.fromJSON(c.toJSON());
+    const term = new K.Term(copy, termState ? JSON.parse(JSON.stringify(termState)) : undefined);
+    const runs = [];
+    const problems = [];
+    commands.forEach((cmd, i) => {
+      const r = run(term, cmd);
+      runs.push({ cmd, out: clip(r.out, 1500), err: clip(r.err, 800), interactive: !!r.interactive });
+      if (r.interactive) problems.push('команда ' + (i + 1) + ' («' + clip(cmd.split('\n')[0], 80) + '») открывает редактор или интерактивный режим');
+      else if (UNSUPPORTED.test(r.err + r.out)) problems.push('команда ' + (i + 1) + ' («' + clip(cmd.split('\n')[0], 80) + '»): ' + clip((r.err || r.out).trim(), 300));
+      copy.tick(3);
+    });
+    return { ok: !problems.length, runs, problems };
+  }
+
+  K.gen = { STEP_SCHEMA, stepMessages, parseStep, dryRun, TRACKS, WEIGHTS, EXAM_SIZES, EXAM_MIX, examPlan, examRequestText, OPS, LIMIT, SCHEMA, CHECK_SCHEMA, EXAMPLE, richHtml, sanitize, compile, validate, probe, judge, systemPrompt, requestText, messages, fixMessages, parse, checkMessages, parseCheck, bank, plural };
 })(typeof window !== 'undefined' ? window : globalThis);
