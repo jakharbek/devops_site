@@ -23,6 +23,7 @@
     ['Pod', 'pods', ['po'], '', ['v1'], true],
     ['Service', 'services', ['svc'], '', ['v1'], true],
     ['Endpoints', 'endpoints', ['ep'], '', ['v1'], true],
+    ['EndpointSlice', 'endpointslices', [], 'discovery.k8s.io', ['v1'], true],
     ['Namespace', 'namespaces', ['ns'], '', ['v1'], false],
     ['Node', 'nodes', ['no'], '', ['v1'], false],
     ['ConfigMap', 'configmaps', ['cm'], '', ['v1'], true],
@@ -51,6 +52,7 @@
     ['PriorityClass', 'priorityclasses', ['pc'], 'scheduling.k8s.io', ['v1'], false],
     ['PodDisruptionBudget', 'poddisruptionbudgets', ['pdb'], 'policy', ['v1'], true],
     ['RuntimeClass', 'runtimeclasses', [], 'node.k8s.io', ['v1'], false],
+    ['CustomResourceDefinition', 'customresourcedefinitions', ['crd', 'crds'], 'apiextensions.k8s.io', ['v1'], false],
   ];
   const RES = RES_LIST.map(([kind, plural, short, group, versions, namespaced]) => ({ kind, plural, short, group, versions, namespaced, singular: kind.toLowerCase() }));
   const byKind = new Map(RES.map((r) => [r.kind, r]));
@@ -73,6 +75,103 @@
     }
   }
   const notFound = (r, name) => new ApiError('NotFound', qualified(r) + ' "' + name + '" not found');
+
+  /* ------------------------- CustomResourceDefinition ------------------------------ */
+  /** Виды из CRD живут в общем реестре RES/byKind с пометкой crd: имя CRD. */
+  function syncCrds(c) {
+    for (let i = RES.length - 1; i >= 0; i--) {
+      if (RES[i].crd) {
+        if (byKind.get(RES[i].kind) === RES[i]) byKind.delete(RES[i].kind);
+        RES.splice(i, 1);
+      }
+    }
+    if (!c) return;
+    for (const crd of c.objs.values()) {
+      if (crd.kind !== 'CustomResourceDefinition' || !crd.spec || !crd.spec.names) continue;
+      const s = crd.spec;
+      const n = s.names;
+      if (byKind.has(n.kind)) continue;
+      const vers = (s.versions || []).filter((v) => v.served !== false).sort((a, b) => (b.storage ? 1 : 0) - (a.storage ? 1 : 0)).map((v) => v.name);
+      const r = { kind: n.kind, plural: n.plural, short: n.shortNames || [], group: s.group, versions: vers, namespaced: s.scope !== 'Cluster', singular: n.singular || n.kind.toLowerCase(), crd: crd.metadata.name, categories: n.categories || [] };
+      RES.push(r);
+      byKind.set(n.kind, r);
+    }
+  }
+  function crdStatus(o, c) {
+    const t = c.now();
+    o.status = {
+      acceptedNames: Object.assign({ singular: o.spec.names.singular || o.spec.names.kind.toLowerCase(), listKind: o.spec.names.kind + 'List' }, o.spec.names),
+      conditions: [
+        { lastTransitionTime: t, message: 'no conflicts found', reason: 'NoConflicts', status: 'True', type: 'NamesAccepted' },
+        { lastTransitionTime: t, message: 'the initial names have been accepted', reason: 'InitialNamesAccepted', status: 'True', type: 'Established' },
+      ],
+      storedVersions: (o.spec.versions || []).filter((v) => v.storage).map((v) => v.name),
+    };
+  }
+  function crdErrors(o, old, e) {
+    const s = o.spec || {};
+    const n = s.names || {};
+    if (!s.group) e.push('spec.group: Required value');
+    else if (!s.group.includes('.')) e.push('spec.group: Invalid value: "' + s.group + '": should be a domain with at least one dot');
+    if (!n.plural) e.push('spec.names.plural: Required value');
+    if (!n.kind) e.push('spec.names.kind: Required value');
+    if (!n.listKind && n.kind) n.listKind = n.kind + 'List';
+    if (n.plural && /[A-Z]/.test(n.plural)) e.push('spec.names.plural: Invalid value: "' + n.plural + '": a lowercase RFC 1123 subdomain must consist of lower case alphanumeric characters');
+    if (!['Namespaced', 'Cluster'].includes(s.scope)) e.push('spec.scope: ' + (s.scope ? 'Unsupported value: "' + s.scope + '": supported values: "Cluster", "Namespaced"' : 'Required value'));
+    if (n.plural && s.group && o.metadata.name !== n.plural + '.' + s.group) e.push('metadata.name: Invalid value: "' + o.metadata.name + '": must be spec.names.plural+"."+spec.group');
+    const vs = s.versions || [];
+    if (!vs.length) e.push('spec.versions: Invalid value: null: must have exactly one version marked as storage version');
+    else if (vs.filter((v) => v.storage).length !== 1) e.push('spec.versions: Invalid value: ' + JSON.stringify(vs.map((v) => ({ name: v.name, served: v.served, storage: v.storage }))).slice(0, 120) + ': must have exactly one version marked as storage version');
+    vs.forEach((v, i) => {
+      if (v.served === undefined) e.push('spec.versions[' + i + '].served: Required value');
+      if (v.storage === undefined) e.push('spec.versions[' + i + '].storage: Required value');
+      if (!v.schema || !v.schema.openAPIV3Schema) e.push('spec.versions[' + i + '].schema.openAPIV3Schema: Required value: schemas are required');
+      else if (v.schema.openAPIV3Schema.type !== 'object') e.push('spec.versions[' + i + '].schema.openAPIV3Schema.type: Required value: must not be empty at the root');
+    });
+    if (old && old.spec.names && n.kind !== old.spec.names.kind) e.push('spec.names.kind: Invalid value: "' + n.kind + '": field is immutable');
+    if (old && s.scope !== old.spec.scope) e.push('spec.scope: Invalid value: "' + s.scope + '": field is immutable');
+  }
+  /** Проверка по openAPIV3Schema: type, required, enum, min/max, pattern; лишние поля отбрасываются. */
+  function schemaCheck(v, sch, path, e, root) {
+    if (!sch || v === undefined) return;
+    const at = path || '<root>';
+    const tOf = (x) => (x === null ? 'null' : Array.isArray(x) ? 'array' : Number.isInteger(x) ? 'integer' : typeof x);
+    const t = tOf(v);
+    if (v === null && sch.nullable) return;
+    if (sch['x-kubernetes-int-or-string'] && (t === 'integer' || t === 'string')) return;
+    if (sch.type) {
+      const ok = sch.type === t || (sch.type === 'number' && t === 'integer');
+      if (!ok) {
+        e.push(at + ': Invalid value: "' + t + '": ' + at + ' in body must be of type ' + sch.type + ': "' + t + '"');
+        return;
+      }
+    }
+    if (sch.enum && !sch.enum.some((x) => JSON.stringify(x) === JSON.stringify(v))) e.push(at + ': Unsupported value: ' + JSON.stringify(v) + ': supported values: ' + sch.enum.map((x) => JSON.stringify(x)).join(', '));
+    if (typeof v === 'number') {
+      if (sch.minimum !== undefined && v < sch.minimum) e.push(at + ': Invalid value: ' + v + ': ' + at + ' in body should be greater than or equal to ' + sch.minimum);
+      if (sch.maximum !== undefined && v > sch.maximum) e.push(at + ': Invalid value: ' + v + ': ' + at + ' in body should be less than or equal to ' + sch.maximum);
+    }
+    if (typeof v === 'string') {
+      if (sch.pattern && !new RegExp(sch.pattern).test(v)) e.push(at + ': Invalid value: "' + v + '": ' + at + ' in body should match \'' + sch.pattern + '\'');
+      if (sch.minLength !== undefined && v.length < sch.minLength) e.push(at + ': Invalid value: "' + v + '": ' + at + ' in body should be at least ' + sch.minLength + ' chars long');
+      if (sch.maxLength !== undefined && v.length > sch.maxLength) e.push(at + ': Too long: may not be more than ' + sch.maxLength + ' bytes');
+    }
+    if (Array.isArray(v)) {
+      if (sch.minItems !== undefined && v.length < sch.minItems) e.push(at + ': Invalid value: ' + v.length + ': ' + at + ' in body should have at least ' + sch.minItems + ' items');
+      if (sch.maxItems !== undefined && v.length > sch.maxItems) e.push(at + ': Too many: ' + v.length + ': must have at most ' + sch.maxItems + ' items');
+      if (sch.items) v.forEach((x, i) => schemaCheck(x, sch.items, path + '[' + i + ']', e));
+    }
+    if (t === 'object') {
+      for (const req of sch.required || []) if (v[req] === undefined) e.push((path ? path + '.' : '') + req + ': Required value');
+      if (sch.properties) {
+        for (const k of Object.keys(v)) {
+          if (sch.properties[k]) schemaCheck(v[k], sch.properties[k], (path ? path + '.' : '') + k, e);
+          else if (!sch['x-kubernetes-preserve-unknown-fields'] && !sch.additionalProperties && !(root && k === 'status')) delete v[k];
+        }
+      } else if (sch.additionalProperties && typeof sch.additionalProperties === 'object') for (const k of Object.keys(v)) schemaCheck(v[k], sch.additionalProperties, (path ? path + '.' : '') + k, e);
+      for (const [k, ps] of Object.entries(sch.properties || {})) if (v[k] === undefined && ps.default !== undefined) v[k] = JSON.parse(JSON.stringify(ps.default));
+    }
+  }
   /** «The Pod "web" is invalid: …» — одна ошибка или список в квадратных скобках. */
   function invalid(kind, name, errs) {
     const r = byKind.get(kind);
@@ -84,6 +183,7 @@
   const T0 = Date.UTC(2026, 11, 10, 9, 0, 0);
   class Cluster {
     constructor(seed = 1) {
+      syncCrds(null);
       this.seed = seed;
       this.seq = 0;
       this.time = T0;
@@ -137,12 +237,25 @@
       this.rv += 1;
       o.metadata.resourceVersion = String(this.rv);
       this.objs.set(Cluster.key(o.kind, o.metadata.namespace, o.metadata.name), o);
+      if (o.kind === 'CustomResourceDefinition') {
+        if (!o.status || !o.status.conditions) crdStatus(o, this);
+        this.syncCrds();
+      }
       return o;
+    }
+    /** Регистрирует виды из CustomResourceDefinition этого кластера (и убирает чужие). */
+    syncCrds() {
+      syncCrds(this);
     }
     drop(o) {
       this.objs.delete(Cluster.key(o.kind, o.metadata.namespace, o.metadata.name));
       if (o.kind === 'Pod') delete this.sim[o.metadata.uid];
       if (o.kind === 'Service') for (const p of o.spec.ports || []) if (p.nodePort) delete this.portsUsed[p.nodePort];
+      if (o.kind === 'CustomResourceDefinition') {
+        const r = byKind.get(o.spec.names.kind);
+        if (r && r.crd === o.metadata.name) for (const x of Array.from(this.objs.values())) if (x.kind === r.kind) this.objs.delete(Cluster.key(x.kind, x.metadata.namespace, x.metadata.name));
+        this.syncCrds();
+      }
     }
     namespaces() {
       return this.list('Namespace').map((n) => n.metadata.name);
@@ -489,6 +602,22 @@
         }
       };
       labelErrs(md.labels, 'metadata.labels');
+      if (o.kind === 'CustomResourceDefinition') crdErrors(o, old, e);
+      if (r && r.crd) {
+        const crd = this.get('CustomResourceDefinition', '', r.crd);
+        const ver = crd && crd.spec.versions.find((v) => v.name === String(o.apiVersion).split('/').pop());
+        const sch = ver && ver.schema && ver.schema.openAPIV3Schema;
+        if (sch) {
+          const top = Object.assign({}, o);
+          delete top.apiVersion;
+          delete top.kind;
+          delete top.metadata;
+          schemaCheck(top, sch, '', e, true);
+          // неизвестные поля структурная схема молча отбрасывает
+          for (const k of Object.keys(o)) if (!['apiVersion', 'kind', 'metadata'].includes(k) && !(k in top)) delete o[k];
+          Object.assign(o, top);
+        }
+      }
       const podSpec = (s, p, tplOnly) => {
         if (!s) return e.push(p + ': Required value');
         const cs = s.containers;
@@ -896,6 +1025,7 @@
 
     afterCreate(o) {
       if (o.kind === 'Service') this.allocService(o);
+      if (o.kind === 'CustomResourceDefinition') crdStatus(o, this);
       if (o.kind === 'Namespace') {
         /* ServiceAccount default и kube-root-ca.crt создают контроллеры */
       }
@@ -950,7 +1080,9 @@
           changed = this.ctlJobs() || changed;
           changed = this.ctlPv() || changed;
           changed = this.ctlEndpoints() || changed;
+          changed = this.ctlSlices() || changed;
         }
+        if (this.ctlGateway) changed = this.ctlGateway() || changed;
         if (this.componentUp('kube-scheduler')) changed = this.schedule() || changed;
         if (!changed) break;
       }
@@ -1477,6 +1609,63 @@
       }
       return ch;
     }
+    /** EndpointSlice: зеркало Endpoints (discovery.k8s.io/v1), имя — сервис + суффикс. */
+    ctlSlices() {
+      let ch = false;
+      const want = new Map();
+      for (const ep of this.list('Endpoints')) {
+        const ns = ep.metadata.namespace;
+        const svcName = ep.metadata.name;
+        let h = U.hashStr(ns + '/' + svcName + '/slice');
+        let sfx = '';
+        for (let i = 0; i < 5; i++) {
+          sfx += U.ALPHA[h % U.ALPHA.length];
+          h = (Math.floor(h / U.ALPHA.length) ^ Math.imul(h, 2654435761)) >>> 0;
+        }
+        const name = svcName === 'kubernetes' && ns === 'default' ? 'kubernetes' : svcName + '-' + sfx;
+        const endpoints = [];
+        let ports = null;
+        for (const ss of ep.subsets || []) {
+          if (!ports) ports = (ss.ports || []).map((p) => { const o = { name: p.name || '', port: p.port, protocol: p.protocol || 'TCP' }; return o; });
+          const add = (a, ready) => {
+            const e = { addresses: [a.ip], conditions: { ready, serving: ready, terminating: false } };
+            if (a.nodeName) e.nodeName = a.nodeName;
+            if (a.targetRef) e.targetRef = Object.assign({}, a.targetRef);
+            endpoints.push(e);
+          };
+          for (const a of ss.addresses || []) add(a, true);
+          for (const a of ss.notReadyAddresses || []) add(a, false);
+        }
+        const labels = Object.assign({}, ep.metadata.labels);
+        delete labels['endpointslice.kubernetes.io/skip-mirror'];
+        labels['kubernetes.io/service-name'] = svcName;
+        labels['endpointslice.kubernetes.io/managed-by'] = 'endpointslice-controller.k8s.io';
+        const body = { addressType: 'IPv4', apiVersion: 'discovery.k8s.io/v1', kind: 'EndpointSlice', metadata: { name, namespace: ns, labels, generateName: name === 'kubernetes' ? undefined : svcName + '-' }, endpoints: endpoints.length ? endpoints : null, ports };
+        if (!body.metadata.generateName) delete body.metadata.generateName;
+        want.set(ns + '/' + name, true);
+        const cur = this.get('EndpointSlice', ns, name);
+        if (!cur) {
+          body.metadata.uid = this.uid();
+          body.metadata.creationTimestamp = ep.metadata.creationTimestamp;
+          body.metadata._t = ep.metadata._t;
+          this.put(body);
+          ch = true;
+        } else if (JSON.stringify([cur.endpoints, cur.ports, cur.metadata.labels]) !== JSON.stringify([body.endpoints, body.ports, body.metadata.labels])) {
+          cur.endpoints = body.endpoints;
+          cur.ports = body.ports;
+          cur.metadata.labels = body.metadata.labels;
+          this.put(cur);
+          ch = true;
+        }
+      }
+      for (const sl of this.list('EndpointSlice')) {
+        if (!want.has(sl.metadata.namespace + '/' + sl.metadata.name) && (sl.metadata.labels || {})['endpointslice.kubernetes.io/managed-by'] === 'endpointslice-controller.k8s.io') {
+          this.drop(sl);
+          ch = true;
+        }
+      }
+      return ch;
+    }
     /** targetPort по имени — номер порта контейнера с этим именем. */
     targetPortNum(pod, tp) {
       if (typeof tp === 'number') return tp;
@@ -1705,6 +1894,7 @@
       c.portsUsed = j.portsUsed || {};
       c.ipSeq = j.ipSeq || { svc: 0 };
       c.cp = j.cp;
+      c.syncCrds();
       return c;
     }
     clone() {
@@ -1778,6 +1968,7 @@
   };
 
   K.RES = RES;
+  K.syncCrds = syncCrds;
   K.byKind = byKind;
   K.resource = resource;
   K.qualified = qualified;

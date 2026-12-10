@@ -18,8 +18,9 @@ CI/CD, инфраструктура как код, Kubernetes, наблюдае�
 - **Компоненты урока:** код с подсветкой и кнопкой «Копировать», терминал (копируются только команды), вкладки
   для разных ОС, дерево файлов, шаги, выноски, «Разбор по косточкам», задачи, тест, «урок пройден».
   Все они — на странице [`styleguide/`](styleguide/index.html) (не индексируется).
-- **Эмулятор Kubernetes** ([`lab/`](lab/index.html)): кластер из трёх узлов в браузере — kubectl, ssh, systemctl,
-  crictl, etcdctl, vim — и 45 задач по главам CKA и CKS с автоматической проверкой. Без сервера.
+- **Эмулятор Kubernetes** ([`lab/`](lab/index.html)): кластер из трёх узлов в браузере — kubectl (с `diff` и
+  Kustomize), Helm 4, Gateway API, CRD, ssh, systemctl, crictl, etcdctl, jq/yq, vim — 52 задачи по главам CKA и CKS
+  с автоматической проверкой и пробный экзамен с таймером и итогом в процентах. Без сервера.
 - **SEO и превью:** `canonical`, `hreflang`, Open Graph с картинкой, `sitemap.xml`, `robots.txt`, манифест и значки.
 - **Аналитика:** Google Analytics 4 с Consent Mode, без рекламных cookie, не считает при DNT/GPC и локально.
   Включается, когда в `assets/js/analytics.js` задан ID потока.

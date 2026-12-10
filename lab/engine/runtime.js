@@ -56,6 +56,8 @@
     'registry.k8s.io/etcd': { tags: ['3.6.4-0', '3.6.5-0'], entry: [], cmd: ['etcd'], user: 0, mem: 55, cpu: 20, kind: 'system' },
     'registry.k8s.io/coredns/coredns': { tags: ['v1.12.1', 'v1.12.4'], entry: ['/coredns'], cmd: [], user: 65532, mem: 15, cpu: 2, kind: 'system', srv: [{ port: 53, kind: 'dns' }, { port: 8080, kind: 'health' }, { port: 8181, kind: 'health' }, { port: 9153, kind: 'tcp' }] },
     'registry.k8s.io/metrics-server/metrics-server': { tags: ['v0.8.0'], entry: ['/metrics-server'], cmd: [], user: 65534, mem: 20, cpu: 3, kind: 'system', srv: [{ port: 10250, kind: 'health' }] },
+    'ghcr.io/nginx/nginx-gateway-fabric': { tags: ['2.2.1', '2.2.0'], entry: ['/usr/bin/gateway'], cmd: [], user: 101, mem: 40, cpu: 2, kind: 'system', srv: [{ port: 8443, kind: 'tcp' }, { port: 9113, kind: 'health' }] },
+    'ghcr.io/nginx/nginx-gateway-fabric/nginx': { tags: ['2.2.1', '2.2.0'], entry: ['/agent/entrypoint.sh'], cmd: [], user: 101, mem: 30, cpu: 2, kind: 'system', srv: [] },
     'registry.k8s.io/ingress-nginx/controller': { tags: ['v1.13.3', 'v1.14.0'], entry: ['/nginx-ingress-controller'], cmd: [], user: 101, mem: 90, cpu: 3, kind: 'system', srv: [{ port: 80, kind: 'ingress' }, { port: 443, kind: 'ingress' }, { port: 10254, kind: 'health' }] },
     'docker.io/calico/node': { tags: ['v3.30.3'], entry: ['start_runit'], cmd: [], user: 0, mem: 110, cpu: 15, kind: 'system' },
     'docker.io/calico/kube-controllers': { tags: ['v3.30.3'], entry: ['/usr/bin/kube-controllers'], cmd: [], user: 999, mem: 20, cpu: 1, kind: 'system' },
@@ -157,7 +159,7 @@
           d = d.slice(0, d.lastIndexOf('/'));
         }
       },
-      isDir: (p) => p === '/' || !!store.dirs[p] || Object.keys(store.files).some((f) => f.startsWith(p + '/')),
+      isDir: (p) => p === '/' || p === '/tmp' || !!store.dirs[p] || Object.keys(store.files).some((f) => f.startsWith(p + '/')),
       list(dir) {
         const pre = dir === '/' ? '/' : dir + '/';
         const names = new Set();
@@ -365,6 +367,8 @@ status: {}
       fs.write('/etc/containerd/config.toml', 'version = 3\n\n[plugins."io.containerd.cri.v1.runtime".containerd.runtimes.runc]\n  runtime_type = "io.containerd.runc.v2"\n\n[plugins."io.containerd.cri.v1.runtime".containerd.runtimes.runsc]\n  runtime_type = "io.containerd.runsc.v1"\n');
       fs.mkdir('/etc/kubernetes/manifests');
       fs.mkdir('/root');
+      fs.mkdir('/tmp');
+      fs.mkdir('/home');
       fs.write('/root/.bashrc', "alias k=kubectl\ncomplete -o default -F __start_kubectl k\nexport do='--dry-run=client -o yaml'\nexport now='--force --grace-period 0'\n");
       if (n.cp) {
         for (const f of PKI) fs.write('/etc/kubernetes/pki/' + f, f.endsWith('.key') ? '-----BEGIN RSA PRIVATE KEY-----\n(ключ эмулятора)\n-----END RSA PRIVATE KEY-----\n' : cert(f));
@@ -1112,7 +1116,7 @@ status: {}
     const def = info.def;
     const repo = info.p.repo;
     const prog = { logs: [], exit: null, servers: [], periodic: null, ops: [], mem: def.mem, cpu: def.cpu };
-    const argv = containerArgv(c, def);
+    let argv = containerArgv(c, def);
     const envR = this.containerEnv(pod, c);
     const env = envR.env || {};
     const uid = runAsUser(pod, c, def);
@@ -1128,6 +1132,11 @@ status: {}
     if (def.kind === 'system' || def.kind === 'pause') {
       for (const s of def.srv || []) prog.servers.push(Object.assign({}, s));
       if (repo.includes('coredns')) log('.:53\n[INFO] plugin/reload: Running configuration SHA512 = 591cf328cccc12bc490481273e738df59329c62c0b729d94e8b61db9961c2fa5f046dd37f1cf888b953814040d180f52594972691cd6ff41be96639138a43908\nCoreDNS-1.12.1\nlinux/amd64, go1.24.1, 707c7c1');
+      if (repo.endsWith('nginx-gateway-fabric/nginx')) {
+        for (const p of c.ports || []) prog.servers.push({ port: p.containerPort, kind: 'gateway' });
+        log('2026/12/10 08:00:03 [notice] 1#1: using the "epoll" event method\n2026/12/10 08:00:03 [notice] 1#1: nginx/1.29.1\n2026/12/10 08:00:03 [notice] 1#1: start worker processes\ntime=2026-12-10T08:00:04Z level=INFO msg="Connected to NGINX Gateway Fabric control plane"');
+      }
+      if (repo === 'ghcr.io/nginx/nginx-gateway-fabric') log('{"level":"info","ts":"2026-12-10T08:00:01Z","msg":"Starting NGINX Gateway Fabric in static mode","version":"2.2.1"}\n{"level":"info","ts":"2026-12-10T08:00:02Z","logger":"eventLoop","msg":"added a new GatewayClass","name":"nginx"}');
       if (repo.includes('ingress-nginx')) log('-------------------------------------------------------------------------------\nNGINX Ingress controller\n  Release:       v1.13.3\n  Build:         5d0a3c6\n  Repository:    https://github.com/kubernetes/ingress-nginx\n  nginx version: nginx/1.27.1\n-------------------------------------------------------------------------------\nI1210 main.go:205] "Creating API client" host="https://10.96.0.1:443"\nI1210 controller.go:223] "Backend successfully reloaded"');
       if (repo.includes('metrics-server')) log('I1210 serving.go:380] Generated self-signed cert (/tmp/apiserver.crt, /tmp/apiserver.key)\nI1210 secure_serving.go:213] Serving securely on [::]:10250');
       if (repo.includes('kube-proxy')) log('I1210 server_linux.go:66] "Using iptables proxy"\nI1210 server.go:483] "Version info" version="' + K8S_VERSION + '"\nI1210 shared_informer.go:357] "Caches are synced" controller="service config"');
@@ -1325,6 +1334,11 @@ status: {}
         return prog;
       } else {
         // exec без оболочки: первым словом — программа; специальные символы не разбираются
+        // entrypoint-скрипт образа передаёт управление своим аргументам (curlimages: «-s url» → curl -s url)
+        if (/(^|\/)(docker-)?entrypoint\.sh$/.test(argv[0]) && argv.length > 1) {
+          argv = argv.slice(1);
+          if (def.curl && argv[0].startsWith('-')) argv = ['curl'].concat(argv);
+        }
         const first = argv[0];
         const known = runProg(argv, { out: log, err: log }, false);
         if (known !== undefined) {
@@ -1489,8 +1503,18 @@ status: {}
     s.volErr = null;
     // init-контейнеры по очереди
     const inits = pod.spec.initContainers || [];
+    // нативные sidecar (initContainers с restartPolicy: Always): запущены раньше — работают дальше
+    for (let i = 0; i < Math.min(s.init, inits.length); i++) if (inits[i].restartPolicy === 'Always') this.containerTick(pod, inits[i], s, false);
     while (s.init < inits.length) {
       const c = inits[s.init];
+      if (c.restartPolicy === 'Always') {
+        const cs = this.containerTick(pod, c, s, false);
+        if (cs.state === 'running' && (!c.startupProbe || cs.ready)) {
+          s.init += 1;
+          continue;
+        }
+        break;
+      }
       const cs = this.containerTick(pod, c, s, true);
       if (cs.state === 'terminated' && cs.exitCode === 0) {
         s.init += 1;
@@ -1656,7 +1680,7 @@ status: {}
 
   C.afterTerminate = function (pod, c, s, cs, isInit) {
     const now = this.time;
-    const rp = pod.spec.restartPolicy;
+    const rp = c.restartPolicy === 'Always' ? 'Always' : pod.spec.restartPolicy;
     const restart = isInit ? rp !== 'Never' && cs.exitCode !== 0 : rp === 'Always' || (rp === 'OnFailure' && cs.exitCode !== 0);
     if (!restart) return;
     if (!cs.fresh) return;
@@ -1944,7 +1968,16 @@ status: {}
         return 0;
       }
       case 'tail':
-        if (args.includes('-f') && (args.includes('/dev/null') || !args.filter((x) => !x.startsWith('-')).length)) {
+        if (args.some((a) => a === '-f' || a === '-F' || a === '--follow' || /^-[a-zA-Z]*[fF]$/.test(a))) {
+          // tail -f/-F: показать последние строки и ждать дописывания (для -F отсутствие файла — не ошибка)
+          const files = args.filter((x, i) => !x.startsWith('-') && args[i - 1] !== '-n');
+          for (const f of files) {
+            if (f === '/dev/null') continue;
+            const text = fs.read(P(f));
+            if (text === null) { io.err("tail: can't open '" + f + "': No such file or directory\n"); continue; }
+            const ls = text.replace(/\n$/, '').split('\n');
+            if (text) io.out(ls.slice(-10).join('\n') + '\n');
+          }
           if (env.forever) env.forever();
           return 0;
         }
@@ -2141,7 +2174,12 @@ status: {}
       }
       case 'grep':
       case 'egrep': {
-        const { f, rest } = flagsOf(args.filter((a) => a !== '--color=auto' && a !== '--color=never'));
+        const ctxArgs = [];
+        for (let i = 0; i < args.length; i++) {
+          if (/^-[ABC]$/.test(args[i])) i++;
+          else if (!/^-[ABC]\d+$/.test(args[i]) && args[i] !== '--color=auto' && args[i] !== '--color=never' && args[i] !== '--color=always') ctxArgs.push(args[i]);
+        }
+        const { f, rest } = flagsOf(ctxArgs);
         let pat = null;
         const files = [];
         for (let i = 0; i < args.length; i++) {
@@ -2165,9 +2203,10 @@ status: {}
         } catch (e) {
           re = new RegExp(pat.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), f.has('i') ? 'i' : '');
         }
-        const ctxA = Number((args.find((a) => /^-A\d+$/.test(a)) || '').slice(2)) || (args.includes('-A') ? Number(args[args.indexOf('-A') + 1]) : 0);
-        const ctxB = Number((args.find((a) => /^-B\d+$/.test(a)) || '').slice(2)) || (args.includes('-B') ? Number(args[args.indexOf('-B') + 1]) : 0);
-        const filesClean = files.filter((x) => !/^\d+$/.test(x) || !(args.includes('-A') || args.includes('-B')));
+        const ctxN = (k) => Number((args.find((a) => new RegExp('^-' + k + '\\d+$').test(a)) || '').slice(2)) || (args.includes('-' + k) ? Number(args[args.indexOf('-' + k) + 1]) : 0);
+        const ctxA = ctxN('A') || ctxN('C');
+        const ctxB = ctxN('B') || ctxN('C');
+        const filesClean = files;
         const sources = filesClean.length ? filesClean.map((x) => [x, fs.read(P(x))]) : [[null, io.stdin || '']];
         let found = 0;
         for (const [fname, text] of sources) {
@@ -2681,6 +2720,7 @@ status: {}
 
   /** HTTP-ответ сервера. */
   C.serve = function (pod, srv, path, headers, src) {
+    if (srv.kind === 'gateway' && this.gatewayRoute) return this.gatewayRoute(pod, srv.port, path, headers || {});
     path = (path || '/').split('?')[0];
     if (srv.kind === 'http') {
       const c = pod.spec.containers.find((x) => x.name === srv.container) || pod.spec.containers[0];
@@ -2896,11 +2936,11 @@ status: {}
       io.err(isCurl ? 'curl: (28) ' + (timeout !== 10 || args.some((a) => /^(-m|--max-time)$/.test(a)) ? 'Connection timed out after ' + timeout * 1000 + ' milliseconds' : 'Failed to connect to ' + host + ' port ' + port + ' after ' + timeout * 1000 + ' ms: Timeout was reached') + '\n' : 'wget: download timed out\n');
       return isCurl ? 28 : 1;
     }
-    if (scheme === 'https' && r.server.kind !== 'apiserver' && r.server.kind !== 'ingress' && r.server.kind !== 'kubelet') {
+    if (scheme === 'https' && r.server.kind !== 'apiserver' && r.server.kind !== 'ingress' && r.server.kind !== 'kubelet' && r.server.kind !== 'gateway') {
       io.err(isCurl ? 'curl: (35) OpenSSL/3.0.13: error:0A00010B:SSL routines::wrong version number\n' : 'wget: TLS error from peer (alert code 80): 80\nwget: error getting response: Connection reset by peer\n');
       return isCurl ? 35 : 1;
     }
-    if (scheme === 'https' && isCurl && !args.includes('-k') && !args.includes('--insecure') && !args.some((a) => /^--cacert/.test(a)) && r.server.kind !== 'ingress') {
+    if (scheme === 'https' && isCurl && !args.includes('-k') && !args.includes('--insecure') && !args.some((a) => /^--cacert/.test(a)) && r.server.kind !== 'ingress' && r.server.kind !== 'gateway') {
       io.err('curl: (60) SSL certificate problem: unable to get local issuer certificate\nMore details here: https://curl.se/docs/sslcerts.html\n\ncurl failed to verify the legitimacy of the server and therefore could not\nestablish a secure connection to it. To learn more about this situation and\nhow to fix it, please visit the webpage mentioned above.\n');
       return 60;
     }
@@ -2917,8 +2957,8 @@ status: {}
       io.err(isCurl ? 'curl: (52) Empty reply from server\n' : 'wget: error getting response: Connection reset by peer\n');
       return isCurl ? 52 : 1;
     }
-    const statusLine = 'HTTP/1.1 ' + resp.status + ' ' + ({ 200: 'OK', 401: 'Unauthorized', 403: 'Forbidden', 404: 'Not Found', 502: 'Bad Gateway', 503: 'Service Temporarily Unavailable' }[resp.status] || '');
-    const hdrs = statusLine + '\r\n' + (resp.server ? 'Server: ' + resp.server + '\r\n' : '') + 'Date: ' + new Date(this.time).toUTCString() + '\r\nContent-Type: ' + (/^[{[]/.test(resp.body || '') ? 'application/json' : 'text/html') + '\r\nContent-Length: ' + (resp.body || '').length + '\r\n\r\n';
+    const statusLine = 'HTTP/1.1 ' + resp.status + ' ' + ({ 200: 'OK', 301: 'Moved Permanently', 302: 'Found', 401: 'Unauthorized', 403: 'Forbidden', 404: 'Not Found', 500: 'Internal Server Error', 502: 'Bad Gateway', 503: 'Service Temporarily Unavailable' }[resp.status] || '');
+    const hdrs = statusLine + '\r\n' + (resp.server ? 'Server: ' + resp.server + '\r\n' : '') + 'Date: ' + new Date(this.time).toUTCString() + '\r\nContent-Type: ' + (/^[{[]/.test(resp.body || '') ? 'application/json' : 'text/html') + '\r\nContent-Length: ' + (resp.body || '').length + '\r\n' + Object.entries(resp.headers || {}).map(([k, v]) => k + ': ' + v + '\r\n').join('') + '\r\n';
     if (isCurl) {
       if (fail && resp.status >= 400) {
         if (!quiet || silentErr) io.err('curl: (22) The requested URL returned error: ' + resp.status + '\n');
@@ -3144,6 +3184,7 @@ status: {}
     const ing = sysDeploy('ingress-nginx-controller', 'ingress-nginx', 'registry.k8s.io/ingress-nginx/controller:v1.13.3', 1, { 'app.kubernetes.io/component': 'controller', 'app.kubernetes.io/instance': 'ingress-nginx', 'app.kubernetes.io/name': 'ingress-nginx' }, { cname: 'controller', ports: [{ containerPort: 80, name: 'http', protocol: 'TCP' }, { containerPort: 443, name: 'https', protocol: 'TCP' }] });
     add(ing);
     add({ apiVersion: 'v1', kind: 'Service', metadata: { name: 'ingress-nginx-controller', namespace: 'ingress-nginx', labels: { 'app.kubernetes.io/component': 'controller', 'app.kubernetes.io/name': 'ingress-nginx' } }, spec: { type: 'NodePort', selector: { 'app.kubernetes.io/component': 'controller', 'app.kubernetes.io/instance': 'ingress-nginx', 'app.kubernetes.io/name': 'ingress-nginx' }, ports: [{ name: 'http', port: 80, protocol: 'TCP', targetPort: 'http', nodePort: 30080 }, { name: 'https', port: 443, protocol: 'TCP', targetPort: 'https', nodePort: 30443 }] } });
+    if (K.gateway) K.gateway.install(c, add);
     c.reconcile();
     c.tick(40);
     // сдвиг: кластер работает уже 3 дня

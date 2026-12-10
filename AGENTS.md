@@ -104,13 +104,22 @@ makefile…) плюс `dockerfile` и `nginx` (подключает `boot.js`). 
 и задачи с автоматической проверкой. Сервер не нужен — всё моделирует JavaScript, детерминированно (зерно `seed`).
 
 * **Движок** — `lab/engine/*.js`, обычные скрипты на `DV.k8s`, работают и в браузере, и в Node (тесты). Порядок:
-  `util` (Mulberry32, количества, время) → `yaml` → `schema` (поля ресурсов для проверки и `kubectl explain`) → `sh`
-  (разбор bash: конвейеры, перенаправления, heredoc, `&&`, циклы) → `cluster` (хранилище объектов, допуск, RBAC,
-  контроллеры: Deployment/ReplicaSet/DaemonSet/StatefulSet/Job/CronJob/HPA, планировщик, Endpoints, PV/PVC) →
-  `runtime` (kubelet и контейнеры: образы, пробы, OOM, CrashLoopBackOff с задержками, журналы, сеть и DNS, NetworkPolicy,
-  Ingress, статические поды и control plane из манифестов, etcd и снимки, файловые системы узлов, утилиты coreutils,
-  `K.Cluster.fresh(seed)`) → `printers` (таблицы, describe, jsonpath — как у kubectl 1.37) → `kubectl` → `term`
-  (оболочка узла, ssh, systemctl, journalctl, crictl, etcdctl, kubeadm, vim/nano, оболочка в контейнере, Tab) → `tasks`.
+  `util` (Mulberry32, количества, время, `udiff`/`ndiff`) → `yaml` → `jq` (подмножество jq 1.7 и yq v4: фильтры,
+  интерполяция, присваивания, `-r -c -n -s -e --arg`, `yq -i`) → `schema` (поля ресурсов для проверки и `kubectl explain`)
+  → `sh` (разбор bash: конвейеры, перенаправления, heredoc, `&&`, циклы) → `cluster` (хранилище объектов, допуск, RBAC,
+  контроллеры: Deployment/ReplicaSet/DaemonSet/StatefulSet/Job/CronJob/HPA, планировщик, Endpoints и EndpointSlice,
+  PV/PVC; CRD — `syncCrds` регистрирует виды, схема OpenAPI проверяется и отсекает лишние поля, `additionalPrinterColumns`)
+  → `runtime` (kubelet и контейнеры: образы, пробы, OOM, CrashLoopBackOff с задержками, нативные sidecar, журналы, сеть
+  и DNS, NetworkPolicy, Ingress, статические поды и control plane из манифестов, etcd и снимки, файловые системы узлов,
+  утилиты coreutils, `K.Cluster.fresh(seed)`) → `gateway` (Gateway API v1.4: CRD и контроллер NGINX Gateway Fabric —
+  статусы Gateway/HTTPRoute с причинами, `allowedRoutes`, ReferenceGrant, маршрутизация по хосту, пути, заголовкам,
+  перенаправления, переписывание, веса) → `printers` (таблицы, describe, jsonpath — как у kubectl 1.37) → `kustomize`
+  (`kubectl kustomize`, `apply/get/delete -k`: базы и оверлеи, префиксы, метки, образы, генераторы с хешем, патчи SMP и
+  JSON6902) → `helm` (Helm v4.2: учебный репозиторий `https://charts.lab.local` с чартами nginx и redis, релизы в
+  Secret `sh.helm.release.v1.*`, install/upgrade/rollback/uninstall, template, pull, values) → `kubectl` (в том числе
+  `diff` с кодом выхода 1 при отличиях) → `term` (оболочка узла, ssh, systemctl, journalctl, crictl, etcdctl, kubeadm с
+  токенами, helm, jq/yq, diff, vim/nano, оболочка в контейнере, Tab) → `tasks`. Новый модуль — в этот порядок, в
+  `lab/index.html`, `tests/js/lab.test.js` и `tools/cert.mjs`.
 * **Время модельное:** `c.tick(сек)`. Команды, которые ждут (`rollout status`, `wait`, `delete`, `sleep`, `drain`),
   двигают часы сами; страница тикает раз в секунду, пока вкладка видна.
 * **Вывод — как у настоящих программ** (сверено с kubectl 1.37, crictl, systemd): формулировки ошибок, столбцы, describe.
@@ -127,9 +136,15 @@ makefile…) плюс `dockerfile` и `nginx` (подключает `boot.js`). 
   подсказки по одной, решение с кнопкой «В терминал») и карта кластера (то, что видит kubectl), справа — терминал
   (история, Tab, Ctrl+C/L/U/D, вставка нескольких строк, heredoc, цвета ANSI), редактор для vim/nano/kubectl edit
   (`:w`, `:wq`, `:q!`, Ctrl+S; nano — Ctrl+O, Ctrl+X). Узкий экран — «Задача | Терминал | Кластер» и клавиши терминала.
+  Ctrl+R — обратный поиск по истории, как в bash (Enter — выполнить, Esc и стрелки — оставить в строке, Ctrl+C/G — отмена).
   Состояние — `dv:lab:state` (кластер, терминал, экран), решённые — `dv:lab:done`. Ссылка на задачу — `lab/#<id>`.
-* **Проверка:** `node --test tests/js/lab.test.js`, затем `node tools/qa.mjs --only lab` (решает задачу через интерфейс
-  и проверяет vim).
+* **Пробный экзамен** (`lab.js`, `examStart/examGo/examFinish`): набор — `K.tasks.exam(track, seed)` (CKA — 8 задач,
+  CKS — 6; разные главы, хотя бы одна сложная; время — сумма оценок × 1,25, кратно 5 мин), у каждого вопроса свой
+  кластер (переход сохраняет его, как смена контекста). Подсказок, решений, «Проверить» и карты кластера нет; итог —
+  `K.tasks.examScore`: доля критериев задачи × её вес (минуты), проходной — 66 % / 67 %. Идущий экзамен — `dv:lab:exam`
+  (кластеры вопросов), история — `dv:lab:exams` (10 последних); обычный сеанс после экзамена возвращается из `dv:lab:state`.
+* **Проверка:** `node --test tests/js/lab.test.js`, затем `node tools/qa.mjs --only lab` (решает задачу через интерфейс,
+  проверяет vim, Ctrl+R и пробный экзамен).
 
 ## 4. Языки
 

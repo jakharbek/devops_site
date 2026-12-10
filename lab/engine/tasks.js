@@ -90,6 +90,44 @@
     return r && r.status === 'True' ? true : 'узел ' + name + ' не Ready';
   };
   const yes = (cond, why) => (cond ? true : why);
+  /** helm в задачах: та же реализация, что в терминале (на controlplane, cwd /root). */
+  function helm(c, line) {
+    const out = [];
+    const code = K.helm.run(c, line.split(/\s+/).filter(Boolean), { out: (s) => out.push(s), err: (s) => out.push(s) }, { fs: c.hostFs('controlplane'), P: (p) => K.norm(p, '/root'), host: 'controlplane', tick: (n) => c.tick(n), session: { ns: 'default' } });
+    if (code !== 0) throw new Error('helm ' + line + ': ' + out.join(''));
+    return out.join('');
+  }
+  /** Последняя ревизия релиза Helm (из Secret sh.helm.release.v1.*). */
+  function release(c, ns, name) {
+    let best = null;
+    for (const s of c.list('Secret', ns)) {
+      if (s.type !== 'helm.sh/release.v1' || (s.metadata.labels || {}).name !== name) continue;
+      try {
+        const r = JSON.parse(U.b64dec(s.data.release));
+        if (!best || r.version > best.version) best = r;
+      } catch (e) {
+        /* пропуск */
+      }
+    }
+    return best;
+  }
+  /** HTTP-запрос с заголовком Host из временного пода (как http, но через Gateway/Ingress по имени). */
+  function httpVia(c, ns, url, host) {
+    const name = 'lab-check';
+    if (!c.get('Pod', ns, name)) {
+      try {
+        c.create({ apiVersion: 'v1', kind: 'Pod', metadata: { name, namespace: ns, labels: { 'lab.local/check': 'true' } }, spec: { containers: [{ name: 'c', image: 'busybox:1.36', command: ['sleep', '86400'] }], terminationGracePeriodSeconds: 0 } }, { namespace: ns });
+      } catch (e) {
+        return { err: 'не удалось запустить проверочный под: ' + e.message };
+      }
+    }
+    for (let i = 0; i < 30 && !c.podIsReady(c.get('Pod', ns, name)); i++) c.tick(1);
+    const probe = c.get('Pod', ns, name);
+    if (!c.podIsReady(probe)) return { err: 'проверочный под не запустился' };
+    const r = c.execIn(probe, 'c', ['wget', '-qO-', '-T', '2', '--header', 'Host: ' + host, url], { probe: true });
+    c.drop(probe);
+    return r.code === 0 ? { body: r.out } : { err: (r.err || '').trim() || 'код ' + r.code };
+  }
 
   /* =================================================================================
    * Задачи
@@ -692,6 +730,205 @@
       solution: ['kubectl autoscale deploy catalog --min=2 --max=6 --cpu-percent=70'],
     },
 
+    /* ------------------------ CKA: Helm, Kustomize, CRD, Gateway API ------------------------ */
+    {
+      id: 'cka-helm-install', track: 'cka', chapter: 20, level: 1, minutes: 6,
+      title: 'Helm: установить чарт нужной версии',
+      story: '<p>В кластере ещё нет репозиториев Helm. Добавьте учебный репозиторий <code>https://charts.lab.local</code> под именем <code>lab</code> и установите из него чарт <code>nginx</code> <b>версии 1.3.2</b> как релиз <code>frontend</code> в namespace <code>web</code> (его пока нет). Нужны 3 реплики и Service типа NodePort с портом узла <code>30090</code>.</p><p>Параметры чарта смотрите командой <code>helm show values</code>.</p>',
+      setup() {},
+      checks: [
+        { text: 'Релиз web/frontend установлен (deployed) из чарта nginx-1.3.2', test: (c) => {
+          const r = release(c, 'web', 'frontend');
+          if (!r) return 'релиза frontend в namespace web нет';
+          if (r.info.status !== 'deployed') return 'статус релиза — ' + r.info.status;
+          return yes(r.chart.metadata.version === '1.3.2', 'версия чарта ' + r.chart.metadata.version + ', а нужна 1.3.2');
+        } },
+        { text: 'Deployment web/frontend-nginx: 3 из 3 подов готовы', test: (c) => deployReady(c, 'web', 'frontend-nginx', 3) },
+        { text: 'Service web/frontend-nginx — NodePort 30090', test: (c) => {
+          const s = c.get('Service', 'web', 'frontend-nginx');
+          if (!s) return 'Service нет';
+          return yes(s.spec.type === 'NodePort' && s.spec.ports[0].nodePort === 30090, 'тип ' + s.spec.type + ', nodePort ' + (s.spec.ports[0].nodePort || '—'));
+        } },
+      ],
+      hints: ['<code>helm repo add lab https://charts.lab.local</code>, затем <code>helm search repo lab/nginx --versions</code>.', 'Посмотрите параметры: <code>helm show values lab/nginx --version 1.3.2</code> — нужны <code>replicaCount</code>, <code>service.type</code> и <code>service.nodePort</code>.', 'Namespace создаст флаг <code>--create-namespace</code>.'],
+      solution: ['helm repo add lab https://charts.lab.local', 'helm search repo lab/nginx --versions', 'helm install frontend lab/nginx --version 1.3.2 -n web --create-namespace --set replicaCount=3 --set service.type=NodePort --set service.nodePort=30090', 'kubectl -n web rollout status deploy/frontend-nginx', 'helm -n web list'],
+    },
+    {
+      id: 'cka-helm-rollback', track: 'cka', chapter: 20, level: 2, minutes: 6,
+      title: 'Helm: откат неудачного обновления',
+      story: '<p>После вчерашнего <code>helm upgrade</code> релиз <code>api</code> в namespace <code>shop</code> не может обновиться: новые поды не стартуют. Верните релиз на последнюю рабочую ревизию <b>средствами Helm</b> — Deployment руками не правьте.</p>',
+      setup(c) {
+        helm(c, 'repo add lab https://charts.lab.local');
+        helm(c, 'install api lab/nginx -n shop --create-namespace --set replicaCount=2');
+        c.tick(15);
+        helm(c, 'upgrade api lab/nginx -n shop --reuse-values --set image.tag=1.29.3-fix');
+      },
+      checks: [
+        { text: 'Последняя ревизия релиза shop/api — откат (Rollback to 1) в статусе deployed', test: (c) => {
+          const r = release(c, 'shop', 'api');
+          if (!r) return 'релиза нет';
+          if (r.info.status !== 'deployed') return 'статус ' + r.info.status;
+          return yes(/^Rollback to 1$/.test(r.info.description), 'последняя ревизия ' + r.version + ': «' + r.info.description + '»');
+        } },
+        { text: 'Deployment shop/api-nginx: 2 из 2 подов готовы на образе nginx:1.29.3', test: (c) => {
+          const d = c.get('Deployment', 'shop', 'api-nginx');
+          if (!d) return 'Deployment нет';
+          const img = d.spec.template.spec.containers[0].image;
+          return img !== 'nginx:1.29.3' ? 'образ ' + img : deployReady(c, 'shop', 'api-nginx', 2);
+        } },
+      ],
+      hints: ['История релиза: <code>helm -n shop history api</code>. Какая ревизия была рабочей?', '<code>helm -n shop get values api --revision 2</code> покажет, что изменили.', '<code>helm -n shop rollback api 1</code>'],
+      solution: ['helm -n shop history api', 'kubectl -n shop get pods', 'helm -n shop rollback api 1', 'kubectl -n shop rollout status deploy/api-nginx', 'helm -n shop history api'],
+    },
+    {
+      id: 'cka-kustomize-overlay', track: 'cka', chapter: 20, level: 2, minutes: 8,
+      title: 'Kustomize: overlay для продакшена',
+      story: '<p>В <code>/root/app/base</code> лежит база Kustomize: Deployment и Service <code>web</code>. Создайте overlay <code>/root/app/overlays/prod</code>, который на её основе:</p><ul><li>кладёт всё в namespace <code>prod</code> (он уже есть);</li><li>добавляет к именам префикс <code>prod-</code>;</li><li>ставит образ <code>nginx:1.28</code> и 3 реплики;</li><li>добавляет метку <code>env: prod</code> (и в селекторы).</li></ul><p>Примените overlay командой <code>kubectl apply -k</code>. Базу не меняйте.</p>',
+      setup(c) {
+        kube(c, 'apiVersion: v1\nkind: Namespace\nmetadata: {name: prod}\n');
+        const fs = c.hostFs('controlplane');
+        fs.write('/root/app/base/deployment.yaml', 'apiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: web\nspec:\n  replicas: 1\n  selector:\n    matchLabels:\n      app: web\n  template:\n    metadata:\n      labels:\n        app: web\n    spec:\n      containers:\n      - name: web\n        image: nginx:1.27\n        ports:\n        - containerPort: 80\n');
+        fs.write('/root/app/base/service.yaml', 'apiVersion: v1\nkind: Service\nmetadata:\n  name: web\nspec:\n  selector:\n    app: web\n  ports:\n  - port: 80\n    targetPort: 80\n');
+        fs.write('/root/app/base/kustomization.yaml', 'apiVersion: kustomize.config.k8s.io/v1beta1\nkind: Kustomization\nresources:\n- deployment.yaml\n- service.yaml\n');
+      },
+      checks: [
+        { text: 'Есть /root/app/overlays/prod/kustomization.yaml, база не изменена', test: (c) => {
+          const fs = c.hostFs('controlplane');
+          if (fs.read('/root/app/overlays/prod/kustomization.yaml') === null) return 'файла overlay нет';
+          return yes(/image: nginx:1\.27/.test(fs.read('/root/app/base/deployment.yaml') || '') && /replicas: 1/.test(fs.read('/root/app/base/deployment.yaml') || ''), 'база изменена — правки должны быть в overlay');
+        } },
+        { text: 'Deployment prod/prod-web: 3 из 3 подов на nginx:1.28', test: (c) => {
+          const d = c.get('Deployment', 'prod', 'prod-web');
+          if (!d) return 'Deployment prod/prod-web нет';
+          const img = d.spec.template.spec.containers[0].image;
+          return img !== 'nginx:1.28' ? 'образ ' + img : deployReady(c, 'prod', 'prod-web', 3);
+        } },
+        { text: 'Метка env=prod у Deployment и в селекторе Service prod/prod-web; у сервиса есть endpoints', test: (c) => {
+          const d = c.get('Deployment', 'prod', 'prod-web');
+          const s = c.get('Service', 'prod', 'prod-web');
+          if (!d || !s) return 'нет Deployment или Service prod-web';
+          if ((d.metadata.labels || {}).env !== 'prod' || (d.spec.selector.matchLabels || {}).env !== 'prod') return 'у Deployment нет env=prod в метках или селекторе';
+          if ((s.spec.selector || {}).env !== 'prod') return 'в селекторе сервиса нет env=prod';
+          return yes(c.endpointPods('prod', 'prod-web').length === 3, 'у сервиса ' + c.endpointPods('prod', 'prod-web').length + ' endpoints');
+        } },
+      ],
+      hints: ['Overlay ссылается на базу: <code>resources: [../../base]</code>.', 'Нужные поля kustomization.yaml: <code>namespace</code>, <code>namePrefix</code>, <code>images</code>, <code>replicas</code>, <code>labels</code> с <code>includeSelectors: true</code>.', 'Проверьте результат без применения: <code>kubectl kustomize /root/app/overlays/prod</code>.'],
+      solution: ['mkdir -p /root/app/overlays/prod', "cat <<'EOF' > /root/app/overlays/prod/kustomization.yaml\napiVersion: kustomize.config.k8s.io/v1beta1\nkind: Kustomization\nresources:\n- ../../base\nnamespace: prod\nnamePrefix: prod-\nimages:\n- name: nginx\n  newTag: \"1.28\"\nreplicas:\n- name: web\n  count: 3\nlabels:\n- pairs:\n    env: prod\n  includeSelectors: true\nEOF", 'kubectl kustomize /root/app/overlays/prod', 'kubectl apply -k /root/app/overlays/prod', 'kubectl -n prod rollout status deploy/prod-web'],
+    },
+    {
+      id: 'cka-crd', track: 'cka', chapter: 20, level: 2, minutes: 7,
+      title: 'CRD: установить и создать ресурс',
+      story: '<p>Оператору резервного копирования нужен собственный ресурс <code>Backup</code> (группа <code>ops.lab.local</code>). Установите CRD из <code>/root/crd/backup-crd.yaml</code> и создайте ресурс из <code>/root/crd/nightly.yaml</code> в namespace <code>ops</code>. Если файлы не применяются — найдите и исправьте ошибки в них.</p>',
+      setup(c) {
+        kube(c, 'apiVersion: v1\nkind: Namespace\nmetadata: {name: ops}\n');
+        const fs = c.hostFs('controlplane');
+        fs.write('/root/crd/backup-crd.yaml', 'apiVersion: apiextensions.k8s.io/v1\nkind: CustomResourceDefinition\nmetadata:\n  name: backup.ops.lab.local\nspec:\n  group: ops.lab.local\n  scope: Namespaced\n  names:\n    plural: backups\n    singular: backup\n    kind: Backup\n    shortNames:\n    - bk\n  versions:\n  - name: v1\n    served: true\n    storage: true\n    schema:\n      openAPIV3Schema:\n        type: object\n        properties:\n          spec:\n            type: object\n            required: [schedule]\n            properties:\n              schedule:\n                type: string\n              retain:\n                type: integer\n                minimum: 1\n    additionalPrinterColumns:\n    - name: Schedule\n      type: string\n      jsonPath: .spec.schedule\n    - name: Retain\n      type: integer\n      jsonPath: .spec.retain\n    - name: Age\n      type: date\n      jsonPath: .metadata.creationTimestamp\n');
+        fs.write('/root/crd/nightly.yaml', 'apiVersion: ops.lab.local/v1\nkind: Backup\nmetadata:\n  name: nightly\n  namespace: ops\nspec:\n  schedule: "0 2 * * *"\n  retain: "14"\n');
+      },
+      checks: [
+        { text: 'CRD backups.ops.lab.local установлена (Established)', test: (c) => {
+          const d = c.get('CustomResourceDefinition', '', 'backups.ops.lab.local');
+          if (!d) return 'CRD backups.ops.lab.local нет';
+          return yes(((d.status || {}).conditions || []).some((x) => x.type === 'Established' && x.status === 'True'), 'CRD не Established');
+        } },
+        { text: 'Backup ops/nightly: schedule «0 2 * * *», retain = 14', test: (c) => {
+          if (!K.byKind.get('Backup')) return 'вида Backup нет';
+          const b = c.get('Backup', 'ops', 'nightly');
+          if (!b) return 'ресурса nightly нет';
+          return yes(b.spec.schedule === '0 2 * * *' && b.spec.retain === 14, 'schedule=' + b.spec.schedule + ', retain=' + JSON.stringify(b.spec.retain));
+        } },
+      ],
+      hints: ['Прочитайте ошибку <code>kubectl apply -f /root/crd/backup-crd.yaml</code>: имя CRD обязано быть <code>&lt;plural&gt;.&lt;group&gt;</code>.', 'Схема требует, чтобы <code>retain</code> был числом, а не строкой.', 'Проверка: <code>kubectl get bk -n ops</code>.'],
+      solution: ['kubectl apply -f /root/crd/backup-crd.yaml', "sed -i 's/name: backup.ops.lab.local/name: backups.ops.lab.local/' /root/crd/backup-crd.yaml", 'kubectl apply -f /root/crd/backup-crd.yaml', 'kubectl apply -f /root/crd/nightly.yaml', "sed -i 's/retain: \"14\"/retain: 14/' /root/crd/nightly.yaml", 'kubectl apply -f /root/crd/nightly.yaml', 'kubectl get bk -n ops'],
+    },
+    {
+      id: 'cka-gateway-route', track: 'cka', chapter: 12, level: 2, minutes: 8,
+      title: 'Gateway API: маршрут HTTPRoute',
+      story: '<p>В namespace <code>shop</code> работает Gateway <code>main</code> (класс <code>nginx</code>, NGINX Gateway Fabric) со слушателем HTTP для <code>shop.lab.local</code>. Создайте HTTPRoute <code>shop</code>, чтобы запросы к <code>shop.lab.local</code>:</p><ul><li>с путём, начинающимся на <code>/api</code>, шли в Service <code>api</code> (порт 8080);</li><li>все остальные — в Service <code>web</code> (порт 80).</li></ul><p>Проверить можно так: <code>curl -H "Host: shop.lab.local" http://172.30.1.2:&lt;nodePort сервиса main-nginx&gt;/api/products</code>.</p>',
+      setup(c) {
+        kube(c, 'apiVersion: v1\nkind: Namespace\nmetadata: {name: shop}\n---\napiVersion: apps/v1\nkind: Deployment\nmetadata: {name: api, namespace: shop}\nspec:\n  replicas: 1\n  selector: {matchLabels: {app: api}}\n  template:\n    metadata: {labels: {app: api}}\n    spec:\n      containers:\n      - name: api\n        image: registry.lab.local/shop/api:1.0\n        env: [{name: DB_HOST, value: postgres}]\n        ports: [{containerPort: 8080}]\n---\napiVersion: v1\nkind: Service\nmetadata: {name: api, namespace: shop}\nspec:\n  selector: {app: api}\n  ports: [{port: 8080}]\n---\napiVersion: apps/v1\nkind: Deployment\nmetadata: {name: web, namespace: shop}\nspec:\n  replicas: 1\n  selector: {matchLabels: {app: web}}\n  template:\n    metadata: {labels: {app: web}}\n    spec:\n      containers:\n      - name: web\n        image: registry.lab.local/shop/web:1.0\n        ports: [{containerPort: 8080}]\n---\napiVersion: v1\nkind: Service\nmetadata: {name: web, namespace: shop}\nspec:\n  selector: {app: web}\n  ports: [{port: 80, targetPort: 8080}]\n---\napiVersion: gateway.networking.k8s.io/v1\nkind: Gateway\nmetadata: {name: main, namespace: shop}\nspec:\n  gatewayClassName: nginx\n  listeners:\n  - name: http\n    port: 80\n    protocol: HTTP\n    hostname: shop.lab.local\n');
+      },
+      checks: [
+        { text: 'HTTPRoute shop/shop принят Gateway main (Accepted) и все backendRefs найдены (ResolvedRefs)', test: (c) => {
+          const r = c.get('HTTPRoute', 'shop', 'shop');
+          if (!r) return 'HTTPRoute shop нет';
+          const p = ((r.status || {}).parents || []).find((x) => x.parentRef.name === 'main');
+          if (!p) return 'маршрут не привязан к Gateway main (parentRefs)';
+          const bad = p.conditions.find((x) => x.status !== 'True');
+          return bad ? bad.type + ': ' + bad.reason : true;
+        } },
+        { text: 'shop.lab.local/api/products отвечает API (через Gateway)', test: (c) => {
+          const r = httpVia(c, 'shop', 'http://main-nginx.shop/api/products', 'shop.lab.local');
+          return r.err ? r.err : yes(/Кружка kubectl/.test(r.body), 'ответ не от api');
+        } },
+        { text: 'shop.lab.local/ отвечает сайт web (через Gateway)', test: (c) => {
+          const r = httpVia(c, 'shop', 'http://main-nginx.shop/', 'shop.lab.local');
+          return r.err ? r.err : yes(/<h1>Магазин/.test(r.body), 'ответ не от web');
+        } },
+      ],
+      hints: ['Шаблон есть в документации Gateway API (gateway-api.sigs.k8s.io): <code>parentRefs</code>, <code>hostnames</code>, <code>rules</code> с <code>matches.path</code> и <code>backendRefs</code>.', 'Правило без <code>matches</code> ловит все пути (<code>PathPrefix /</code>), а более длинный префикс <code>/api</code> выигрывает.', 'Состояние маршрута: <code>kubectl -n shop describe httproute shop</code> — раздел Status › Parents › Conditions.'],
+      solution: ["cat <<'EOF' | kubectl apply -f -\napiVersion: gateway.networking.k8s.io/v1\nkind: HTTPRoute\nmetadata:\n  name: shop\n  namespace: shop\nspec:\n  parentRefs:\n  - name: main\n  hostnames:\n  - shop.lab.local\n  rules:\n  - matches:\n    - path:\n        type: PathPrefix\n        value: /api\n    backendRefs:\n    - name: api\n      port: 8080\n  - backendRefs:\n    - name: web\n      port: 80\nEOF", 'kubectl -n shop get httproute,gateway', 'NP=$(kubectl -n shop get svc main-nginx -o jsonpath=\'{.spec.ports[0].nodePort}\'); curl -s -H "Host: shop.lab.local" http://172.30.1.2:$NP/api/products'],
+    },
+    {
+      id: 'cka-gateway-crossns', track: 'cka', chapter: 12, level: 3, minutes: 10,
+      title: 'Gateway API: маршрут не принят',
+      story: '<p>Команда платформы держит общий Gateway <code>shared</code> в namespace <code>infra</code>. Команда магазина создала в своём namespace <code>shop</code> HTTPRoute <code>store</code> для <code>store.lab.local</code>, но сайт отвечает 404. Выясните по статусам, почему маршрут не работает, и почините так, чтобы <code>store.lab.local</code> открывал Service <code>web</code> из <code>shop</code>. Gateway разрешено менять только в части допуска маршрутов: принимать маршруты из namespace с меткой <code>gateway-access: "true"</code>.</p>',
+      setup(c) {
+        kube(c, 'apiVersion: v1\nkind: Namespace\nmetadata: {name: infra}\n---\napiVersion: v1\nkind: Namespace\nmetadata: {name: shop}\n---\napiVersion: apps/v1\nkind: Deployment\nmetadata: {name: web, namespace: shop}\nspec:\n  replicas: 1\n  selector: {matchLabels: {app: web}}\n  template:\n    metadata: {labels: {app: web}}\n    spec:\n      containers:\n      - name: web\n        image: registry.lab.local/shop/web:1.1\n        ports: [{containerPort: 8080}]\n---\napiVersion: v1\nkind: Service\nmetadata: {name: web, namespace: shop}\nspec:\n  selector: {app: web}\n  ports: [{port: 80, targetPort: 8080}]\n---\napiVersion: gateway.networking.k8s.io/v1\nkind: Gateway\nmetadata: {name: shared, namespace: infra}\nspec:\n  gatewayClassName: nginx\n  listeners:\n  - name: http\n    port: 80\n    protocol: HTTP\n---\napiVersion: gateway.networking.k8s.io/v1\nkind: HTTPRoute\nmetadata: {name: store, namespace: shop}\nspec:\n  parentRefs:\n  - name: shared\n  hostnames: [store.lab.local]\n  rules:\n  - backendRefs:\n    - name: web\n      port: 8080\n');
+      },
+      checks: [
+        { text: 'HTTPRoute shop/store принят Gateway infra/shared, ссылки разрешены', test: (c) => {
+          const r = c.get('HTTPRoute', 'shop', 'store');
+          if (!r) return 'HTTPRoute store нет';
+          const p = ((r.status || {}).parents || []).find((x) => x.parentRef.name === 'shared' && x.parentRef.namespace === 'infra');
+          if (!p) return 'маршрут не ссылается на Gateway shared в namespace infra';
+          const bad = p.conditions.find((x) => x.status !== 'True');
+          return bad ? bad.type + ': ' + bad.reason : true;
+        } },
+        { text: 'Gateway shared принимает маршруты только из namespace с меткой gateway-access=true', test: (c) => {
+          const g = c.get('Gateway', 'infra', 'shared');
+          const ns = ((((g || {}).spec || {}).listeners || [])[0] || {}).allowedRoutes;
+          const n = (ns || {}).namespaces || {};
+          return yes(n.from === 'Selector' && ((n.selector || {}).matchLabels || {})['gateway-access'] === 'true', 'allowedRoutes.namespaces: ' + JSON.stringify(n));
+        } },
+        { text: 'store.lab.local отвечает сайт web', test: (c) => {
+          const r = httpVia(c, 'shop', 'http://shared-nginx.infra/', 'store.lab.local');
+          return r.err ? r.err : yes(/<h1>Магазин/.test(r.body), 'ответ не от web');
+        } },
+      ],
+      hints: ['<code>kubectl -n shop get httproute store -o yaml</code> — в <code>status.parents</code> видно, к какому Gateway маршрут пытается привязаться и почему нет.', 'parentRef без namespace ищет Gateway в namespace маршрута. А listener по умолчанию принимает маршруты только из своего namespace (<code>from: Same</code>).', 'Порт в backendRefs — порт Service, а не контейнера.'],
+      solution: ['kubectl -n shop get httproute store -o jsonpath=\'{range .status.parents[*].conditions[*]}{.type}={.status} {.reason}{"\\n"}{end}\'', 'kubectl label ns shop gateway-access=true', "kubectl -n infra patch gateway shared --type=json -p='[{\"op\":\"add\",\"path\":\"/spec/listeners/0/allowedRoutes\",\"value\":{\"namespaces\":{\"from\":\"Selector\",\"selector\":{\"matchLabels\":{\"gateway-access\":\"true\"}}}}}]'", "kubectl -n shop patch httproute store --type=json -p='[{\"op\":\"replace\",\"path\":\"/spec/parentRefs/0\",\"value\":{\"name\":\"shared\",\"namespace\":\"infra\"}},{\"op\":\"replace\",\"path\":\"/spec/rules/0/backendRefs/0/port\",\"value\":80}]'", 'kubectl -n shop describe httproute store | tail -20'],
+    },
+    {
+      id: 'cka-native-sidecar', track: 'cka', chapter: 4, level: 2, minutes: 7,
+      title: 'Нативный sidecar для журналов',
+      story: '<p>Deployment <code>app</code> в namespace <code>logs</code> пишет журнал в файл <code>/var/log/app/app.log</code> (том <code>logs</code> типа emptyDir). Добавьте в шаблон пода <b>нативный sidecar</b> — контейнер <code>log-agent</code> из образа <code>busybox:1.36</code>, который запускается до основного контейнера, работает всё время жизни пода (<code>restartPolicy: Always</code> у init-контейнера) и выполняет <code>tail -F /var/log/app/app.log</code>, смонтировав тот же том.</p><p>Манифест — в <code>/root/app.yaml</code>.</p>',
+      setup(c) {
+        const y = 'apiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: app\n  namespace: logs\nspec:\n  replicas: 1\n  selector:\n    matchLabels:\n      app: app\n  template:\n    metadata:\n      labels:\n        app: app\n    spec:\n      containers:\n      - name: app\n        image: busybox:1.36\n        command: ["sh", "-c", "while true; do date >> /var/log/app/app.log; sleep 5; done"]\n        volumeMounts:\n        - name: logs\n          mountPath: /var/log/app\n      volumes:\n      - name: logs\n        emptyDir: {}\n';
+        kube(c, 'apiVersion: v1\nkind: Namespace\nmetadata: {name: logs}\n---\n' + y);
+        c.hostFs('controlplane').write('/root/app.yaml', y);
+      },
+      checks: [
+        { text: 'В шаблоне пода — init-контейнер log-agent с restartPolicy: Always, busybox:1.36, том logs в /var/log/app', test: (c) => {
+          const d = c.get('Deployment', 'logs', 'app');
+          const ic = (((d || {}).spec || {}).template || { spec: {} }).spec.initContainers || [];
+          const s = ic.find((x) => x.name === 'log-agent');
+          if (!s) return 'init-контейнера log-agent нет';
+          if (s.restartPolicy !== 'Always') return 'у log-agent нет restartPolicy: Always — это обычный init-контейнер, под не запустится, пока он не завершится';
+          if (s.image !== 'busybox:1.36') return 'образ ' + s.image;
+          return yes((s.volumeMounts || []).some((m) => m.name === 'logs' && m.mountPath === '/var/log/app') && /tail\s+-F\s+\/var\/log\/app\/app\.log/.test((s.command || []).concat(s.args || []).join(' ')), 'нет тома logs в /var/log/app или команды tail -F');
+        } },
+        { text: 'Под app работает: READY 2/2 (sidecar и основной контейнер)', test: (c) => {
+          const r = deployReady(c, 'logs', 'app', 1);
+          if (r !== true) return r;
+          const p = c.list('Pod', 'logs').find((x) => !x.metadata.deletionTimestamp && (x.spec.initContainers || []).some((i) => i.name === 'log-agent'));
+          return yes(p && K.print.podReady(p) === '2/2', 'под не 2/2');
+        } },
+      ],
+      hints: ['Нативный sidecar — это элемент <code>initContainers</code> с полем <code>restartPolicy: Always</code> (Kubernetes 1.29+).', 'Не забудьте <code>volumeMounts</code> с тем же томом <code>logs</code>.', 'Примените: <code>kubectl apply -f /root/app.yaml</code>, проверьте <code>kubectl -n logs get pods</code> — должно быть 2/2.'],
+      solution: ["cat <<'EOF' > /root/app.yaml\napiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: app\n  namespace: logs\nspec:\n  replicas: 1\n  selector:\n    matchLabels:\n      app: app\n  template:\n    metadata:\n      labels:\n        app: app\n    spec:\n      initContainers:\n      - name: log-agent\n        image: busybox:1.36\n        restartPolicy: Always\n        command: [\"sh\", \"-c\", \"tail -F /var/log/app/app.log\"]\n        volumeMounts:\n        - name: logs\n          mountPath: /var/log/app\n      containers:\n      - name: app\n        image: busybox:1.36\n        command: [\"sh\", \"-c\", \"while true; do date >> /var/log/app/app.log; sleep 5; done\"]\n        volumeMounts:\n        - name: logs\n          mountPath: /var/log/app\n      volumes:\n      - name: logs\n        emptyDir: {}\nEOF", 'kubectl apply -f /root/app.yaml', 'kubectl -n logs rollout status deploy/app', 'kubectl -n logs get pods'],
+    },
+
     /* ----------------------------- CKS ----------------------------- */
     {
       id: 'cks-netpol-default-deny', track: 'cks', chapter: 3, level: 2, minutes: 8,
@@ -994,5 +1231,55 @@
     return c;
   }
 
-  K.tasks = { list: TASKS, runChecks, prepare, helpers: { http, can, deployReady, podRunning, manifestFlags } };
+  /* --------------------------- пробный экзамен --------------------------- */
+  /** Порог сдачи и размер пробного экзамена: как у CNCF (CKA — 66 %, CKS — 67 %). */
+  const EXAM = { cka: { size: 8, pass: 66 }, cks: { size: 6, pass: 67 } };
+  /**
+   * Набор задач пробного экзамена: случайный (по seed), из разных глав, хотя бы одна сложная,
+   * по порядку глав. Время — сумма оценок задач с запасом 25 %, кратно 5 минутам.
+   * Вес задачи — её оценка в минутах (на экзамене вес вопроса тоже пропорционален объёму).
+   */
+  function exam(track, seed) {
+    const cfg = EXAM[track];
+    if (!cfg) throw new Error('нет экзамена ' + track);
+    const rnd = K.util.rng(seed >>> 0 || 1);
+    const pool = TASKS.filter((t) => t.track === track);
+    for (let i = pool.length - 1; i > 0; i--) {
+      const j = Math.floor(rnd() * (i + 1));
+      [pool[i], pool[j]] = [pool[j], pool[i]];
+    }
+    const pick = [];
+    const chapters = new Set();
+    for (const t of pool) {
+      if (pick.length >= cfg.size) break;
+      if (chapters.has(t.chapter)) continue;
+      chapters.add(t.chapter);
+      pick.push(t);
+    }
+    for (const t of pool) if (pick.length < cfg.size && !pick.includes(t)) pick.push(t);
+    if (!pick.some((t) => t.level === 3)) {
+      const hard = pool.find((t) => t.level === 3 && !pick.includes(t));
+      if (hard) pick[pick.length - 1] = hard;
+    }
+    pick.sort((a, b) => a.chapter - b.chapter || TASKS.indexOf(a) - TASKS.indexOf(b));
+    const minutes = Math.ceil((pick.reduce((s, t) => s + t.minutes, 0) * 1.25) / 5) * 5;
+    return { track, ids: pick.map((t) => t.id), minutes, pass: cfg.pass };
+  }
+  /** Итог экзамена: доля выполненных критериев каждой задачи × её вес. results: {id: [{ok}]}. */
+  function examScore(ids, results) {
+    let sum = 0;
+    let got = 0;
+    const per = {};
+    for (const id of ids) {
+      const t = TASKS.find((x) => x.id === id);
+      const rs = results[id] || [];
+      const frac = rs.length ? rs.filter((r) => r.ok).length / rs.length : 0;
+      per[id] = Math.round(frac * 100);
+      sum += t.minutes;
+      got += t.minutes * frac;
+    }
+    return { score: sum ? Math.round((got / sum) * 100) : 0, per };
+  }
+
+  K.tasks = { list: TASKS, runChecks, prepare, exam, examScore, EXAM, helpers: { http, can, deployReady, podRunning, manifestFlags } };
 })(typeof window !== 'undefined' ? window : globalThis);

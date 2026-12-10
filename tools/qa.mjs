@@ -179,6 +179,33 @@ for (const pg of pages) {
           await page.press('.term-in', 'Enter');
           if (!/\nqa\n/.test(await page.textContent('.term-out'))) report(pg, theme, width, 'эмулятор: vim не сохранил файл');
           if (await page.isVisible('.lab-ed')) report(pg, theme, width, 'эмулятор: редактор не закрылся');
+          // Ctrl+R — обратный поиск по истории
+          await page.focus('.term-in');
+          await page.keyboard.press('Control+r');
+          await page.keyboard.type('qa.t');
+          if ((await page.inputValue('.term-in')) !== 'cat /root/qa.txt') report(pg, theme, width, 'эмулятор: Ctrl+R не нашёл команду');
+          if (!/reverse-i-search/.test(await page.textContent('.term-ps'))) report(pg, theme, width, 'эмулятор: нет приглашения reverse-i-search');
+          await page.keyboard.press('Control+c');
+          // пробный экзамен: свой кластер у вопроса, переход сохраняет состояние, итог, возврат сеанса
+          await page.evaluate(() => { localStorage.removeItem('dv:lab:exam'); DV.app.examStart('cka'); });
+          if ((await page.locator('.lab-exnav button').count()) !== 8) report(pg, theme, width, 'эмулятор: в экзамене не 8 вопросов');
+          if (!(await page.isVisible('.term-timer'))) report(pg, theme, width, 'эмулятор: нет таймера экзамена');
+          await page.fill('.term-in', 'echo exam-q1');
+          await page.press('.term-in', 'Enter');
+          await page.evaluate(() => DV.app.examGo(1));
+          if (/exam-q1/.test(await page.textContent('.term-out'))) report(pg, theme, width, 'эмулятор: у вопроса 2 экран вопроса 1');
+          await page.evaluate(() => DV.app.examGo(0));
+          if (!/exam-q1/.test(await page.textContent('.term-out'))) report(pg, theme, width, 'эмулятор: вопрос 1 не сохранил терминал');
+          if (shots) {
+            if (mobile) await page.click('.lab-switch [data-v="task"]');
+            await page.screenshot({ path: path.join(shots, pg.id + '-exam-' + theme + '-' + width + '.png') });
+          }
+          await page.evaluate(() => DV.app.examFinish());
+          if (mobile) await page.click('.lab-switch [data-v="task"]');
+          if (!(await page.$('.lab-exscore'))) report(pg, theme, width, 'эмулятор: нет итога экзамена');
+          if (shots) await page.screenshot({ path: path.join(shots, pg.id + '-examres-' + theme + '-' + width + '.png') });
+          if (!/cat \/root\/qa\.txt/.test(await page.textContent('.term-out'))) report(pg, theme, width, 'эмулятор: после экзамена не вернулся прежний сеанс');
+          await page.evaluate(() => localStorage.removeItem('dv:lab:exam'));
         }
         if (r.quiz) {
           await page.click('.quiz .quiz-opt');
