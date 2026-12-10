@@ -558,6 +558,7 @@ a.card:hover { background: var(--bg3); }
 
 /* ---------- 10а. Книги подготовки к сертификации (cka/, cks/ — собирает tools/cert.mjs) ---------- */
 main.cert h3 { margin: 0; }
+table.cert-facts { min-width: 0; }
 .cert-facts td:first-child { width: 36%; color: var(--fg3); font-size: 14px; }
 .cert-stats { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(150px, 100%), 1fr)); gap: 1px; border-radius: 4px; overflow: hidden; background: var(--line); }
 .cert-stats div { display: flex; flex-direction: column; gap: 2px; padding: 16px 18px; background: var(--bg2); }
@@ -582,9 +583,9 @@ main.lesson ol.cert-paras { list-style: none; padding: 0; display: flex; flex-di
 main.lesson .cert-p { margin: 0; display: flex; flex-direction: column; gap: 6px; padding: 14px 0 16px; border-bottom: 1px solid var(--line); scroll-margin-top: calc(var(--header-h) + 16px); }
 .cert-p-h { display: flex; align-items: baseline; gap: 12px; line-height: 1.45; }
 .cert-p-h .n { flex: 0 0 auto; min-width: 2.6em; font-family: var(--serif); font-size: 17px; color: var(--fg4); font-variant-numeric: tabular-nums; }
-.cert-p-h b { flex: 1 1 auto; font-weight: 500; color: var(--fg); }
+.cert-p-h b { flex: 1 1 auto; min-width: 0; font-weight: 500; color: var(--fg); overflow-wrap: anywhere; }
 .cert-p-h .t { flex: 0 0 auto; font-size: 13px; color: var(--fg4); white-space: nowrap; }
-main.lesson ul.cert-pts { margin-left: calc(2.6em + 12px); padding-left: 1.1em; font-size: 15.5px; line-height: 1.6; color: var(--fg3); }
+main.lesson ul.cert-pts { margin-left: calc(2.6em + 12px); padding-left: 1.1em; font-size: 15.5px; line-height: 1.6; color: var(--fg3); overflow-wrap: anywhere; }
 main.lesson ul.cert-pts li { margin: 2px 0; }
 main.lesson .cert-mat { margin-left: calc(2.6em + 12px); display: flex; flex-wrap: wrap; gap: 6px; font-size: 12.5px; line-height: 1; }
 .cert-mat span { display: inline-flex; align-items: center; gap: 2px; padding: 6px 8px; border-radius: 4px; background: var(--bg2); color: var(--fg3); white-space: nowrap; }
@@ -607,7 +608,7 @@ main.lesson .cert-toc li { margin: 0; }
 main.lesson .cert-toc a:not(.b1):not(.b2) { display: flex; align-items: baseline; gap: 8px; padding: 4px 0; background: none; color: var(--fg2); }
 main.lesson .cert-toc a:not(.b1):not(.b2):hover { color: var(--accent); }
 .cert-toc .n { flex: 0 0 auto; min-width: 2.8em; font-variant-numeric: tabular-nums; color: var(--fg4); }
-.cert-toc .tt { flex: 0 1 auto; min-width: 0; }
+.cert-toc .tt { flex: 0 1 auto; min-width: 0; overflow-wrap: anywhere; }
 .cert-toc .dots { flex: 1 1 24px; min-width: 24px; border-bottom: 1px dotted var(--fg4); opacity: .6; transform: translateY(-4px); }
 .cert-toc .pg { flex: 0 0 auto; font-size: 13px; color: var(--fg4); white-space: nowrap; font-variant-numeric: tabular-nums; }
 main.lesson .cert-toc .pt { margin-top: 18px; }
