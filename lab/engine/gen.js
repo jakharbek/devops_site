@@ -440,5 +440,57 @@
     return pool.slice().sort((a, b) => score(a) - score(b) || K.tasks.list.indexOf(a) - K.tasks.list.indexOf(b)).slice(0, order.count).map((t) => t.id);
   }
 
-  K.gen = { TRACKS, OPS, LIMIT, SCHEMA, CHECK_SCHEMA, EXAMPLE, richHtml, sanitize, compile, validate, probe, judge, systemPrompt, requestText, messages, fixMessages, parse, checkMessages, parseCheck, bank, plural };
+  /* ------------------------------ пробный экзамен от ИИ ------------------------------ */
+  /** Веса доменов в программах CNCF (как в tools/cert/*.mjs; сумма — 100). */
+  const WEIGHTS = {
+    cka: { arch: 25, workloads: 15, network: 20, storage: 10, trouble: 30 },
+    cks: { setup: 15, hardening: 15, system: 10, micro: 20, supply: 20, runtime: 20 },
+  };
+  /** Размеры экзамена: полный — как у встроенного (CKA 8, CKS 6), короткий — 4 вопроса. */
+  const EXAM_SIZES = { cka: { full: 8, short: 4 }, cks: { full: 6, short: 4 } };
+  const EXAM_MIX = { exam: 'Как на экзамене', hard: 'Сложнее экзамена' };
+  /**
+   * План экзамена: [{domain, level}] — домены по весам CNCF (метод наибольших остатков),
+   * сложность по смеси: exam — ~¼ базовых, ~¼ сложных (хотя бы одна), остальные средние;
+   * hard — половина сложных, без базовых. Порядок — как у доменов в программе.
+   */
+  function examPlan(track, size, mix, seed) {
+    const w = WEIGHTS[track];
+    if (!w) throw new Error('нет экзамена ' + track);
+    const ids = TRACKS[track].topics.map((t) => t[0]);
+    const exact = ids.map((id) => (w[id] * size) / 100);
+    const cnt = exact.map(Math.floor);
+    let left = size - cnt.reduce((a, b) => a + b, 0);
+    const order = ids.map((_, i) => i).sort((a, b) => exact[b] - cnt[b] - (exact[a] - cnt[a]) || w[ids[b]] - w[ids[a]]);
+    for (const i of order) if (left > 0) { cnt[i]++; left--; }
+    const slots = [];
+    ids.forEach((id, i) => { for (let k = 0; k < cnt[i]; k++) slots.push({ domain: id, level: 2 }); });
+    const n3 = mix === 'hard' ? Math.max(1, Math.round(size / 2)) : Math.max(1, Math.round(size / 4));
+    const n1 = mix === 'hard' ? 0 : Math.round(size / 4);
+    // сложные — сначала в самых весомых доменах, базовые — в самых лёгких; при равенстве решает seed
+    const rnd = K.util && K.util.rng ? K.util.rng((seed >>> 0) || 1) : Math.random;
+    const key = slots.map((s, i) => ({ i, w: w[s.domain] + rnd() }));
+    const byW = key.slice().sort((a, b) => b.w - a.w);
+    byW.slice(0, n3).forEach((x) => (slots[x.i].level = 3));
+    if (n1) byW.slice(-n1).forEach((x) => { if (slots[x.i].level === 2) slots[x.i].level = 1; });
+    return slots;
+  }
+  /** Запрос на часть экзамена: задачи по слотам плана, в этом порядке. */
+  function examRequestText(track, slots, note, recent) {
+    const tr = TRACKS[track] || TRACKS.cka;
+    const name = (id) => (tr.topics.find((t) => t[0] === id) || [])[1] || id;
+    const lines = [
+      'Составь ' + slots.length + ' ' + plural(slots.length, 'задачу', 'задачи', 'задач') + ' для пробного экзамена ' + tr.label + ' (' + tr.long + ').',
+      'Каждая задача — отдельный вопрос экзамена со своим кластером. Пришли их в поле tasks строго в этом порядке:',
+    ];
+    slots.forEach((s, i) => lines.push((i + 1) + '. Домен: ' + name(s.domain) + '. Сложность: ' + s.level + ' (' + LEVEL[s.level] + ').'));
+    lines.push(
+      'Формулировки — как на экзамене ' + tr.label + ': чёткие требования, точные имена объектов и namespace, без подсказок в условии; частичный зачёт по критериям (каждый критерий — отдельная проверка).',
+      'Задачи не должны повторять друг друга по сюжету и объектам.');
+    if (recent && recent.length) lines.push('Не повторяй уже заказанные задачи: ' + recent.slice(-15).map((t) => '«' + clip(t, 70) + '»').join(', ') + '.');
+    if (note && note.trim()) lines.push('', 'Пожелания ученика: ' + clip(note.trim(), 1500));
+    return lines.join('\n');
+  }
+
+  K.gen = { TRACKS, WEIGHTS, EXAM_SIZES, EXAM_MIX, examPlan, examRequestText, OPS, LIMIT, SCHEMA, CHECK_SCHEMA, EXAMPLE, richHtml, sanitize, compile, validate, probe, judge, systemPrompt, requestText, messages, fixMessages, parse, checkMessages, parseCheck, bank, plural };
 })(typeof window !== 'undefined' ? window : globalThis);
