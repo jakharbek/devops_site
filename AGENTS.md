@@ -30,12 +30,13 @@
 ├── lessons/lesson_X_Y/index.html             # урок (ru): только содержание; en/lessons/…, uz/lessons/… — переводы
 ├── styleguide/index.html                     # «Образец оформления»: все компоненты (noindex) — и сценарий QA
 ├── cka/index.html, cks/index.html            # книги подготовки к CKA и CKS (пока оглавления, ru) — собирает tools/cert.mjs
+├── lab/                                      # эмулятор Kubernetes (ru): index.html, lab.js (интерфейс), lab.css, engine/*.js (движок)
 ├── 404.html                                  # одна страница на три языка (пути от корня)
 ├── assets/
 │   ├── css/site.css                          # дизайн-система: токены, каркас, компоненты
 │   ├── img/                                  # favicon.svg; og.png и значки — из tools/images.mjs
 │   └── js/
-│       ├── boot.js                           # единственный скрипт страницы: тема, CDN, модули по порядку
+│       ├── boot.js                           # единственный скрипт страницы: тема, CDN, модули по порядку; data-page: lesson | home | doc | app
 │       ├── core.js                           # DV.h/svg, bus, storage, progress, theme, ui; языки DV.lang, DV.i18n, DV.T
 │       ├── course.js                         # ПРОГРАММА: части, уроки, переводы — источник истины
 │       ├── page.js                           # каркас урока и документа: шапка, оглавление, код, вкладки, тест, конец урока
@@ -43,7 +44,7 @@
 │       └── analytics.js                      # GA4: GA_ID; только на devops.javharbek.uz, без рекламных cookie
 ├── sitemap.xml, robots.txt, site.webmanifest
 ├── tools/                                    # new_lesson.mjs, sitemap.mjs, images.mjs, qa.mjs, serve.py, cert.mjs + cert/*.mjs
-├── tests/js/                                 # node --test: программа, переводы, ссылки, карта сайта, аналитика, главная
+├── tests/js/                                 # node --test: программа, переводы, ссылки, карта сайта, аналитика, главная, эмулятор (lab.test.js)
 └── .github/workflows/                        # pages.yml — публикация из main; ci.yml — проверка pull request
 ```
 
@@ -97,6 +98,39 @@ makefile…) плюс `dockerfile` и `nginx` (подключает `boot.js`). 
 * Тест `cert.test.js`: страницы актуальны, веса дают 100 %, каждая компетенция покрыта главой, якоря целы, число глав
   на карточках главной совпадает. Книги пока только на русском; при изменении программы CNCF обновите домены и `checked`.
 
+## 3б. Эмулятор Kubernetes (`lab/`)
+
+Тренажёр в браузере: кластер Kubernetes v1.37 из трёх узлов (`controlplane` 172.30.1.2, `node01`, `node02`), терминал
+и задачи с автоматической проверкой. Сервер не нужен — всё моделирует JavaScript, детерминированно (зерно `seed`).
+
+* **Движок** — `lab/engine/*.js`, обычные скрипты на `DV.k8s`, работают и в браузере, и в Node (тесты). Порядок:
+  `util` (Mulberry32, количества, время) → `yaml` → `schema` (поля ресурсов для проверки и `kubectl explain`) → `sh`
+  (разбор bash: конвейеры, перенаправления, heredoc, `&&`, циклы) → `cluster` (хранилище объектов, допуск, RBAC,
+  контроллеры: Deployment/ReplicaSet/DaemonSet/StatefulSet/Job/CronJob/HPA, планировщик, Endpoints, PV/PVC) →
+  `runtime` (kubelet и контейнеры: образы, пробы, OOM, CrashLoopBackOff с задержками, журналы, сеть и DNS, NetworkPolicy,
+  Ingress, статические поды и control plane из манифестов, etcd и снимки, файловые системы узлов, утилиты coreutils,
+  `K.Cluster.fresh(seed)`) → `printers` (таблицы, describe, jsonpath — как у kubectl 1.37) → `kubectl` → `term`
+  (оболочка узла, ssh, systemctl, journalctl, crictl, etcdctl, kubeadm, vim/nano, оболочка в контейнере, Tab) → `tasks`.
+* **Время модельное:** `c.tick(сек)`. Команды, которые ждут (`rollout status`, `wait`, `delete`, `sleep`, `drain`),
+  двигают часы сами; страница тикает раз в секунду, пока вкладка видна.
+* **Вывод — как у настоящих программ** (сверено с kubectl 1.37, crictl, systemd): формулировки ошибок, столбцы, describe.
+  Если команды нет — честное сообщение эмулятора по-русски, а не выдуманный вывод.
+* **Задача** (`tasks.js`): `{id, track: 'cka'|'cks'|'practice', chapter, level 1–3, minutes, title, story (HTML),
+  setup(c), checks: [{text, test(c) → true | 'почему нет'}], hints: [HTML], solution: [строки терминала]}`. Проверки
+  смотрят на результат (под готов, запрос проходит, флаг в манифесте), а не на способ решения. Помощники: `kube(c, yaml)`,
+  `deployReady`, `podRunning`, `http(c, ns, url)` (временный под-клиент), `can`, `manifestFlags`, `nodeReady`.
+  `chapter` — номер главы книги `cka/` или `cks/`: `tools/cert.mjs` ставит в главу ссылки «В эмуляторе», после правки
+  задач пересоберите книги.
+* **Тест `lab.test.js`** для каждой задачи: после `prepare` хотя бы одна проверка не проходит, а после команд из
+  `solution` (через терминал) проходят все. Новая задача без такого решения не принимается.
+* **Интерфейс** (`lab.js`, `DV.app`; `boot.js` с `data-page="app"`): слева — задачи (условие, критерии, «Проверить»,
+  подсказки по одной, решение с кнопкой «В терминал») и карта кластера (то, что видит kubectl), справа — терминал
+  (история, Tab, Ctrl+C/L/U/D, вставка нескольких строк, heredoc, цвета ANSI), редактор для vim/nano/kubectl edit
+  (`:w`, `:wq`, `:q!`, Ctrl+S; nano — Ctrl+O, Ctrl+X). Узкий экран — «Задача | Терминал | Кластер» и клавиши терминала.
+  Состояние — `dv:lab:state` (кластер, терминал, экран), решённые — `dv:lab:done`. Ссылка на задачу — `lab/#<id>`.
+* **Проверка:** `node --test tests/js/lab.test.js`, затем `node tools/qa.mjs --only lab` (решает задачу через интерфейс
+  и проверяет vim).
+
 ## 4. Языки
 
 * Перевод урока — `node tools/new_lesson.mjs 1.1 --translate`, затем перевести текст, не меняя разметку
@@ -111,7 +145,7 @@ makefile…) плюс `dockerfile` и `nginx` (подключает `boot.js`). 
 node --test "tests/js/*.test.js"    # обязательно перед коммитом
 node tools/qa.mjs                   # браузер: ошибки JS, прокрутка на 390 px, каркас, код, вкладки, тест; обе темы
 node tools/sitemap.mjs              # после публикации или перевода урока (тест сверяет sitemap.xml)
-node tools/cert.mjs                 # после правки tools/cert/*.mjs — пересобрать cka/ и cks/
+node tools/cert.mjs                 # после правки tools/cert/*.mjs или задач эмулятора — пересобрать cka/ и cks/
 ```
 
 Чек-лист перед завершением: тесты зелёные; `qa.mjs` без проблем; страница просмотрена глазами в светлой и

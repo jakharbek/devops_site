@@ -12,9 +12,16 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { createRequire } from 'node:module';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 export const BOOKS = ['cka', 'cks'];
+
+/* Задачи эмулятора (lab/engine/tasks.js): у главы — ссылки на её задачи в эмуляторе. */
+const require = createRequire(import.meta.url);
+for (const f of ['util', 'yaml', 'schema', 'sh', 'cluster', 'runtime', 'printers', 'kubectl', 'term', 'tasks']) require(path.join(ROOT, 'lab/engine', f + '.js'));
+export const LAB_TASKS = globalThis.DV.k8s.tasks.list;
+let currentBook = null;
 
 /* ------------------------------------ материалы ------------------------------------ */
 /** Коды материалов параграфа: подпись, форма для числа, минут на единицу. */
@@ -184,6 +191,8 @@ function chapterHtml(ch) {
   if (ch.lab) after.push('<li>Сквозная лабораторная работа главы, ≈&nbsp;' + CHAPTER_LAB_MIN + '&nbsp;мин</li>');
   if (ch.test[0]) after.push('<li>Контрольная работа: ' + ch.test[0] + '&nbsp;' + plural(ch.test[0], KINDS.k.one) + ' за ' + ch.test[1] + '&nbsp;мин, затем разбор</li>');
   after.push('<li>Контрольных вопросов в главе: ' + ch.q + '; ответы — в приложении</li>');
+  const lab = LAB_TASKS.filter((t) => t.track === currentBook && t.chapter === ch.n);
+  if (lab.length) after.push('<li>В эмуляторе: ' + lab.map((t) => '<a href="../lab/index.html#' + t.id + '">' + esc(t.title) + '</a>').join(', ') + '</li>');
   out.push('        <div class="cert-after"><span class="cert-after-h">После главы</span><ul>' + after.join('') + '</ul></div>');
   out.push('      </article>');
   return out.join('\n');
@@ -307,6 +316,7 @@ function contentsHtml(m) {
 }
 
 export function render(book) {
+  currentBook = book.id;
   const m = build(book);
   const facts = book.facts.map(([k, v]) => '          <tr><td>' + esc(k) + '</td><td>' + nb(v) + '</td></tr>').join('\n');
   const sources = book.sources.map(([t, u]) => '<a href="' + esc(u) + '">' + esc(t) + '</a>').join(', ');

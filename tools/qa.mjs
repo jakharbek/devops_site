@@ -4,7 +4,7 @@
  * блоки кода, вкладки и тесты — в светлой и тёмной теме, на широком экране и на 390 px.
  *
  *   node tools/qa.mjs                    # главные трёх языков, готовые уроки, образец оформления, 404
- *   node tools/qa.mjs --only 1.2         # один урок; также home, styleguide, cka, cks, 404
+ *   node tools/qa.mjs --only 1.2         # один урок; также home, styleguide, cka, cks, lab, 404
  *   node tools/qa.mjs --lang en          # только один язык: ru, en или uz
  *   node tools/qa.mjs --shots out/       # сохранить скриншоты (полная страница)
  *
@@ -54,7 +54,7 @@ const pages = [];
 for (const lang of langs) {
   const pre = lang === 'ru' ? '' : lang + '/';
   const list = [{ id: 'home', url: pre + 'index.html', kind: 'home' }, ...globalThis.DV.course.ready().map((l) => ({ id: l.id, url: pre + 'lessons/' + l.folder + '/index.html', kind: 'lesson' })), { id: '404', url: pre + 'no-such-page/', kind: '404' }];
-  if (lang === 'ru') list.push({ id: 'styleguide', url: 'styleguide/index.html', kind: 'doc' }, { id: 'cka', url: 'cka/index.html', kind: 'doc' }, { id: 'cks', url: 'cks/index.html', kind: 'doc' });
+  if (lang === 'ru') list.push({ id: 'styleguide', url: 'styleguide/index.html', kind: 'doc' }, { id: 'cka', url: 'cka/index.html', kind: 'doc' }, { id: 'cks', url: 'cks/index.html', kind: 'doc' }, { id: 'lab', url: 'lab/index.html', kind: 'app' });
   for (const p of list) if ((!only || p.id === only) && (p.kind === '404' || fs.existsSync(path.join(ROOT, p.url)))) pages.push({ ...p, lang });
 }
 
@@ -107,7 +107,7 @@ for (const pg of pages) {
         return out;
       });
       if (r.overflow > 0) report(pg, theme, width, 'горизонтальная прокрутка на ' + r.overflow + ' px: ' + r.wide.join(', '));
-      if (!r.header || !r.footer) report(pg, theme, width, 'нет шапки или подвала');
+      if (!r.header || (!r.footer && pg.kind !== 'app')) report(pg, theme, width, 'нет шапки или подвала');
       if (r.langs !== 3 || r.current !== pg.lang || r.lang !== pg.lang) report(pg, theme, width, 'переключатель языка: ' + JSON.stringify([r.langs, r.current, r.lang]));
       if (r.empty) report(pg, theme, width, 'пустых ссылок: ' + r.empty);
       if (pg.kind === 'home') {
@@ -149,6 +149,36 @@ for (const pg of pages) {
             const text = await page.evaluate(() => navigator.clipboard.readText().catch(() => null));
             if (text !== null && /^\$ |\n\$ /.test(text)) report(pg, theme, width, 'в буфер попало приглашение «$»');
           }
+        }
+        if (pg.kind === 'app') {
+          // эмулятор: задача от поломки до «Задача решена» через интерфейс, редактор vim
+          await page.evaluate(() => localStorage.removeItem('dv:lab:state'));
+          await page.goto(base + pg.url + '#cka-imagepull', { waitUntil: 'load' });
+          await page.waitForTimeout(500);
+          const mobile = width < 900;
+          await page.click('.lab-actions .b1');
+          if (mobile) await page.click('.lab-switch [data-v="task"]');
+          await page.click('text=Показать решение');
+          const n = await page.locator('.lab-sol li').count();
+          for (let i = 0; i < n; i++) {
+            if (mobile) await page.click('.lab-switch [data-v="task"]');
+            await page.locator('.lab-sol li').nth(i).locator('.lab-mini').first().click();
+            await page.press('.term-in', 'Enter');
+          }
+          if (mobile) await page.click('.lab-switch [data-v="task"]');
+          await page.click('.lab-check');
+          if (!(await page.$('.lab-win'))) report(pg, theme, width, 'эмулятор: решение задачи не засчитано');
+          if (mobile) await page.click('.lab-switch [data-v="term"]');
+          await page.fill('.term-in', 'vim /root/qa.txt');
+          await page.press('.term-in', 'Enter');
+          await page.fill('.ed-text', 'qa\n');
+          await page.press('.ed-text', 'Escape');
+          await page.keyboard.type('wq');
+          await page.keyboard.press('Enter');
+          await page.fill('.term-in', 'cat /root/qa.txt');
+          await page.press('.term-in', 'Enter');
+          if (!/\nqa\n/.test(await page.textContent('.term-out'))) report(pg, theme, width, 'эмулятор: vim не сохранил файл');
+          if (await page.isVisible('.lab-ed')) report(pg, theme, width, 'эмулятор: редактор не закрылся');
         }
         if (r.quiz) {
           await page.click('.quiz .quiz-opt');

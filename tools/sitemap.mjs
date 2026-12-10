@@ -24,7 +24,7 @@ delete globalThis.document;
 const { LESSONS, TR } = globalThis.DV.course.source;
 
 const pre = (lang) => (lang === 'ru' ? '' : lang + '/');
-const groups = [{ ru: '', en: 'en/', uz: 'uz/' }, { ru: 'cka/' }, { ru: 'cks/' }]; // книги подготовки к сертификации — пока только по-русски
+const groups = [{ ru: '', en: 'en/', uz: 'uz/' }, { ru: 'cka/' }, { ru: 'cks/' }, { ru: 'lab/' }]; // книги подготовки к сертификации и эмулятор — пока только по-русски
 for (const l of LESSONS.filter((x) => x.status === 'ready')) {
   const rel = 'lessons/lesson_' + l.id.replace('.', '_') + '/';
   const g = { ru: rel };
