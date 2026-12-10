@@ -1265,13 +1265,13 @@
     const minutes = Math.ceil((pick.reduce((s, t) => s + t.minutes, 0) * 1.25) / 5) * 5;
     return { track, ids: pick.map((t) => t.id), minutes, pass: cfg.pass };
   }
-  /** Итог экзамена: доля выполненных критериев каждой задачи × её вес. results: {id: [{ok}]}. */
-  function examScore(ids, results) {
+  /** Итог экзамена: доля выполненных критериев каждой задачи × её вес. results: {id: [{ok}]}; find(id) — задачи не из набора (от ИИ). */
+  function examScore(ids, results, find) {
     let sum = 0;
     let got = 0;
     const per = {};
     for (const id of ids) {
-      const t = TASKS.find((x) => x.id === id);
+      const t = (find && find(id)) || TASKS.find((x) => x.id === id);
       const rs = results[id] || [];
       const frac = rs.length ? rs.filter((r) => r.ok).length / rs.length : 0;
       per[id] = Math.round(frac * 100);

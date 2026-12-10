@@ -251,6 +251,43 @@ for (const pg of pages) {
             if ((await page.$('.lab-aiv')) || (await page.locator('.lab-crit li.ok').count()) !== 3) report(pg, theme, width, 'эмулятор: режим «Только эмулятор» не проверил задачу сам');
             if (shots) await page.screenshot({ path: path.join(shots, pg.id + '-aicheck-' + theme + '-' + width + '.png') });
           }
+          // пробный экзамен от ИИ: план по доменам, одна задача не проходит прогон → встроенная замена
+          await page.evaluate(() => {
+            const G = DV.k8s.gen;
+            window.__qaOnline = true;
+            DV.assistant.complete = async (msgs) => {
+              const req = msgs[msgs.length - 1].content;
+              const n = (req.match(/^\d+\. Домен: /gm) || []).length || 1;
+              const broken = Object.assign({}, G.EXAMPLE, { title: 'Экзамен: не чинится', solution: ['kubectl get po'] });
+              if (req.includes('эмулятор её не принял')) return JSON.stringify({ tasks: [broken] });
+              const first = /^1\. Домен: Архитектура/m.test(req);
+              return JSON.stringify({ tasks: Array.from({ length: n }, (_, k) => (first && k === 1 ? broken : Object.assign({}, G.EXAMPLE, { title: 'Экзамен ' + Math.random().toString(36).slice(2, 6) }))) });
+            };
+            DV.app.openTask('__exam');
+          });
+          if (mobile) await page.click('.lab-switch [data-v="task"]');
+          if (await page.$('.lab-exscore')) await page.click('.lab-card > .lab-actions .b1'); // «Новый экзамен» после итога прежнего
+          await page.click('.lab-xai .lab-seg button:has-text("Короткий")');
+          if ((await page.locator('.lab-xplan .lab-stars').count()) !== 4) report(pg, theme, width, 'эмулятор: план экзамена от ИИ — не 4 вопроса');
+          await page.click('.lab-xai > .lab-actions button');
+          if (!(await page.waitForSelector('.lab-xready', { timeout: 30000 }).catch(() => null))) report(pg, theme, width, 'эмулятор: экзамен от ИИ не составлен');
+          else {
+            if ((await page.locator('.lab-xq li').count()) !== 4) report(pg, theme, width, 'эмулятор: в экзамене от ИИ не 4 вопроса');
+            if ((await page.locator('.lab-xq li:has-text("встроенная задача")').count()) !== 1) report(pg, theme, width, 'эмулятор: не прошедшая прогон задача ИИ не заменена встроенной');
+            if (shots) {
+              await page.locator('.lab-xai').scrollIntoViewIfNeeded();
+              await page.screenshot({ path: path.join(shots, pg.id + '-xready-' + theme + '-' + width + '.png') });
+            }
+            await page.click('.lab-xready .lab-actions .b1');
+            const ex = await page.evaluate(() => DV.app.exam && { n: DV.app.exam.ids.length, ai: !!DV.app.exam.ai });
+            if (!ex || ex.n !== 4 || !ex.ai) report(pg, theme, width, 'эмулятор: экзамен от ИИ не начался');
+            if (mobile) await page.click('.lab-switch [data-v="task"]');
+            if (!/от ИИ/.test(await page.textContent('.lab-exam .kicker'))) report(pg, theme, width, 'эмулятор: в экзамене нет пометки «от ИИ»');
+            await page.evaluate(() => DV.app.examFinish());
+            if (mobile) await page.click('.lab-switch [data-v="task"]');
+            if (!(await page.$('.lab-exscore'))) report(pg, theme, width, 'эмулятор: нет итога экзамена от ИИ');
+          }
+          await page.evaluate(() => { for (const k of ['exam', 'examready', 'examorder', 'exams']) localStorage.removeItem('dv:lab:' + k); });
           await page.evaluate(() => { localStorage.removeItem('dv:lab:orders'); localStorage.removeItem('dv:lab:checkmode'); localStorage.removeItem('dv:lab:list'); });
         }
         if (r.quiz) {

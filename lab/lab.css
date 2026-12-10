@@ -317,3 +317,24 @@
   .ed-head .help { display: none; }
   .lab-panel h1 { font-size: 23px; }
 }
+
+/* пробный экзамен от ИИ */
+.lab-card h2.lab-xh { margin: 26px 0 0; font-size: 12.5px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--fg3); }
+.lab-xai { margin-top: 30px; padding-top: 4px; border-top: 1px solid var(--line); }
+.lab-xai > .lab-note { margin-top: 8px; }
+.lab-xplan { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--line); }
+.lab-xplan li { display: grid; grid-template-columns: 44px minmax(0, 1fr) auto; align-items: center; gap: 10px; padding: 8px 2px; border-bottom: 1px solid var(--line); font-size: 13.5px; color: var(--fg2); }
+.lab-xplan li.off { color: var(--fg4); }
+.lab-xplan .w { font: 12.5px var(--mono); color: var(--fg3); }
+.lab-xplan .q { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px 10px; }
+.lab-xplan .q small { font-size: 12px; color: var(--fg4); }
+.lab-xready { margin-top: 14px; padding: 16px; border-radius: 4px; background: var(--bg2); }
+.lab-xready-h { display: flex; align-items: baseline; gap: 8px; }
+.lab-xready-h b { font-size: 15px; font-weight: 600; line-height: 1.45; color: var(--fg); }
+.lab-xready > .lab-note { margin: 8px 0 0; }
+.lab-xq { margin: 12px 0 0; padding: 0; list-style: none; counter-reset: xq; border-top: 1px solid var(--line); }
+.lab-xq li { counter-increment: xq; display: grid; grid-template-columns: 26px minmax(0, 1fr) auto auto; align-items: center; gap: 10px; padding: 9px 0; border-bottom: 1px solid var(--line); font-size: 13.5px; color: var(--fg2); }
+.lab-xq li::before { content: counter(xq); font: 12.5px var(--mono); color: var(--fg3); }
+.lab-xq .d small { display: block; font-size: 12px; color: var(--fg3); }
+.lab-xq .m { font-size: 12.5px; color: var(--fg3); white-space: nowrap; }
+.lab-xready .lab-actions { margin: 16px 0 0; }

@@ -570,7 +570,7 @@
       H('span', null, H('b', null, 'Свободный режим'), H('small', null, freeActive ? 'Идёт сейчас: чистый кластер без задачи' : 'Чистый кластер — пробуйте что угодно'))));
     wrap.appendChild(H('button', { type: 'button', class: 'lab-free lab-exbtn', onclick: () => openTask('__exam') },
       DV.ui.icon('clock'),
-      H('span', null, H('b', null, 'Пробный экзамен'), H('small', null, exam && exam.finished ? 'Итог: ' + exam.finished.score + ' % — посмотреть разбор' : 'CKA или CKS: случайные задачи, таймер, итог в процентах'))));
+      H('span', null, H('b', null, 'Пробный экзамен'), H('small', null, exam && exam.finished ? 'Итог: ' + exam.finished.score + ' % — посмотреть разбор' : xai.busy ? 'ИИ составляет экзамен: ' + xai.step : xready ? 'Экзамен от ИИ готов: ' + TRACK[xready.track] + ', ' + xready.ids.length + ' вопросов — начать' : 'CKA или CKS: из встроенных задач или новый от ИИ, таймер, итог в процентах'))));
     wrap.appendChild(H('button', { type: 'button', class: 'lab-free lab-exbtn', onclick: () => openTask('__order') },
       DV.ui.icon('order'),
       H('span', null, H('b', null, 'Заказать задачи у ИИ'), H('small', null, ord.busy ? 'Идёт заказ: ' + ord.step : 'CKA, CKS или DevOps: темы, сложность, количество и ваши пожелания'))));
@@ -1054,6 +1054,12 @@
   }
 
   function deleteOrder(o) {
+    const ids = o.items.map((it) => it.id).filter(Boolean);
+    if (examOn() && exam.ids.some((id) => ids.includes(id))) return DV.ui.toast('Это вопросы идущего экзамена — удалить заказ можно после него');
+    if (xready && xready.order === o.id) {
+      xready = null;
+      DV.storage.set(READY_KEY, null);
+    }
     orders = orders.filter((x) => x !== o);
     saveOrders();
     const gone = o.items.map((it) => it.id).filter(Boolean);
@@ -1081,7 +1087,7 @@
     }
     const src = o.source === 'bank' ? 'из встроенных' : 'ИИ';
     return H('div', { class: 'lab-ohead' },
-      H('span', null, H('span', { class: 'lab-otag' + (o.source === 'bank' ? ' bank' : '') }, src), fmtWhen(o.at) + ' · ' + G.TRACKS[o.track].label + ' · ' + LEVEL[o.level]), del);
+      H('span', null, H('span', { class: 'lab-otag' + (o.source === 'bank' ? ' bank' : '') }, src), fmtWhen(o.at) + ' · ' + G.TRACKS[o.track].label + ' · ' + (o.kind === 'exam' ? 'пробный экзамен' : LEVEL[o.level])), del);
   }
   /** Задачи заказа строками списка (notes — пометки по id). */
   function orderList(o, d, notes, filter) {
@@ -1213,6 +1219,7 @@
       H('span', { class: 'kicker' }, 'Как на экзамене CNCF'),
       H('h1', null, 'Пробный экзамен'),
       H('div', { class: 'lab-story', html: '<p>Случайный набор задач из разных глав, общий таймер и только терминал. У каждого вопроса свой кластер: переходите между вопросами в любом порядке — состояние каждого кластера сохраняется, как при смене контекста на настоящем экзамене.</p><ul><li>подсказок, решений и кнопки «Проверить» нет, карта кластера скрыта;</li><li>вопрос можно отметить, чтобы вернуться к нему;</li><li>итог — после «Завершить» или по таймеру: за каждый критерий задачи — часть её баллов, вес задачи пропорционален её объёму;</li><li>проходной балл — как у CNCF: CKA 66 %, CKS 67 %.</li></ul>' }));
+    card.appendChild(H('h2', { class: 'lab-xh' }, 'Из встроенных задач'));
     const opts = H('div', { class: 'lab-exopts' });
     for (const tr of ['cka', 'cks']) {
       const cfg = K.tasks.EXAM[tr];
@@ -1224,6 +1231,7 @@
         H('span', null, H('b', null, TRACK_LONG[tr]), H('small', null, cfg.size + ' задач · около ' + approx + ' мин · проходной ' + cfg.pass + ' %'))));
     }
     card.appendChild(opts);
+    card.appendChild(examAIBox());
     card.appendChild(H('p', { class: 'lab-note' }, cur.task || segments.length ? 'Текущий сеанс (задача или свободный режим) сохранится и вернётся после экзамена.' : 'После экзамена вернётся обычный режим.'));
     const hist = DV.storage.get(EXAMS_KEY, []) || [];
     if (hist.length) {
@@ -1231,16 +1239,253 @@
       for (const h of hist.slice().reverse()) {
         ul.appendChild(H('li', { class: h.pass ? 'ok' : 'bad' },
           H('span', { class: 'dot', 'aria-hidden': 'true' }, h.pass ? DV.ui.icon('check') : '×'),
-          H('span', null, TRACK[h.track] + ' — ' + h.score + ' %' + (h.pass ? ', сдан' : ', не сдан'), H('small', { class: 'when' }, new Date(h.at).toLocaleString('ru-RU', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' }) + ' · ' + h.n + ' задач · ' + fmtDur(h.used)))));
+          H('span', null, TRACK[h.track] + (h.ai ? ' · от ИИ' : '') + ' — ' + h.score + ' %' + (h.pass ? ', сдан' : ', не сдан'), H('small', { class: 'when' }, new Date(h.at).toLocaleString('ru-RU', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' }) + ' · ' + h.n + ' задач · ' + fmtDur(h.used)))));
       }
       card.appendChild(H('section', { class: 'lab-sec' }, H('h2', null, 'Ваши экзамены'), ul));
     }
     return card;
   }
 
-  function examStart(track) {
+  /* ------------------------------ пробный экзамен от ИИ ------------------------------ */
+  const XFORM_KEY = 'lab:examorder'; // форма экзамена от ИИ
+  const READY_KEY = 'lab:examready'; // составленный, но ещё не начатый экзамен
+  const xform = (() => {
+    const f = DV.storage.get(XFORM_KEY, {}) || {};
+    return {
+      track: f.track === 'cks' ? 'cks' : 'cka',
+      size: f.size === 'short' ? 'short' : 'full',
+      mix: f.mix === 'hard' ? 'hard' : 'exam',
+      note: typeof f.note === 'string' ? f.note.slice(0, 1500) : '',
+    };
+  })();
+  const xai = { busy: false, abort: null, t0: 0, step: '', msg: null };
+  let xready = null;
+  const domainName = (track, id) => ((G.TRACKS[track].topics.find((t) => t[0] === id) || [])[1] || id).replace(/\s*\(.*$/, '');
+
+  function examAIBox() {
+    const box = H('section', { class: 'lab-sec lab-xai' },
+      H('h2', { class: 'lab-xh' }, 'Новый экзамен от ИИ'),
+      H('p', { class: 'lab-note' }, 'ИИ составит новые задачи по доменам программы CNCF — столько вопросов на домен, сколько требует его вес. Эмулятор прогонит каждую задачу, прежде чем включить её в экзамен; неверные ИИ исправит, а если не выйдет — вопрос займёт встроенная задача того же направления. Условия вы увидите только после начала, как на настоящем экзамене.'));
+    if (xready && !xai.busy) box.appendChild(readyCard());
+    const re = (patch) => {
+      Object.assign(xform, patch);
+      DV.storage.set(XFORM_KEY, xform);
+      renderTask();
+    };
+    const sizes = G.EXAM_SIZES[xform.track];
+    box.appendChild(seg('Экзамен', [['cka', 'CKA'], ['cks', 'CKS']], xform.track, (v) => re({ track: v })));
+    box.appendChild(seg('Объём', [['full', 'Полный · ' + sizes.full + ' ' + G.plural(sizes.full, 'вопрос', 'вопроса', 'вопросов')], ['short', 'Короткий · ' + sizes.short + ' вопроса']], xform.size, (v) => re({ size: v })));
+    box.appendChild(seg('Сложность', Object.entries(G.EXAM_MIX), xform.mix, (v) => re({ mix: v })));
+    // план: домены, их вес и сложность вопросов
+    const plan = G.examPlan(xform.track, sizes[xform.size], xform.mix, 1);
+    const rows = H('ul', { class: 'lab-xplan' });
+    for (const [id] of G.TRACKS[xform.track].topics) {
+      const mine = plan.filter((p) => p.domain === id);
+      rows.appendChild(H('li', { class: mine.length ? null : 'off' },
+        H('span', { class: 'w' }, G.WEIGHTS[xform.track][id] + ' %'),
+        H('span', { class: 'd' }, domainName(xform.track, id)),
+        H('span', { class: 'q' }, mine.length ? mine.map((p) => stars(p.level)) : H('small', null, 'нет вопроса'))));
+    }
+    box.appendChild(H('div', { class: 'lab-field' }, H('span', { class: 'lab-flabel' }, 'План', H('small', null, 'вес домена в программе · вопросы и их сложность')), rows));
+    const note = H('textarea', { class: 'lab-input', rows: 2, maxlength: 1500, placeholder: 'Например: больше задач на узлы и kubelet; с ловушками в YAML; без Helm', 'aria-label': 'Пожелания к экзамену' });
+    note.value = xform.note;
+    note.addEventListener('input', () => {
+      xform.note = note.value;
+      DV.storage.set(XFORM_KEY, xform);
+    });
+    box.appendChild(H('label', { class: 'lab-field' }, H('span', { class: 'lab-flabel' }, 'Пожелания'), note));
+    const go = DV.ui.button(xai.busy ? 'ИИ составляет экзамен…' : xready ? 'Составить другой' : 'Составить экзамен', { kind: xready ? null : 'primary', icon: 'arrow', onclick: () => examAI() });
+    go.disabled = xai.busy;
+    box.appendChild(H('div', { class: 'lab-actions' }, go));
+    E.xmsg = H('div', { class: 'lab-omsg', 'aria-live': 'polite' });
+    renderXMsg();
+    box.appendChild(E.xmsg);
+    return box;
+  }
+
+  function renderXMsg() {
+    const box = E.xmsg;
+    if (!box) return;
+    box.textContent = '';
+    if (xai.busy) {
+      E.xClock = H('span', { class: 'lab-oclock' }, Math.round((Date.now() - xai.t0) / 1000) + ' с');
+      box.appendChild(H('div', { class: 'lab-obusy' },
+        H('span', { class: 'lab-spin', 'aria-hidden': 'true' }),
+        H('span', null, H('b', null, xai.step), E.xClock),
+        H('button', { type: 'button', class: 'lab-mini', onclick: () => xai.abort && xai.abort.abort() }, 'Отменить')));
+      return;
+    }
+    const m = xai.msg;
+    if (m) {
+      const kids = [H('b', null, m.title)];
+      if (m.text) kids.push(H('p', null, m.text));
+      if (m.offline) {
+        kids.push(H('div', { class: 'lab-actions' },
+          DV.ui.button('Как запустить ИИ-наставника', { small: true, onclick: () => DV.assistant && DV.assistant.open(null) }),
+          DV.ui.button('Экзамен из встроенных задач', { small: true, kind: 'primary', onclick: () => examStart(xform.track) })));
+      }
+      box.appendChild(H('div', { class: 'lab-omsg-box ' + (m.kind || '') }, kids));
+    }
+  }
+  /** Составленный экзамен: что в нём (без условий) и «Начать». */
+  function readyCard() {
+    const r = xready;
+    const ai = r.slots.filter((x) => !x.filled).length;
+    const fixed = r.slots.filter((x) => x.fixed).length;
+    const filled = r.slots.length - ai;
+    const ul = H('ol', { class: 'lab-xq' });
+    for (const x of r.slots) {
+      ul.appendChild(H('li', null,
+        H('span', { class: 'd' }, domainName(r.track, x.domain), x.filled ? H('small', null, 'встроенная задача вместо не прошедшей проверку') : x.fixed ? H('small', null, 'исправлена ИИ после прогона') : null),
+        H('span', { class: 'm' }, '~' + byId(x.id).minutes + ' мин'), stars(byId(x.id).level)));
+    }
+    return H('div', { class: 'lab-xready' },
+      H('div', { class: 'lab-xready-h' },
+        H('span', { class: 'lab-otag' }, 'ИИ'),
+        H('b', null, 'Экзамен готов: ' + TRACK[r.track] + ' · ' + r.ids.length + ' ' + G.plural(r.ids.length, 'вопрос', 'вопроса', 'вопросов') + ' · ' + r.minutes + ' мин · проходной ' + r.pass + ' %')),
+      H('p', { class: 'lab-note' }, 'Составлено ' + fmtWhen(r.at) + '. От ИИ — ' + ai + (filled ? ', встроенных на замену — ' + filled : '') + (fixed ? ', исправлено после прогона — ' + fixed : '') + '. Каждая задача проверена в эмуляторе: поломка воспроизводится, эталонное решение проходит все критерии.'),
+      ul,
+      H('div', { class: 'lab-actions' },
+        DV.ui.button('Начать экзамен', { kind: 'primary', icon: 'clock', onclick: () => startReady() }),
+        DV.ui.button('Отложить', { small: true, onclick: () => { xready = null; DV.storage.set(READY_KEY, null); DV.ui.toast('Экзамен отложен: его задачи — в «Заказанных у ИИ»'); renderTask(); } })),
+      H('p', { class: 'lab-note' }, 'После экзамена задачи останутся в «Заказанных у ИИ» — их можно разобрать с подсказками и решением.'));
+  }
+  function xStep(text) {
+    xai.step = text;
+    if (side === 'task' && viewTask === '__exam' && !examOn()) renderXMsg();
+  }
+  function startReady() {
+    if (!xready || !xready.ids.every(byId)) {
+      xready = null;
+      DV.storage.set(READY_KEY, null);
+      DV.ui.toast('Задачи этого экзамена больше недоступны — составьте новый');
+      return renderTask();
+    }
+    const r = xready;
+    xready = null;
+    DV.storage.set(READY_KEY, null);
+    examStart(r.track, r);
+  }
+
+  /** Экзамен от ИИ: план по доменам → задачи частями → прогон → исправление → замена встроенными → готово. */
+  async function examAI() {
+    if (xai.busy) return;
+    const snap = Object.assign({}, xform);
+    const size = G.EXAM_SIZES[snap.track][snap.size];
+    const plan = G.examPlan(snap.track, size, snap.mix, 1);
+    xai.msg = null;
+    if (!DV.assistant || !DV.assistant.complete) {
+      xai.msg = { kind: 'bad', title: 'ИИ-наставник не загрузился', text: 'Обновите страницу или начните экзамен из встроенных задач.', offline: true };
+      return renderTask();
+    }
+    xai.busy = true;
+    xai.t0 = Date.now();
+    xai.abort = new AbortController();
+    xai.step = 'Проверяю, запущен ли ИИ-наставник…';
+    renderTask();
+    const signal = xai.abort.signal;
+    try {
+      const st = DV.assistant.ping ? await DV.assistant.ping() : { online: true };
+      if (!st.online) {
+        xai.msg = { kind: 'off', title: 'ИИ-наставник не запущен', text: st.forbidden ? 'Сервер работает, но не разрешает этот сайт. Откройте панель наставника — там команда запуска с нужным адресом.' : 'Экзамен составляет ИИ через локальный claude-server. Запустите его (инструкция — в панели наставника) или начните экзамен из встроенных задач.', offline: true };
+        return;
+      }
+      const recent = orderTitles();
+      // части по 3 вопроса, по две части одновременно: так ответы короче и приходят быстрее
+      const chunks = [];
+      for (let i = 0; i < plan.length; i += 3) chunks.push(plan.slice(i, i + 3).map((x, k) => Object.assign({ i: i + k }, x)));
+      const got = new Array(plan.length).fill(null);
+      let n = 0;
+      xStep('ИИ составляет задачи: 0 из ' + plan.length + '…');
+      let formatErr = null;
+      const runChunk = async (ch) => {
+        const req = G.examRequestText(snap.track, ch, snap.note, recent);
+        let raws = [];
+        try {
+          raws = G.parse(await DV.assistant.complete(G.messages(req), { jsonSchema: G.SCHEMA, signal }));
+        } catch (e) {
+          if (e.name === 'AbortError' || e.kind === 'offline' || e.kind === 'forbidden') throw e;
+          formatErr = e;
+        }
+        ch.forEach((x, k) => (got[x.i] = { raw: raws[k] || null, req }));
+        n += Math.min(raws.length, ch.length);
+        xStep('ИИ составляет задачи: получено ' + n + ' из ' + plan.length + '…');
+      };
+      for (let i = 0; i < chunks.length; i += 2) await Promise.all(chunks.slice(i, i + 2).map(runChunk));
+      const results = [];
+      for (let i = 0; i < plan.length; i++) {
+        xStep('Эмулятор прогоняет вопрос ' + (i + 1) + ' из ' + plan.length + '…');
+        await yieldUI();
+        const g = got[i];
+        results.push(g.raw ? Object.assign(checkRaw(g.raw, { track: snap.track, level: plan[i].level }, i), { req: g.req }) : { ok: false, missing: true, errors: ['ИИ не прислал задачу'], i });
+      }
+      const bad = results.filter((r) => !r.ok && !r.missing);
+      if (bad.length) {
+        xStep('ИИ исправляет ' + bad.length + ' ' + G.plural(bad.length, 'задачу', 'задачи', 'задач') + ' по замечаниям эмулятора…');
+        for (let i = 0; i < bad.length; i += 3) {
+          await Promise.all(bad.slice(i, i + 3).map(async (r) => {
+            try {
+              const fixed = G.parse(await DV.assistant.complete(G.fixMessages(r.req, r.raw, r.errors), { jsonSchema: G.SCHEMA, signal }))[0];
+              if (!fixed) return;
+              await yieldUI();
+              const again = checkRaw(fixed, { track: snap.track, level: plan[r.i].level }, r.i);
+              if (again.ok) Object.assign(r, again, { fixed: true });
+            } catch (e) {
+              if (e.name === 'AbortError') throw e;
+            }
+          }));
+        }
+      }
+      if (!results.some((r) => r.ok)) {
+        xai.msg = formatErr
+          ? { kind: 'bad', title: 'ИИ ответил не по формату', text: 'Попробуйте ещё раз. Если повторяется — обновите claude-server: нужна поддержка json_schema (свежий архив — в панели наставника). (' + (formatErr.message || formatErr) + ')' }
+          : { kind: 'bad', title: 'Ни одна задача не прошла проверку эмулятора', text: 'Попробуйте ещё раз или начните экзамен из встроенных задач.' };
+        return;
+      }
+      // экзамен: задачи ИИ на своих местах, пустые места — встроенные задачи близкой сложности
+      const at = Date.now();
+      const items = [];
+      const slots = [];
+      const used = new Set();
+      results.forEach((r, i) => {
+        if (!r.ok) return;
+        const id = 'ai-' + at.toString(36) + '-' + (i + 1);
+        items.push({ id, spec: r.spec });
+        slots[i] = { id, domain: plan[i].domain, fixed: !!r.fixed };
+      });
+      const d = done();
+      const pool = TASKS.filter((t) => t.track === snap.track);
+      for (let i = 0; i < plan.length; i++) {
+        if (slots[i]) continue;
+        const want = plan[i].level;
+        const pick = pool.filter((t) => !used.has(t.id)).sort((a, b) => (Math.abs(a.level - want) * 3 + (d[a.id] ? 1 : 0)) - (Math.abs(b.level - want) * 3 + (d[b.id] ? 1 : 0)))[0];
+        used.add(pick.id);
+        slots[i] = { id: pick.id, domain: plan[i].domain, filled: true };
+      }
+      const oid = 'o' + at.toString(36);
+      orders.push({ id: oid, at, kind: 'exam', track: snap.track, level: 0, mix: snap.mix, topics: [], note: snap.note, source: 'ai', items });
+      saveOrders();
+      loadOrders();
+      const ids = slots.map((x) => x.id);
+      xready = { v: VERSION, at, track: snap.track, ids, slots, order: oid, minutes: Math.ceil((ids.reduce((sum, id) => sum + byId(id).minutes, 0) * 1.25) / 5) * 5, pass: K.tasks.EXAM[snap.track].pass };
+      DV.storage.set(READY_KEY, xready);
+    } catch (e) {
+      if (e.name === 'AbortError') xai.msg = { kind: 'muted', title: 'Составление экзамена отменено' };
+      else if (e.kind === 'offline' || e.kind === 'forbidden') xai.msg = { kind: 'off', title: 'ИИ-наставник недоступен', text: e.message, offline: true };
+      else xai.msg = { kind: 'bad', title: 'Не удалось составить экзамен', text: String(e.message || e) };
+    } finally {
+      xai.busy = false;
+      xai.abort = null;
+      if (side === 'task' && viewTask === '__exam' && !examOn()) renderTask();
+      else DV.ui.toast(xready && !xai.msg ? 'Экзамен от ИИ готов — откройте «Пробный экзамен»' : (xai.msg && xai.msg.title) || 'Экзамен от ИИ: готово');
+    }
+  }
+
+  function examStart(track, preset) {
     if (c && !examOn()) saveNow();
-    const pick = K.tasks.exam(track, Date.now() % 1000003);
+    const pick = preset
+      ? { track: preset.track, ids: preset.ids.slice(), minutes: preset.minutes, pass: preset.pass, ai: preset.order }
+      : K.tasks.exam(track, Date.now() % 1000003);
     exam = Object.assign(pick, { v: VERSION, started: Date.now(), at: 0, flags: {}, visited: {}, states: {}, seeds: {}, finished: null });
     pick.ids.forEach((id, i) => (exam.seeds[id] = (Date.now() + i * 7919) % 100000));
     examLoad(0);
@@ -1270,7 +1515,7 @@
     } else {
       c = K.tasks.prepare(t, exam.seeds[id]);
       term = new K.Term(c);
-      write('Пробный экзамен ' + TRACK[exam.track] + ' · вопрос ' + (i + 1) + ' из ' + exam.ids.length + ' · свой кластер\n', 'dim');
+      write('Пробный экзамен ' + TRACK[exam.track] + (exam.ai ? ' от ИИ' : '') + ' · вопрос ' + (i + 1) + ' из ' + exam.ids.length + ' · свой кластер\n', 'dim');
       write('Задача: ' + t.title + '\n\n', 'a-blue');
     }
     exam.visited[id] = true;
@@ -1298,7 +1543,7 @@
     const card = H('div', { class: 'lab-card lab-exam' });
     E.examClock = H('b', { class: 'lab-exclock', role: 'timer', 'aria-label': 'Осталось времени' }, fmtClock(examLeft()));
     card.appendChild(H('div', { class: 'lab-exhead' },
-      H('span', { class: 'kicker' }, 'Пробный экзамен ' + TRACK[exam.track]),
+      H('span', { class: 'kicker' }, 'Пробный экзамен ' + TRACK[exam.track] + (exam.ai ? ' · от ИИ' : '')),
       H('span', { class: 'lab-exleft' }, DV.ui.icon('clock'), E.examClock)));
     const nav = H('div', { class: 'lab-exnav', role: 'group', 'aria-label': 'Вопросы' });
     exam.ids.forEach((id, i) => {
@@ -1358,12 +1603,12 @@
         results[id] = t.checks.map((ch) => ({ text: ch.text, ok: false, why: 'кластер не читается' }));
       }
     }
-    const sc = K.tasks.examScore(exam.ids, results);
+    const sc = K.tasks.examScore(exam.ids, results, byId);
     const used = Math.min(exam.minutes * 60000, Date.now() - exam.started);
     exam.finished = { at: Date.now(), used, reason, score: sc.score, per: sc.per, pass: sc.score >= exam.pass, results };
     exam.states = {};
     DV.storage.set(EXAM_KEY, exam);
-    const hist = (DV.storage.get(EXAMS_KEY, []) || []).concat([{ at: exam.finished.at, track: exam.track, score: sc.score, pass: exam.finished.pass, n: exam.ids.length, used }]).slice(-10);
+    const hist = (DV.storage.get(EXAMS_KEY, []) || []).concat([{ at: exam.finished.at, track: exam.track, score: sc.score, pass: exam.finished.pass, n: exam.ids.length, used, ai: !!exam.ai }]).slice(-10);
     DV.storage.set(EXAMS_KEY, hist);
     const d = done();
     for (const id of exam.ids) if (sc.per[id] === 100 && !d[id]) d[id] = { at: exam.finished.at, exam: true, hints: 0, solution: false };
@@ -1391,7 +1636,7 @@
   function examResult() {
     const f = exam.finished;
     const card = H('div', { class: 'lab-card' }, back(),
-      H('span', { class: 'kicker' }, 'Пробный экзамен ' + TRACK[exam.track] + (f.reason === 'time' ? ' · время вышло' : '')),
+      H('span', { class: 'kicker' }, 'Пробный экзамен ' + TRACK[exam.track] + (exam.ai ? ' · от ИИ' : '') + (f.reason === 'time' ? ' · время вышло' : '')),
       H('div', { class: 'lab-exscore ' + (f.pass ? 'ok' : 'bad'), role: 'status' },
         H('b', null, String(f.score), H('i', null, '%')),
         H('span', null, f.pass ? 'Сдан' : 'Не сдан', H('small', null, 'проходной балл ' + exam.pass + ' % · время ' + fmtDur(f.used) + ' из ' + exam.minutes + ' мин'))));
@@ -1654,6 +1899,7 @@
   function tick() {
     examTick();
     if (ord.busy && E.orderClock && E.orderClock.isConnected) E.orderClock.textContent = Math.round((Date.now() - ord.t0) / 1000) + ' с';
+    if (xai.busy && E.xClock && E.xClock.isConnected) E.xClock.textContent = Math.round((Date.now() - xai.t0) / 1000) + ' с';
     if (!c || doc.hidden) return;
     c.tick(1);
     renderCluster();
@@ -1666,6 +1912,8 @@
     DV.storage.set('lang', 'ru');
     build();
     loadOrders();
+    const xr = DV.storage.get(READY_KEY, null);
+    xready = xr && xr.v === VERSION && K.tasks.EXAM[xr.track] && Array.isArray(xr.ids) && xr.ids.length && xr.ids.every(byId) && Array.isArray(xr.slots) && xr.slots.length === xr.ids.length && xr.minutes > 0 ? xr : null;
     const ex = DV.storage.get(EXAM_KEY, null);
     exam = ex && ex.v === VERSION && Array.isArray(ex.ids) && ex.ids.every(byId) ? ex : null;
     let restored = false;
@@ -1743,5 +1991,5 @@
     return { title: t ? t.title : 'Эмулятор Kubernetes', text: lines.join('\n'), exam: ex, key };
   }
 
-  DV.app = { init, context, get cluster() { return c; }, get term() { return term; }, submit, start, openTask, check: () => cur.task && !examOn() && check(byId(cur.task)), examStart, examGo, examFinish: () => examFinish('done'), get exam() { return exam; }, orderAI, orderBank, get orders() { return orders; } };
+  DV.app = { init, context, get cluster() { return c; }, get term() { return term; }, submit, start, openTask, check: () => cur.task && !examOn() && check(byId(cur.task)), examStart, examGo, examFinish: () => examFinish('done'), get exam() { return exam; }, orderAI, orderBank, get orders() { return orders; }, examAI, startReady, get examReady() { return xready; } };
 })(typeof window !== 'undefined' ? window : globalThis);

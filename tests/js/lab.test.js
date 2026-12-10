@@ -299,3 +299,33 @@ test('заказ у ИИ: типичные задачи разных видов 
   const fm = G.fixMessages('x'.repeat(9000), { story: 'y'.repeat(50000) }, Array.from({ length: 40 }, () => 'z'.repeat(1000)));
   assert.ok(fm.reduce((n, m) => n + m.content.length, 0) + JSON.stringify(G.SCHEMA).length < 22000);
 });
+
+test('экзамен от ИИ: план по весам доменов CNCF, сложность, запрос и счёт задач ИИ', () => {
+  const G = K.gen;
+  for (const track of ['cka', 'cks']) {
+    const w = G.WEIGHTS[track];
+    assert.equal(Object.values(w).reduce((a, b) => a + b, 0), 100, track + ': веса дают 100 %');
+    assert.deepEqual(Object.keys(w).sort(), G.TRACKS[track].topics.map((t) => t[0]).sort(), track + ': вес у каждого домена');
+    for (const size of Object.values(G.EXAM_SIZES[track])) {
+      for (const mix of Object.keys(G.EXAM_MIX)) {
+        const plan = G.examPlan(track, size, mix, 7);
+        assert.equal(plan.length, size);
+        assert.deepEqual(plan, G.examPlan(track, size, mix, 7), 'план детерминирован');
+        assert.ok(plan.some((p) => p.level === 3), track + ' ' + size + ' ' + mix + ': хотя бы один сложный');
+        if (mix === 'hard') assert.ok(!plan.some((p) => p.level === 1), 'сложнее экзамена — без базовых');
+        // каждый домен получает не меньше floor(вес × размер) вопросов
+        for (const [id, wt] of Object.entries(w)) assert.ok(plan.filter((p) => p.domain === id).length >= Math.floor((wt * size) / 100), id);
+        const req = G.examRequestText(track, plan.slice(0, 3), 'n'.repeat(3000), Array.from({ length: 40 }, () => 't'.repeat(120)));
+        assert.ok(req.length < 4000, 'запрос части экзамена короче лимита');
+        assert.match(req, /Домен: /);
+      }
+    }
+  }
+  // счёт экзамена с задачей не из набора
+  const ai = G.compile(G.sanitize(G.EXAMPLE, { track: 'cka', level: 2 }).spec, { id: 'ai-x', track: 'cka' });
+  const ids = [K.tasks.list[0].id, 'ai-x'];
+  const find = (id) => (id === 'ai-x' ? ai : null);
+  const sc = K.tasks.examScore(ids, { [ids[0]]: [{ ok: true }], 'ai-x': [{ ok: false }, { ok: true }] }, find);
+  assert.equal(sc.per['ai-x'], 50);
+  assert.ok(sc.score > 0 && sc.score < 100);
+});
