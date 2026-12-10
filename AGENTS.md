@@ -169,7 +169,7 @@ makefile…) плюс `dockerfile` и `nginx` (подключает `boot.js`). 
 * **Сервер.** `https://devops.javharbek.uz` разрешён в `SITE_ORIGINS` claude-server обоих курсов (math_lessons и
   ml_gradient_boosting; APK собирается из math_lessons). Для старой копии сервера панель предлагает команду с
   `CLAUDE_SERVER_ALLOWED_ORIGINS=<адрес страницы>`. Правки сервера — в оба репозитория курсов.
-* **Хранение:** настройки — `dv:assistant:settings`, диалоги — `dv:assistant:chat:<путь страницы>`; скриншоты не сохраняются.
+* **Хранение:** настройки — `dv:assistant:settings`, диалоги — `dv:assistant:chat:<путь страницы>`, в эмуляторе — ещё `#<задача>` (у пробного экзамена — `#exam-<время начала>`; `lab.js` шлёт `DV.bus` `appcontext` при смене задачи); скриншоты не сохраняются.
 * **Проверка:** `node --test tests/js/assistant.test.js`, затем `node tools/qa_assistant.mjs` (подставной сервер: выделение →
   вопрос → ответ потоком, контекст эмулятора и экзамена, три языка, 390 px, тёмная тема).
 

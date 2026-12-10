@@ -507,6 +507,7 @@
     for (const b of E.mswitch.querySelectorAll('button')) b.setAttribute('aria-selected', String(b.dataset.v === (mview === 'term' ? 'term' : side)));
     if (side === 'task') renderTask();
     else renderCluster(true);
+    DV.bus.emit('appcontext'); // ИИ-наставник: задача или экзамен могли смениться — свой диалог у каждой
   }
 
   function renderTask() {
@@ -1261,7 +1262,7 @@
    * Контекст для ИИ-наставника (assets/js/assistant.js): что видит ученик
    * ================================================================================= */
   const CTX_SCREEN = 3500; // символов хвоста терминала
-  /** {title, text, exam}: задача, проверки, открытые подсказки, эталон (не на экзамене) и хвост терминала. */
+  /** {title, text, exam, key}: задача, проверки, открытые подсказки, эталон (не на экзамене) и хвост терминала. */
   function context() {
     const plain = (html) => H('div', { html: String(html || '') }).textContent.replace(/\s+/g, ' ').trim();
     const t = cur.task ? byId(cur.task) : null;
@@ -1287,7 +1288,9 @@
     let screen = segments.map((x) => x.t).join('');
     if (screen.length > CTX_SCREEN) screen = '…' + screen.slice(-CTX_SCREEN).replace(/^[^\n]*\n/, '');
     if (screen.trim()) lines.push('Последний вывод терминала:', '```', screen.replace(/\s+$/, ''), '```');
-    return { title: t ? t.title : 'Эмулятор Kubernetes', text: lines.join('\n'), exam: ex };
+    // key — у каждой задачи (и у каждого пробного экзамена) свой диалог с наставником
+    const key = ex ? 'exam-' + exam.started : cur.task || 'free';
+    return { title: t ? t.title : 'Эмулятор Kubernetes', text: lines.join('\n'), exam: ex, key };
   }
 
   DV.app = { init, context, get cluster() { return c; }, get term() { return term; }, submit, start, openTask, check: () => cur.task && !examOn() && check(byId(cur.task)), examStart, examGo, examFinish: () => examFinish('done'), get exam() { return exam; } };
