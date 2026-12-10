@@ -268,7 +268,7 @@
         case 'kubectl':
           return K.kubectl(c, argv.slice(1), {
             out: io.out, err: io.err, stdin: io.stdin, fs: env.fs, cwd: f.cwd, env: sh.vars, session: this.session,
-            interactive: (req) => (res.interactive = Object.assign(req, { editor: this.editorFor(sh.vars), io: this.vimIo(req.path) })),
+            interactive: (req) => (res.interactive = req.editor ? req : Object.assign(req, { editor: this.editorFor(sh.vars), io: this.vimIo(req.path) })),
           });
         case 'cd': {
           const to = argv[1] === undefined || argv[1] === '~' ? '/root' : argv[1] === '-' ? f.oldpwd || f.cwd : P(argv[1].replace(/^~/, '/root'));
@@ -1118,7 +1118,7 @@
       const ctr = pod && (pod.spec.containers.find((x) => x.name === req.container) || pod.spec.containers[0]);
       const info = ctr ? K.imageInfo(ctr.image) : {};
       const uid = pod ? ((ctr.securityContext || {}).runAsUser !== undefined ? ctr.securityContext.runAsUser : ((pod.spec.securityContext || {}).runAsUser !== undefined ? pod.spec.securityContext.runAsUser : info.def ? info.def.user : 0)) : 0;
-      this.stack.push({ kind: 'pod', ns: req.ns, pod: req.pod, container: req.container, cwd: info.def && info.def.kind === 'debian' ? '/' : '/', uid, rm: req.rm, run: req.type === 'exec' && req.rm !== undefined });
+      this.stack.push({ kind: 'pod', ns: req.ns, pod: req.pod, container: req.container, cwd: info.def && info.def.kind === 'debian' ? '/' : '/', uid, rm: req.rm, run: req.type === 'exec' && req.rm !== undefined, vi: !!(info.def && info.def.kind === 'busybox') });
     }
     podLine(line, res, out, err) {
       const f = this.frame;
@@ -1149,7 +1149,8 @@
         err(RU('(вы внутри контейнера ') + f.pod + RU(' — выйдите командой exit, чтобы вернуться на узел)\n'));
         return;
       }
-      const r = c.execIn(pod, f.container, [], { shell: true, script: line, cwd: f.cwd });
+      // vi в busybox/alpine открывает редактор (BusyBox vi) — как интерактивная программа на узле
+      const r = c.execIn(pod, f.container, [], { shell: true, script: line, cwd: f.cwd, interactive: (req) => (res.interactive = req) });
       out(r.out);
       err(r.err);
       if (r.cwd) f.cwd = r.cwd;
@@ -1174,7 +1175,7 @@
       };
       let opts = [];
       const isK = words[0] === 'kubectl' || (words[0] && f.aliases && f.aliases[words[0]] === 'kubectl');
-      if (!words.length) opts = f.kind === 'host' ? HOST_CMDS.concat(Object.keys(f.aliases || {})) : ['ls', 'cat', 'echo', 'env', 'wget', 'nslookup', 'ps', 'exit', 'id', 'whoami', 'hostname'];
+      if (!words.length) opts = f.kind === 'host' ? HOST_CMDS.concat(Object.keys(f.aliases || {})) : ['ls', 'cat', 'echo', 'env', 'wget', 'nslookup', 'ps', 'exit', 'id', 'whoami', 'hostname'].concat(f.vi ? ['vi'] : []);
       else if (isK) {
         const args = words.slice(1);
         const prev = words[words.length - 1];

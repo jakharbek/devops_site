@@ -45,7 +45,7 @@
 │       └── analytics.js                      # GA4: GA_ID; только на devops.javharbek.uz, без рекламных cookie
 ├── sitemap.xml, robots.txt, site.webmanifest
 ├── tools/                                    # new_lesson.mjs, sitemap.mjs, images.mjs, qa.mjs, qa_assistant.mjs, serve.py, cert.mjs + cert/*.mjs
-├── tests/js/                                 # node --test: программа, переводы, ссылки, карта сайта, аналитика, главная, эмулятор (lab.test.js, lab-i18n.test.js), наставник
+├── tests/js/                                 # node --test: программа, переводы, ссылки, карта сайта, аналитика, главная, эмулятор (lab.test.js, lab-i18n.test.js, vim.test.js, busyvi.test.js), наставник
 └── .github/workflows/                        # pages.yml — публикация из main; ci.yml — проверка pull request
 ```
 
@@ -118,7 +118,7 @@ makefile…) плюс `dockerfile` и `nginx` (подключает `boot.js`). 
   (`kubectl kustomize`, `apply/get/delete -k`: базы и оверлеи, префиксы, метки, образы, генераторы с хешем, патчи SMP и
   JSON6902) → `helm` (Helm v4.2: учебный репозиторий `https://charts.lab.local` с чартами nginx и redis, релизы в
   Secret `sh.helm.release.v1.*`, install/upgrade/rollback/uninstall, template, pull, values) → `kubectl` (в том числе
-  `diff` с кодом выхода 1 при отличиях) → `vim` (модальный редактор `K.Vim`, ниже) → `term` (оболочка узла, ssh, systemctl,
+  `diff` с кодом выхода 1 при отличиях) → `vim` (модальный редактор `K.Vim`, ниже) → `busyvi` (BusyBox vi `K.BusyVi`, ниже) → `term` (оболочка узла, ssh, systemctl,
   journalctl, crictl, etcdctl, kubeadm с токенами, helm, jq/yq, diff, vim/nano, оболочка в контейнере, Tab) → `tasks` →
   `gen` (задачи от ИИ и проверка ИИ, ниже). Новый модуль — в этот порядок, в `lab/index.html`, `en/lab/`, `uz/lab/`,
   `tests/js/lab.test.js`, `tests/js/lab-i18n.test.js` и `tools/cert.mjs`.
@@ -157,6 +157,19 @@ makefile…) плюс `dockerfile` и `nginx` (подключает `boot.js`). 
   повторным открытием с комментариями. Клавиши ловит скрытое `.vim-in` (IME, телефон: событие `input`); Alt+… и Cmd+…
   остаются странице и браузеру; Ctrl+W/T/N браузер не отдаёт — для них кнопка «Ctrl» на панели клавиш. Наставник видит
   буфер, режим и курсор. Проверка: `node --test tests/js/vim.test.js` (поведение, сверенное с Vim) и шаг vim в `qa.mjs`.
+* **BusyBox vi** (`engine/busyvi.js` — `K.BusyVi`): `vi` внутри контейнеров на BusyBox (busybox, alpine, curlimages/curl,
+  polinux/stress — `kind: 'busybox'` в `K.IMAGES`). Построчный перенос `editors/vi.c` BusyBox 1.36.1 со сборкой по
+  умолчанию: поиск и `:s` — буквальные (без FEATURE_VI_REGEX_SEARCH), байты не ASCII — точками, undo-очередь, `.`, метки,
+  регистры, `:set ai ic ts sw ro`, `-c`, `$EXINIT`/`~/.exrc`, сообщения и «[Hit return to continue]» — как в vi.c.
+  Код — сопрограмма-генератор (ввод `readit` ждёт клавишу), вывод — виртуальный терминал VT100 (`VT`: ESC[7m, ESC[K/J/H,
+  перенос, прокрутка, звонок `bells`); `screen()` отдаёт строки с классами `rev`/`cur`. Терминал как у libbb (raw, Enter = CR,
+  ^C — SIGINT в цикл правки, ^S доходит до vi). Версия — `C.busyboxVersion(образ)`: busybox:1.36*, alpine:3.20 и прочие — 1.36.1,
+  другие busybox и alpine — 1.37.0 (отличие — завершающий перевод строки при чтении). Запуск — `C.viIn` в `runtime.js`:
+  ключи как у getopt (`-c -R -H`, неверный — usage и код 1), без `-it` — «vi: can't read user input»; ввод-вывод — файловая
+  система контейнера, `:!` — через `execIn`. На узлах `vi` — это vim (как vim.basic в Ubuntu 24.04). Интерфейс — то же окно
+  `.lab-vim` (`req.editor === 'busybox'`), заголовок «vi (BusyBox X)», шпаргалка — `cheat()`. API: `key`, `feed`, `paste`,
+  `ex`, `setSize`, `mode`, `status`, `text()`, `summary()`, `closed`. Проверка: `node --test tests/js/busyvi.test.js` и шаг
+  BusyBox vi в `qa.mjs`.
 * **Пробный экзамен** (`lab.js`, `examStart/examGo/examFinish`): набор — `K.tasks.exam(track, seed)` (CKA — 8 задач,
   CKS — 6; разные главы, хотя бы одна сложная; время — сумма оценок × 1,25, кратно 5 мин), у каждого вопроса свой
   кластер (переход сохраняет его, как смена контекста). Подсказок, решений, «Проверить» и карты кластера нет; итог —

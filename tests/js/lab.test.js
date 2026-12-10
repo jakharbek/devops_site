@@ -5,7 +5,7 @@ const assert = require('node:assert/strict');
 const path = require('node:path');
 const { ROOT, read, exists } = require('../helpers.cjs');
 
-const ENGINE = ['i18n', 'util', 'yaml', 'jq', 'schema', 'sh', 'cluster', 'runtime', 'gateway', 'printers', 'kustomize', 'helm', 'kubectl', 'vim', 'term', 'tasks', 'gen'];
+const ENGINE = ['i18n', 'util', 'yaml', 'jq', 'schema', 'sh', 'cluster', 'runtime', 'gateway', 'printers', 'kustomize', 'helm', 'kubectl', 'vim', 'busyvi', 'term', 'tasks', 'gen'];
 delete globalThis.DV;
 for (const f of ENGINE) require(path.join(ROOT, 'lab/engine', f + '.js'));
 const K = globalThis.DV.k8s;
@@ -421,6 +421,39 @@ test('vim в терминале: настоящий K.Vim пишет на узе
   assert.match(run('vim /etc'), /каталоги/);
   assert.equal(t.exec('vim -R web.yaml').interactive.readonly, true);
   assert.equal(t.exec('view web.yaml').interactive.readonly, true);
+});
+
+test('BusyBox vi в контейнере: kubectl exec -it … -- sh, затем vi пишет в файловую систему контейнера', () => {
+  const { run, t, c } = shell();
+  run('kubectl run bb --image=busybox:1.36 -- sleep 3600');
+  run('kubectl run al --image=alpine:3.21 -- sleep 3600');
+  run('kubectl run ng --image=nginx:1.27');
+  c.tick(30);
+  const sh = t.exec('kubectl exec -it bb -- sh');
+  assert.ok(sh.interactive, 'оболочка контейнера');
+  t.enterPod(sh.interactive);
+  assert.ok(JSON.stringify(t.complete('')).includes('"vi"'), 'Tab в контейнере busybox предлагает vi');
+  const q = t.exec('vi /tmp/a.txt').interactive;
+  assert.equal(q.editor, 'busybox');
+  assert.equal(q.version, '1.36.1');
+  const v = new K.BusyVi({ files: q.files, io: q.io, rows: 10, cols: 50, version: q.version });
+  v.feed('ihello from busybox<Esc>:w<CR>');
+  assert.match(v.status, /^'\/tmp\/a\.txt' 1L, 19C$/);
+  v.feed(':!cat /tmp/a.txt<CR>');
+  assert.match(v.text(), /hello from busybox\n\[Hit return to continue\]/, ':! идёт через оболочку контейнера');
+  v.feed('<CR>:q<CR>');
+  assert.deepEqual(v.closed, { code: 0 });
+  assert.equal(run('cat /tmp/a.txt'), 'hello from busybox\n');
+  assert.match(run('vi -h'), /^BusyBox v1\.36\.1 .*\n\nUsage: vi \[-c CMD\] \[-R\] \[-H\] \[FILE\]\.\.\./);
+  assert.match(run('vi -x'), /^vi: invalid option -- 'x'\n/);
+  run('exit');
+  assert.equal(run('cat /tmp/a.txt').includes('hello'), false, 'файл остался в контейнере, не на узле');
+  // alpine 3.21 — BusyBox 1.37; в nginx vi нет; без -it — нет терминала
+  assert.equal(t.exec('kubectl exec -it al -- vi /etc/hosts').interactive.version, '1.37.0');
+  assert.match(run('kubectl exec -it ng -- vi /etc/hosts'), /exec: "vi": executable file not found in \$PATH/);
+  assert.match(run('kubectl exec bb -- vi /etc/hosts'), /^vi: can't read user input\n[^]*command terminated with exit code 1\n$/);
+  // на узле vi — это vim (как vim.basic в Ubuntu)
+  assert.equal(t.exec('vi x.txt').interactive.editor, 'vim');
 });
 
 test('kubectl edit открывает vim ($KUBE_EDITOR / $EDITOR — nano), временный файл только в памяти', () => {

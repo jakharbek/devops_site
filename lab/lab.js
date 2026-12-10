@@ -522,11 +522,16 @@
     doc.documentElement.classList.add('lab-editing');
     vimCell = null;
     const size = vimFit(null);
-    const v = new K.Vim({ path: edit ? req.path : req.name != null ? req.name : req.path, text: req.text, isNew: req.isNew, io, rows: size.rows, cols: size.cols, line: req.line, readonly: req.readonly, now: () => Date.now() });
-    for (const c of req.cmds || []) v.ex(c);
+    // vi в контейнере busybox/alpine — BusyBox vi (свой движок, тот же экран); на узлах и в kubectl edit — vim
+    const busy = req.editor === 'busybox' && K.BusyVi;
+    const v = busy
+      ? new K.BusyVi({ files: req.files, io, rows: size.rows, cols: size.cols, readonly: req.readonly, cmds: req.cmds, version: req.version })
+      : new K.Vim({ path: edit ? req.path : req.name != null ? req.name : req.path, text: req.text, isNew: req.isNew, io, rows: size.rows, cols: size.cols, line: req.line, readonly: req.readonly, now: () => Date.now() });
+    if (!busy) for (const c of req.cmds || []) v.ex(c);
     if (!editor || !editor.vim) editor = { vim: true, req, io, v, base: req.text, reopened: false, lastErr: '' };
     else Object.assign(editor, { v, base: req.text });
-    E.vimName.textContent = (edit ? 'kubectl edit — ' : 'vim — ') + v.title();
+    E.vimName.textContent = vimPrefix(editor) + v.title();
+    vimBells = v.bells || 0;
     if (!vimRO && root.ResizeObserver) {
       vimRO = new root.ResizeObserver(() => {
         if (editor && editor.vim && !E.vim.hidden) {
@@ -540,6 +545,11 @@
     vimFocus();
     DV.bus.emit('appstate');
   }
+  /** Заголовок окна: какая программа открыта. */
+  function vimPrefix(ed) {
+    return ed.req.type === 'edit' ? 'kubectl edit — ' : ed.v.kind === 'busybox' ? 'vi (BusyBox ' + ed.v.version + ') — ' : 'vim — ';
+  }
+  let vimBells = 0;
   function vimFocus() {
     E.vimIn.focus({ preventScroll: true });
   }
@@ -560,7 +570,14 @@
       return el;
     });
     E.vimScreen.replaceChildren(...rows);
-    E.vimName.textContent = (ed.req.type === 'edit' ? 'kubectl edit — ' : 'vim — ') + v.title();
+    E.vimName.textContent = vimPrefix(ed) + v.title();
+    if ((v.bells || 0) !== vimBells) {
+      // звонок терминала (BEL): экран коротко мигает
+      vimBells = v.bells;
+      E.vimScreen.classList.remove('bell');
+      void E.vimScreen.offsetWidth;
+      E.vimScreen.classList.add('bell');
+    }
     E.vimMode.textContent = v.modeLabel() || (s.mode === 'cmdline' ? RU('-- КОМАНДА --') : RU('-- ОБЫЧНЫЙ --'));
     // скрытое поле — у курсора: окно IME и экранная клавиатура появляются там, где пишут
     const cur = E.vimScreen.querySelector('.v-cur');
@@ -630,9 +647,11 @@
     if (!ed || !ed.vim) return;
     const v = ed.v;
     const writes = v.writes;
-    for (let i = 0; i < 3 && v.mode !== 'normal' && !v.closed; i++) v.key('<Esc>');
-    if (v.mode === 'more') v.key('<CR>');
-    v.ex(cmd);
+    if (v.kind !== 'busybox') {
+      for (let i = 0; i < 3 && v.mode !== 'normal' && !v.closed; i++) v.key('<Esc>');
+      if (v.mode === 'more') v.key('<CR>');
+    }
+    v.ex(cmd); // BusyBox vi сам выходит из вставки и строки ввода: Esc там выполнил бы набранную команду
     vimAfter(v, writes);
     if (editor) vimFocus();
   }
@@ -2523,7 +2542,12 @@
           vbtn(':w', RU('Сохранить (:w)'), () => vimEx('w')),
           vbtn(':wq', RU('Сохранить и выйти (:wq)'), () => vimEx('wq')),
           vbtn(':q!', RU('Выйти без сохранения (:q!)'), () => vimEx('q!')),
-          vbtn(RU('Шпаргалка'), RU('Команды vim (:help)'), () => vimEx('help')),
+          vbtn(RU('Шпаргалка'), RU('Команды vim (:help)'), () => {
+            if (editor && editor.vim && editor.v.cheat) {
+              editor.v.cheat(); // у BusyBox vi нет :help — шпаргалка эмулятора поверх экрана
+              vimDraw();
+            } else vimEx('help');
+          }),
           // наставник видит файл, режим и курсор — спросить можно, не выходя из vim
           vbtn(RU('Спросить ИИ'), RU('ИИ-наставник видит этот файл (Alt+I)'), () => DV.assistant && DV.assistant.open(null)))),
       E.vimScreen, E.vimIn, vkeys);
@@ -2712,10 +2736,11 @@
       if (body.length > CTX_EDITOR) body = body.slice(0, CTX_EDITOR) + '\n…';
       const dirty = editor.vim ? editor.v.modified : (E.edText ? E.edText.value : editor.text) !== editor.base;
       const path = editor.vim ? editor.v.path || '[No Name]' : editor.req.path;
-      lines.push('', RU('Сейчас открыт редактор (') + (editor.req.type === 'edit' ? 'kubectl edit' : editor.nano ? 'nano' : 'vim') + '): ' + path + (editor.req.isNew ? RU(' (новый файл)') : '') + (dirty ? RU(', есть несохранённые изменения') : '') + RU('. Текст в редакторе:'), '```', body.replace(/\s+$/, ''), '```');
+      lines.push('', RU('Сейчас открыт редактор (') + (editor.req.type === 'edit' ? 'kubectl edit' : editor.nano ? 'nano' : editor.vim && editor.v.kind === 'busybox' ? 'vi (BusyBox)' : 'vim') + '): ' + path + (editor.req.isNew ? RU(' (новый файл)') : '') + (dirty ? RU(', есть несохранённые изменения') : '') + RU('. Текст в редакторе:'), '```', body.replace(/\s+$/, ''), '```');
       if (editor.vim) {
         const sm = editor.v.summary();
-        lines.push(RU('Это настоящий модальный vim: режим ') + sm.mode + RU(', курсор — строка ') + sm.line + RU(', столбец ') + sm.col + RU(', тип файла ') + (sm.ft || '—') + RU('. Советуйте клавиши и команды vim (Esc, i, dd, :wq…).'));
+        if (sm.kind === 'busybox') lines.push(RU('Это BusyBox vi внутри контейнера (не vim: нет визуального режима, :help, подсветки, окон, текстовых объектов; поиск и :s — без регулярных выражений): режим ') + sm.mode + RU(', курсор — строка ') + sm.line + RU(', столбец ') + sm.col + RU('. Советуйте только команды классического vi (Esc, i, dd, yy, p, u, /, :w, :wq, :q!).'));
+        else lines.push(RU('Это настоящий модальный vim: режим ') + sm.mode + RU(', курсор — строка ') + sm.line + RU(', столбец ') + sm.col + RU(', тип файла ') + (sm.ft || '—') + RU('. Советуйте клавиши и команды vim (Esc, i, dd, :wq…).'));
       }
       summary.push(RU('файл в редакторе'));
     }

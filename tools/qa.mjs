@@ -206,6 +206,32 @@ for (const pg of pages) {
           await page.fill('.term-in', 'cat qa.yaml');
           await page.press('.term-in', 'Enter');
           if (!(await page.textContent('.term-out')).includes('kind: Pod\nmetadata:\n  name: web\n')) report(pg, theme, width, 'эмулятор: vim записал не то: ожидался YAML с отступом и заменой');
+          // BusyBox vi в контейнере: kubectl exec -it … -- sh, vi, вставка, :wq, файл в контейнере
+          for (const line of ['kubectl run bb --image=busybox:1.36 -- sleep 3600', 'kubectl wait --for=condition=Ready pod/bb', 'kubectl exec -it bb -- sh', 'vi /tmp/q.txt']) {
+            await page.fill('.term-in', line);
+            await page.press('.term-in', 'Enter');
+          }
+          if (!(await page.waitForSelector('.lab-vim:not([hidden])', { timeout: 4000 }).catch(() => null))) report(pg, theme, width, 'эмулятор: BusyBox vi не открылся в контейнере');
+          else {
+            if (!/BusyBox 1\.36\.1/.test(await page.textContent('.lab-vim'))) report(pg, theme, width, 'эмулятор: в заголовке нет «BusyBox 1.36.1»');
+            await page.keyboard.type('ihello busybox');
+            await page.keyboard.press('Escape');
+            if (!/- \/tmp\/q\.txt \[Modified\] 1\/1 100%/.test(await page.textContent('.vim-screen'))) report(pg, theme, width, 'эмулятор: строка статуса BusyBox vi не та');
+            await page.keyboard.type('ZX');
+            await page.keyboard.type(':nosuch');
+            await page.keyboard.press('Enter');
+            if (!(await page.$('.vim-screen .v-rev'))) report(pg, theme, width, 'эмулятор: сообщение об ошибке BusyBox vi не инверсное');
+            await cyr('BusyBox vi');
+            if (shots) await page.screenshot({ path: path.join(shots, 'busyvi-' + pg.lang + '-' + theme + '-' + width + '.png') });
+            await page.keyboard.type(':wq');
+            await page.keyboard.press('Enter');
+            if (await page.isVisible('.lab-vim')) report(pg, theme, width, 'эмулятор: BusyBox vi не закрылся после :wq');
+          }
+          await page.fill('.term-in', 'cat /tmp/q.txt');
+          await page.press('.term-in', 'Enter');
+          if (!(await page.textContent('.term-out')).includes('hello busybox\n')) report(pg, theme, width, 'эмулятор: BusyBox vi не записал файл в контейнере');
+          await page.fill('.term-in', 'exit');
+          await page.press('.term-in', 'Enter');
           await page.fill('.term-in', 'cat /root/qa.txt');
           await page.press('.term-in', 'Enter');
           // Ctrl+R — обратный поиск по истории
