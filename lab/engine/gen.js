@@ -257,6 +257,8 @@
 
   /** Признаки, что команда эмулятору не по силам. */
   const UNSUPPORTED = /command not found|эмулятор:|не поддерживается|not supported in this emulator|unknown command/;
+  /** Ошибка в выводе команды поломки (systemctl пишет «Removed …» в stderr — это не ошибка). */
+  const SETUP_ERR = /error|Error|ERROR|not found|No such file|invalid|Invalid|denied|forbidden|cannot|can't|failed|Failed|refused|syntax/;
 
   /**
    * Прогнать задачу в чистом кластере: {ok, errors, log}.
@@ -272,7 +274,7 @@
       const r = run(term, line);
       log.push('setup$ ' + clip(line, 300) + '\n' + clip(r.out + r.err, 600));
       if (r.interactive) errors.push('setup[' + i + '] открывает интерактивный режим или редактор — нужны неинтерактивные команды');
-      else if (r.err.trim() && !/^Warning:/m.test(r.err.trim())) errors.push('setup[' + i + '] («' + clip(line.split('\n')[0], 80) + '») выдал ошибку: ' + clip(r.err.trim(), 300));
+      else if (SETUP_ERR.test(r.err) || UNSUPPORTED.test(r.err + r.out)) errors.push('setup[' + i + '] («' + clip(line.split('\n')[0], 80) + '») выдал ошибку: ' + clip(r.err.trim(), 300));
       c.tick(2);
     });
     c.tick(20);

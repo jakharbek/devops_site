@@ -230,7 +230,15 @@ for (const pg of pages) {
           await page.waitForFunction(() => DV.app.orders.length === 1 && !document.querySelector('.lab-obusy'), null, { timeout: 30000 }).catch(() => null);
           const got = await page.evaluate(() => (DV.app.orders[0] ? DV.app.orders[0].items.length : 0));
           if (got !== 1) report(pg, theme, width, 'эмулятор: из двух задач ИИ (одна неверная) принято ' + got + ', а нужно 1');
+          if ((await page.locator('.lab-obatch-new .lab-task').count()) !== got) report(pg, theme, width, 'эмулятор: итог заказа не показан строками задач');
           if (shots) await page.screenshot({ path: path.join(shots, pg.id + '-order-' + theme + '-' + width + '.png') });
+          // список: вкладка «Заказанные у ИИ» выбрана после заказа и показывает заказ; «Встроенные» — все встроенные
+          await page.evaluate(() => DV.app.openTask(null));
+          if (mobile) await page.click('.lab-switch [data-v="task"]');
+          if (!(await page.$('.lab-src [data-source="ordered"][aria-selected="true"]')) || (await page.locator('.lab-orders .lab-task').count()) !== got) report(pg, theme, width, 'эмулятор: вкладка «Заказанные у ИИ» не показывает заказ');
+          if (shots) await page.screenshot({ path: path.join(shots, pg.id + '-ordered-' + theme + '-' + width + '.png') });
+          await page.click('.lab-src [data-source="builtin"]');
+          if ((await page.locator('.lab-task').count()) !== (await page.evaluate(() => DV.k8s.tasks.list.length))) report(pg, theme, width, 'эмулятор: вкладка «Встроенные» показывает не все задачи');
           const aiId = await page.evaluate(() => DV.app.orders[0] && DV.app.orders[0].items[0].id);
           if (aiId) {
             await page.evaluate((id) => { DV.app.openTask(id); DV.app.start(id); for (const l of DV.k8s.gen.EXAMPLE.solution) DV.app.submit(l); }, aiId);
@@ -243,7 +251,7 @@ for (const pg of pages) {
             if ((await page.$('.lab-aiv')) || (await page.locator('.lab-crit li.ok').count()) !== 3) report(pg, theme, width, 'эмулятор: режим «Только эмулятор» не проверил задачу сам');
             if (shots) await page.screenshot({ path: path.join(shots, pg.id + '-aicheck-' + theme + '-' + width + '.png') });
           }
-          await page.evaluate(() => { localStorage.removeItem('dv:lab:orders'); localStorage.removeItem('dv:lab:checkmode'); });
+          await page.evaluate(() => { localStorage.removeItem('dv:lab:orders'); localStorage.removeItem('dv:lab:checkmode'); localStorage.removeItem('dv:lab:list'); });
         }
         if (r.quiz) {
           await page.click('.quiz .quiz-opt');

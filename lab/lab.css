@@ -28,6 +28,26 @@
 .lab-free svg { width: 22px; height: 22px; flex: none; color: var(--accent); }
 .lab-free b { display: block; font-size: 15px; font-weight: 600; }
 .lab-free small { display: block; margin-top: 2px; font-size: 13px; color: var(--fg3); }
+.lab-src { display: grid; grid-template-columns: 1fr 1fr; margin: 0 0 16px; border-bottom: 1px solid var(--line); }
+.lab-src button { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; column-gap: 10px; padding: 10px 4px 12px; border: 0; background: none; color: var(--fg3); text-align: left; cursor: pointer; box-shadow: inset 0 -2px 0 transparent; transition: color .2s, box-shadow .2s; }
+.lab-src button:hover { color: var(--fg); }
+.lab-src button[aria-selected="true"] { color: var(--fg); box-shadow: inset 0 -2px 0 var(--accent); }
+.lab-src b { font-size: 15px; font-weight: 600; }
+.lab-src small { grid-column: 1; font-size: 12.5px; color: var(--fg4); }
+.lab-src .n { grid-column: 2; grid-row: 1 / span 2; min-width: 28px; padding: 3px 8px; border-radius: 4px; background: var(--bg2); font-size: 13px; font-weight: 500; text-align: center; color: var(--fg2); }
+.lab-src button[aria-selected="true"] .n { background: var(--pb); color: var(--pf); }
+.lab-src button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.lab-filter button:disabled { opacity: .45; cursor: default; }
+.lab-empty { margin-top: 20px; padding: 18px; border-radius: 4px; background: var(--bg2); font-size: 14px; line-height: 1.6; color: var(--fg2); }
+.lab-empty b { display: block; color: var(--fg); font-weight: 600; }
+.lab-empty p { margin: 4px 0 0; }
+.lab-empty .lab-actions { margin: 14px 0 0; }
+.lab-obatch + .lab-obatch { margin-top: 18px; }
+.lab-otag { display: inline-block; margin-right: 8px; padding: 1px 6px; border-radius: 4px; background: var(--accent-soft); color: var(--accent); font-size: 11.5px; font-weight: 600; letter-spacing: .02em; }
+.lab-otag.bank { background: var(--bg3); color: var(--fg2); }
+.lab-obatch-new { margin-top: 14px; }
+.lab-obatch-new .lab-ohead { margin-top: 0; }
+.lab-omsg .lab-obatch-new .lab-actions { margin: 14px 0 0; }
 .lab-listhead { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 16px; margin-bottom: 8px; }
 .lab-filter { display: flex; flex-wrap: wrap; gap: 6px; }
 .lab-filter button { height: 32px; padding: 0 12px; border: 0; border-radius: 4px; background: var(--bg2); color: var(--fg2); font-size: 13px; font-weight: 500; cursor: pointer; }

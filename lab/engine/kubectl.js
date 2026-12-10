@@ -206,7 +206,12 @@
         if (GVAL.test(argv[i]) && i + 1 < argv.length) pre.push(argv[++i]);
         i++;
       }
-      if (pre.length && i < argv.length) argv = [argv[i]].concat(argv.slice(i + 1), pre);
+      if (pre.length && i < argv.length) {
+        // флаги — в конец, но до «--»: всё после него — команда контейнера (exec, run)
+        const rest = argv.slice(i + 1);
+        const dd = rest.indexOf('--');
+        argv = dd < 0 ? [argv[i]].concat(rest, pre) : [argv[i]].concat(rest.slice(0, dd), pre, rest.slice(dd));
+      }
     }
     const cmd = argv[0];
     let user = null;

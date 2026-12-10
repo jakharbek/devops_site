@@ -521,10 +521,44 @@
     else box.appendChild(taskList());
   }
 
-  let filter = 'all';
+  /* Список: источник (встроенные | заказанные у ИИ) и направление; выбор помнится между визитами. */
+  const LIST_KEY = 'lab:list';
+  const listPref = (() => {
+    const v = DV.storage.get(LIST_KEY, {}) || {};
+    return {
+      source: v.source === 'ordered' ? 'ordered' : 'builtin',
+      filter: ['all', 'cka', 'cks', 'practice'].includes(v.filter) ? v.filter : 'all',
+    };
+  })();
+  function setList(patch) {
+    Object.assign(listPref, patch);
+    DV.storage.set(LIST_KEY, listPref);
+    renderTask();
+  }
+  /** Направление задачи в списке: DevOps-задачи от ИИ — вместе с «Практикой». */
+  const trackOf = (t) => (t.track === 'cka' || t.track === 'cks' ? t.track : 'practice');
+  /** Задачи всех заказов (без повторов; встроенные из подборки — тоже). */
+  function orderedTasks() {
+    const seen = new Set();
+    const list = [];
+    for (const o of orders) for (const it of o.items) {
+      const t = byId(it.id || it.ref);
+      if (t && !seen.has(t.id)) { seen.add(t.id); list.push(t); }
+    }
+    return list;
+  }
+  /** Строка задачи — одна и та же в списке, в заказах и в итоге заказа. */
+  function taskRow(t, d, note) {
+    const st = cur.task === t.id ? 'cur' : d[t.id] ? 'ok' : '';
+    const where = t.ai ? (t.topic ? clipText(t.topic, 48) : 'от ИИ') : t.track === 'practice' ? 'Практика' : TRACK[t.track] + ' · гл. ' + t.chapter;
+    return H('li', null, H('button', { type: 'button', class: 'lab-task' + (st ? ' ' + st : ''), 'data-id': t.id, onclick: () => openTask(t.id) },
+      H('span', { class: 'mark', 'aria-hidden': 'true' }, st === 'ok' ? DV.ui.icon('check') : null),
+      H('span', { class: 'txt' }, H('b', null, t.title), H('small', null, where + ' · ~' + t.minutes + ' мин' + (st === 'cur' ? ' · идёт' : st === 'ok' ? ' · решена' : '') + (note ? ' · ' + note : ''))),
+      stars(t.level)));
+  }
+
   function taskList() {
     const d = done();
-    const solved = TASKS.filter((t) => d[t.id]).length;
     const wrap = H('div', { class: 'lab-list' });
     wrap.appendChild(H('div', { class: 'lab-intro' },
       H('span', { class: 'kicker' }, 'Эмулятор Kubernetes ' + K.K8S_VERSION),
@@ -540,25 +574,44 @@
     wrap.appendChild(H('button', { type: 'button', class: 'lab-free lab-exbtn', onclick: () => openTask('__order') },
       DV.ui.icon('order'),
       H('span', null, H('b', null, 'Заказать задачи у ИИ'), H('small', null, ord.busy ? 'Идёт заказ: ' + ord.step : 'CKA, CKS или DevOps: темы, сложность, количество и ваши пожелания'))));
-    const bar = H('div', { class: 'lab-filter', role: 'group', 'aria-label': 'Набор задач' });
-    for (const [k, label] of [['all', 'Все'], ['cka', 'CKA'], ['cks', 'CKS'], ['practice', 'Практика']]) {
-      const n = k === 'all' ? TASKS.length : TASKS.filter((t) => t.track === k).length;
-      bar.appendChild(H('button', { type: 'button', 'aria-pressed': String(filter === k), onclick: () => { filter = k; renderTask(); } }, label, H('span', null, n)));
+
+    const ordered = orderedTasks();
+    const { source, filter } = listPref;
+    const pool = source === 'ordered' ? ordered : TASKS;
+    // источник: вкладки над направлениями
+    const src = H('div', { class: 'lab-src', role: 'tablist', 'aria-label': 'Источник задач' });
+    for (const [k, label, n] of [['builtin', 'Встроенные', TASKS.length], ['ordered', 'Заказанные у ИИ', ordered.length]]) {
+      const on = source === k;
+      const solvedK = (k === 'ordered' ? ordered : TASKS).filter((t) => d[t.id]).length;
+      src.appendChild(H('button', { type: 'button', role: 'tab', 'aria-selected': String(on), tabindex: on ? '0' : '-1', 'data-source': k,
+        onclick: () => setList({ source: k }),
+        onkeydown: (e) => { if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') { e.preventDefault(); setList({ source: k === 'builtin' ? 'ordered' : 'builtin' }); const b = document.querySelector('.lab-src [aria-selected="true"]'); if (b) b.focus(); } } },
+        H('b', null, label), H('small', null, n ? solvedK + ' из ' + n + ' решено' : 'пока нет'), H('span', { class: 'n' }, n)));
     }
-    wrap.appendChild(H('div', { class: 'lab-listhead' }, bar, H('span', { class: 'lab-score' }, 'Решено ', H('b', null, solved), ' из ', TASKS.length)));
-    const os = ordersSection(d, filter);
-    if (os) wrap.appendChild(os);
+    wrap.appendChild(src);
+    // направления внутри источника
+    const bar = H('div', { class: 'lab-filter', role: 'group', 'aria-label': 'Направление' });
+    for (const [k, label] of [['all', 'Все'], ['cka', 'CKA'], ['cks', 'CKS'], ['practice', source === 'ordered' ? 'DevOps' : 'Практика']]) {
+      const n = k === 'all' ? pool.length : pool.filter((t) => trackOf(t) === k).length;
+      bar.appendChild(H('button', { type: 'button', 'aria-pressed': String(filter === k), disabled: k !== 'all' && !n && filter !== k, onclick: () => setList({ filter: k }) }, label, H('span', null, n)));
+    }
+    const shown = pool.filter((t) => filter === 'all' || trackOf(t) === filter);
+    wrap.appendChild(H('div', { class: 'lab-listhead' }, bar, H('span', { class: 'lab-score' }, 'Решено ', H('b', null, shown.filter((t) => d[t.id]).length), ' из ', shown.length)));
+
+    if (source === 'ordered') {
+      const os = ordersSection(d, filter);
+      if (os) wrap.appendChild(os);
+      else wrap.appendChild(H('div', { class: 'lab-empty' },
+        H('b', null, orders.length ? 'В этом направлении заказанных задач нет' : 'Заказанных задач пока нет'),
+        H('p', null, 'ИИ составит задачи под выбранные темы, сложность и ваши пожелания, а эмулятор проверит каждую, прежде чем показать. Без ИИ можно подобрать задачи из встроенного набора.'),
+        H('div', { class: 'lab-actions' }, DV.ui.button('Заказать задачи у ИИ', { kind: 'primary', small: true, onclick: () => openTask('__order') }),
+          orders.length ? DV.ui.button('Все направления', { small: true, onclick: () => setList({ filter: 'all' }) }) : null)));
+      return wrap;
+    }
     for (const tr of ['cka', 'cks', 'practice']) {
       if (filter !== 'all' && filter !== tr) continue;
-      const items = TASKS.filter((t) => t.track === tr);
       const ul = H('ul', { class: 'lab-tasks' });
-      for (const t of items) {
-        const st = cur.task === t.id ? 'cur' : d[t.id] ? 'ok' : '';
-        ul.appendChild(H('li', null, H('button', { type: 'button', class: 'lab-task' + (st ? ' ' + st : ''), onclick: () => openTask(t.id) },
-          H('span', { class: 'mark', 'aria-hidden': 'true' }, st === 'ok' ? DV.ui.icon('check') : null),
-          H('span', { class: 'txt' }, H('b', null, t.title), H('small', null, (t.track === 'practice' ? 'Практика' : TRACK[t.track] + ' · гл. ' + t.chapter) + ' · ~' + t.minutes + ' мин' + (st === 'cur' ? ' · идёт' : st === 'ok' ? ' · решена' : ''))),
-          stars(t.level))));
-      }
+      for (const t of TASKS.filter((x) => x.track === tr)) ul.appendChild(taskRow(t, d));
       wrap.appendChild(H('section', { class: 'lab-group' }, H('h2', null, TRACK_LONG[tr]), ul));
     }
     return wrap;
@@ -750,8 +803,21 @@
   const G = K.gen;
   let orders = [];
   const AI = new Map(); // id → задача из заказа (K.gen.compile)
-  const ord = { busy: false, abort: null, t0: 0, step: '', msg: null, edited: false };
-  const form = Object.assign({ track: 'cka', topics: [], level: 2, count: 3, note: '', prompt: '' }, DV.storage.get(ORDER_KEY, {}) || {});
+  // форма из хранилища — недоверенные данные: каждое поле проверяется
+  const form = (() => {
+    const f = DV.storage.get(ORDER_KEY, {}) || {};
+    const track = K.gen.TRACKS[f.track] ? f.track : 'cka';
+    const ids = K.gen.TRACKS[track].topics.map((x) => x[0]);
+    return {
+      track,
+      topics: Array.isArray(f.topics) ? f.topics.filter((x) => ids.includes(x)) : [],
+      level: [1, 2, 3].includes(f.level) ? f.level : 2,
+      count: [1, 2, 3, 4, 5].includes(f.count) ? f.count : 3,
+      note: typeof f.note === 'string' ? f.note.slice(0, 1500) : '',
+      prompt: typeof f.prompt === 'string' ? f.prompt.slice(0, 4000) : '',
+    };
+  })();
+  const ord = { busy: false, abort: null, t0: 0, step: '', msg: null, edited: !!form.prompt };
 
   function loadOrders() {
     const raw = DV.storage.get(ORDERS_KEY, []);
@@ -859,7 +925,7 @@
     const kids = [H('b', null, m.title)];
     if (m.text) kids.push(H('p', null, m.text));
     if (m.list && m.list.length) {
-      kids.push(H('ul', { class: 'lab-olist' }, m.list.map((x) => H('li', null, x.id && byId(x.id) ? H('button', { type: 'button', class: 'lab-link', onclick: () => openTask(x.id) }, x.title) : H('span', null, x.title), x.note ? H('small', null, x.note) : null))));
+      kids.push(H('ul', { class: 'lab-olist' }, m.list.map((x) => H('li', null, H('span', null, x.title), x.note ? H('small', null, x.note) : null))));
     }
     if (m.offline) {
       kids.push(H('div', { class: 'lab-actions' },
@@ -867,6 +933,14 @@
         DV.ui.button('Подобрать из встроенных', { small: true, kind: 'primary', onclick: () => orderBank() })));
     }
     box.appendChild(H('div', { class: 'lab-omsg-box ' + (m.kind || '') }, kids));
+    // готовый заказ — теми же строками, что и в списке «Заказанные у ИИ»
+    const o = m.order && orders.find((x) => x.id === m.order);
+    if (o) {
+      const rows = orderList(o, done(), m.notes);
+      if (rows) box.appendChild(H('div', { class: 'lab-obatch lab-obatch-new' }, orderHead(o, false), rows,
+        H('div', { class: 'lab-actions' }, DV.ui.button('Начать с первой', { kind: 'primary', small: true, onclick: () => openTask(o.items[0].id || o.items[0].ref) }),
+          DV.ui.button('Все заказанные задачи', { small: true, onclick: () => { Object.assign(listPref, { source: 'ordered', filter: 'all' }); DV.storage.set(LIST_KEY, listPref); openTask(null); } }))));
+    }
   }
   function orderStep(text) {
     ord.step = text;
@@ -937,13 +1011,16 @@
       ord.msg = {
         kind: 'ok',
         title: 'Готово: ' + good.length + ' ' + G.plural(good.length, 'задача', 'задачи', 'задач') + ', каждая проверена в эмуляторе',
-        text: dropped.length ? 'Отброшено ' + dropped.length + ': эмулятор не смог их воспроизвести даже после исправления.' : '',
-        list: batch.items.map((it, k) => ({ id: it.id, title: it.spec.title, note: good[k].fixed ? 'исправлена ИИ после прогона' : '' })),
+        text: [dropped.length ? 'Отброшено ' + dropped.length + ': эмулятор не смог их воспроизвести даже после исправления.' : '', raws.length < snapshot.count ? 'ИИ прислал ' + raws.length + ' из ' + snapshot.count + ' заказанных.' : ''].filter(Boolean).join(' '),
+        order: batch.id,
+        notes: Object.fromEntries(batch.items.map((it, k) => [it.id, good[k].fixed ? 'исправлена ИИ после прогона' : ''])),
       };
+      listPref.source = 'ordered';
+      DV.storage.set(LIST_KEY, listPref);
     } catch (e) {
       if (e.name === 'AbortError') ord.msg = { kind: 'muted', title: 'Заказ отменён' };
       else if (e.kind === 'offline' || e.kind === 'forbidden') ord.msg = { kind: 'off', title: 'ИИ-наставник недоступен', text: e.message, offline: true };
-      else if (e instanceof SyntaxError) ord.msg = { kind: 'bad', title: 'ИИ ответил не по формату', text: 'Попробуйте ещё раз. (' + e.message + ')' };
+      else if (e instanceof SyntaxError) ord.msg = { kind: 'bad', title: 'ИИ ответил не по формату', text: 'Попробуйте ещё раз. Если повторяется — обновите claude-server: нужна поддержка json_schema (скачайте свежий архив в панели наставника). (' + e.message + ')' };
       else ord.msg = { kind: 'bad', title: 'Не удалось заказать задачи', text: String(e.message || e) };
     } finally {
       ord.busy = false;
@@ -956,7 +1033,9 @@
   function checkRaw(raw, order, i) {
     const s = G.sanitize(raw, order);
     if (s.errors.length) return { ok: false, spec: s.spec, errors: s.errors, raw, i };
-    const v = G.validate(s.spec, 7 + i);
+    // два прогона с разными зёрнами: проверки не должны зависеть от случайных имён подов
+    let v = G.validate(s.spec, 7 + i);
+    if (v.ok) v = G.validate(s.spec, 1009 + i * 31);
     return { ok: v.ok, spec: s.spec, errors: v.errors, raw, i };
   }
 
@@ -968,7 +1047,9 @@
     orders.push({ id: 'o' + at.toString(36), at, track: form.track, level: form.level, topics: form.topics, note: form.note, source: 'bank', items: ids.map((ref) => ({ ref })) });
     saveOrders();
     loadOrders();
-    ord.msg = { kind: 'ok', title: 'Подборка из встроенных задач: ' + ids.length, text: 'Темы и пожелания учитывает только ИИ; здесь — направление и сложность.', list: ids.map((id) => ({ id, title: byId(id).title })) };
+    ord.msg = { kind: 'ok', title: 'Подборка из встроенных задач: ' + ids.length, text: 'Темы и пожелания учитывает только ИИ; здесь — направление и сложность.', order: orders[orders.length - 1].id };
+    listPref.source = 'ordered';
+    DV.storage.set(LIST_KEY, listPref);
     renderTask();
   }
 
@@ -985,23 +1066,11 @@
     renderTask();
   }
 
-  /** Раздел «Заказанные задачи» в списке. */
-  function ordersSection(d, filter) {
-    const show = orders.filter((o) => filter === 'all' || o.track === filter || (filter === 'practice' && o.track === 'devops'));
-    if (!show.length) return null;
-    const sec = H('section', { class: 'lab-group' }, H('h2', null, 'Заказанные задачи'));
-    for (const o of show.slice().reverse()) {
-      const ul = H('ul', { class: 'lab-tasks' });
-      for (const it of o.items) {
-        const t = byId(it.id || it.ref);
-        if (!t) continue;
-        const st = cur.task === t.id ? 'cur' : d[t.id] ? 'ok' : '';
-        ul.appendChild(H('li', null, H('button', { type: 'button', class: 'lab-task' + (st ? ' ' + st : ''), onclick: () => openTask(t.id) },
-          H('span', { class: 'mark', 'aria-hidden': 'true' }, st === 'ok' ? DV.ui.icon('check') : null),
-          H('span', { class: 'txt' }, H('b', null, t.title), H('small', null, (t.ai ? (t.topic ? clipText(t.topic, 48) : 'от ИИ') : t.track === 'practice' ? 'Практика' : TRACK[t.track] + ' · гл. ' + t.chapter) + ' · ~' + t.minutes + ' мин' + (st === 'cur' ? ' · идёт' : st === 'ok' ? ' · решена' : ''))),
-          stars(t.level))));
-      }
-      const del = H('button', { type: 'button', class: 'lab-mini', title: 'Удалить заказ' }, 'Удалить');
+  /** Шапка заказа: когда, направление, сложность, источник; «Удалить» — двойным нажатием. */
+  function orderHead(o, withDelete) {
+    let del = null;
+    if (withDelete) {
+      del = H('button', { type: 'button', class: 'lab-mini', title: 'Удалить заказ' }, 'Удалить');
       let armed = 0;
       del.addEventListener('click', () => {
         if (Date.now() - armed < 4000) return deleteOrder(o);
@@ -1009,11 +1078,30 @@
         del.textContent = 'Ещё раз — удалить';
         setTimeout(() => del.isConnected && (del.textContent = 'Удалить'), 4000);
       });
-      sec.appendChild(H('div', { class: 'lab-ohead' },
-        H('span', null, fmtWhen(o.at) + ' · ' + G.TRACKS[o.track].label + ' · ' + LEVEL[o.level] + (o.source === 'bank' ? ' · из встроенных' : ' · ИИ')), del));
-      sec.appendChild(ul);
     }
-    return sec;
+    const src = o.source === 'bank' ? 'из встроенных' : 'ИИ';
+    return H('div', { class: 'lab-ohead' },
+      H('span', null, H('span', { class: 'lab-otag' + (o.source === 'bank' ? ' bank' : '') }, src), fmtWhen(o.at) + ' · ' + G.TRACKS[o.track].label + ' · ' + LEVEL[o.level]), del);
+  }
+  /** Задачи заказа строками списка (notes — пометки по id). */
+  function orderList(o, d, notes, filter) {
+    const ul = H('ul', { class: 'lab-tasks' });
+    for (const it of o.items) {
+      const t = byId(it.id || it.ref);
+      if (!t || (filter && filter !== 'all' && trackOf(t) !== filter)) continue;
+      ul.appendChild(taskRow(t, d, notes && notes[t.id]));
+    }
+    return ul.children.length ? ul : null;
+  }
+  /** Раздел «Заказанные задачи»: заказы от новых к старым. */
+  function ordersSection(d, filter) {
+    const sec = H('section', { class: 'lab-group lab-orders' }, H('h2', null, 'Заказанные задачи'));
+    for (const o of orders.slice().reverse()) {
+      const ul = orderList(o, d, null, filter);
+      if (!ul) continue;
+      sec.appendChild(H('div', { class: 'lab-obatch' }, orderHead(o, true), ul));
+    }
+    return sec.querySelector('.lab-obatch') ? sec : null;
   }
   const clipText = (s, n) => (s.length > n ? s.slice(0, n - 1) + '…' : s);
 
