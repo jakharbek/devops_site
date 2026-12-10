@@ -1,0 +1,442 @@
+/* =====================================================================================
+ * DV.k8s.gen — задачи, которые заказывают у ИИ-наставника, и проверка решения с помощью ИИ.
+ *
+ * Модель не пишет код: она присылает задачу декларативно (JSON по схеме SCHEMA) —
+ *   setup     — команды терминала controlplane, которые ломают кластер (выполняются скрытно);
+ *   checks    — проверки: команда терминала (одна строка) и условие на её вывод или код выхода;
+ *   solution  — команды эталонного решения; hints — подсказки; explain — разбор.
+ * Всё выполняется только в эмуляторе. Перед тем как показать задачу, validate() прогоняет её
+ * в чистом кластере: после поломки хотя бы одна проверка не проходит, после решения проходят все.
+ * Неверные задачи один раз уходят модели на исправление (fixMessages), неисправленные отбрасываются.
+ *
+ * Проверка решения ИИ (checkMessages, CHECK_SCHEMA): модель получает условие, факты эмулятора
+ * (результаты проверок с выводом команд), историю команд и хвост терминала и выносит вердикт.
+ * ===================================================================================== */
+(function (root) {
+  'use strict';
+  const DV = root.DV || (root.DV = {});
+  const K = DV.k8s || (DV.k8s = {});
+
+  const LIMIT = { count: 5, setup: 30, checks: 8, solution: 30, hints: 5, line: 8000, cmd: 600, story: 3000, title: 120, text: 300, value: 300, explain: 2500 };
+  const OPS = ['equals', 'contains', 'not_contains', 'regex', 'exit0', 'exit_nonzero', 'gte', 'lte'];
+  const LEVEL = ['', 'базовая', 'средняя', 'сложная'];
+
+  /** Направления и темы заказа. Темы CKA и CKS — домены программ CNCF. */
+  const TRACKS = {
+    cka: {
+      label: 'CKA', long: 'CKA · администрирование',
+      topics: [
+        ['arch', 'Архитектура, установка и настройка кластера (kubeadm, etcd, RBAC, Helm, Kustomize, CRD)'],
+        ['workloads', 'Рабочие нагрузки и планирование (Deployment, DaemonSet, Job, taints, affinity, ресурсы)'],
+        ['network', 'Сервисы и сеть (Service, Ingress, Gateway API, NetworkPolicy, DNS)'],
+        ['storage', 'Хранилище (PV, PVC, StorageClass, тома)'],
+        ['trouble', 'Поиск и устранение неисправностей (узлы, kubelet, control plane, приложения)'],
+      ],
+    },
+    cks: {
+      label: 'CKS', long: 'CKS · безопасность',
+      topics: [
+        ['setup', 'Настройка кластера (NetworkPolicy, Ingress с TLS, флаги API-сервера)'],
+        ['hardening', 'Укрепление кластера (RBAC, ServiceAccount, токены, доступ к API)'],
+        ['system', 'Укрепление системы (kubelet, узлы, лишние сервисы и права)'],
+        ['micro', 'Уязвимости микросервисов (securityContext, Pod Security, секреты, RuntimeClass)'],
+        ['supply', 'Цепочка поставок (образы и теги, реестры, проверка манифестов)'],
+        ['runtime', 'Мониторинг, журналы и безопасность во время работы (неизменяемые контейнеры, аудит)'],
+      ],
+    },
+    devops: {
+      label: 'DevOps', long: 'DevOps · эксплуатация',
+      topics: [
+        ['linux', 'Linux: файлы, текст, права, процессы (grep, sed, awk, find)'],
+        ['systemd', 'systemd и журналы (systemctl, journalctl)'],
+        ['net', 'Сети и DNS (curl, nslookup, порты, сервисы)'],
+        ['deploy', 'Развёртывание и откат приложений (rollout, стратегии, образы)'],
+        ['config', 'Конфигурация приложений (ConfigMap, Secret, переменные окружения)'],
+        ['pkg', 'Helm и Kustomize'],
+        ['scale', 'Ресурсы, пробы и автомасштабирование (requests, limits, probes, HPA)'],
+        ['debug', 'Отладка приложения в Kubernetes (логи, события, exec, describe)'],
+      ],
+    },
+  };
+
+  /* --------------------------------- схема ответа --------------------------------- */
+  const str = { type: 'string' };
+  const arr = (items) => ({ type: 'array', items });
+  const obj = (properties) => ({ type: 'object', properties, required: Object.keys(properties), additionalProperties: false });
+  const TASK = obj({
+    title: str,
+    level: { type: 'integer', enum: [1, 2, 3] },
+    minutes: { type: 'integer' },
+    topic: str,
+    story: str,
+    setup: arr(str),
+    checks: arr(obj({ text: str, cmd: str, op: { type: 'string', enum: OPS }, value: str })),
+    hints: arr(str),
+    solution: arr(str),
+    explain: str,
+  });
+  const SCHEMA = obj({ tasks: arr(TASK) });
+  const CHECK_SCHEMA = obj({
+    verdict: { type: 'string', enum: ['pass', 'fail'] },
+    summary: str,
+    criteria: arr(obj({ text: str, ok: { type: 'boolean' }, why: str })),
+    next: str,
+  });
+
+  /* --------------------------------- оформление --------------------------------- */
+  const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  /** Безопасный HTML из текста модели: экранирование, `код`, **жирный**, абзацы и списки «- ». */
+  function richHtml(text) {
+    const inline = (s) => esc(s).replace(/`([^`\n]+)`/g, '<code>$1</code>').replace(/\*\*([^*\n]+)\*\*/g, '<b>$1</b>');
+    const out = [];
+    for (const block of String(text || '').trim().split(/\n\s*\n/)) {
+      const lines = block.split('\n').map((l) => l.trim()).filter(Boolean);
+      if (!lines.length) continue;
+      if (lines.every((l) => /^[-*•] /.test(l))) out.push('<ul>' + lines.map((l) => '<li>' + inline(l.slice(2)) + '</li>').join('') + '</ul>');
+      else out.push('<p>' + lines.map(inline).join('<br>') + '</p>');
+    }
+    return out.join('');
+  }
+  const clip = (s, n) => (String(s).length > n ? String(s).slice(0, n - 1) + '…' : String(s));
+  const stripAnsi = (s) => String(s).replace(/\x1b\[[\d;]*m/g, '');
+
+  /* --------------------------------- терминал --------------------------------- */
+  /** Выполнить строку в терминале controlplane; {out, err, interactive}. */
+  function run(term, line) {
+    const r = term.exec(line);
+    let out = '';
+    let err = '';
+    for (const ch of r.chunks) {
+      if (ch.err) err += ch.s;
+      else out += ch.s;
+    }
+    return { out: stripAnsi(out), err: stripAnsi(err), interactive: r.interactive };
+  }
+  /** Команда проверки на копии кластера (проверка ничего не меняет у ученика): {out, rc}. */
+  function probe(c, cmd) {
+    const copy = K.Cluster.fromJSON(c.toJSON());
+    const term = new K.Term(copy);
+    const r = run(term, cmd + '; echo "__RC=$?"');
+    const all = r.out + r.err;
+    const m = /__RC=(\d+)\s*$/.exec(r.out);
+    const rc = m ? Number(m[1]) : r.err ? 1 : 0;
+    return { out: all.replace(/\n?__RC=\d+\s*$/, '').replace(/__RC=\d+\n?/, ''), rc };
+  }
+  /** Условие проверки на вывод: true или «почему нет». */
+  function judge(ch, res) {
+    const out = res.out.replace(/\s+$/, '');
+    const v = String(ch.value || '');
+    const said = () => (out.trim() ? 'вывод: «' + clip(out.trim().replace(/\s+/g, ' '), 160) + '»' : 'вывод пустой') + (res.rc ? ', код выхода ' + res.rc : '');
+    switch (ch.op) {
+      case 'equals':
+        return out.trim() === v.trim() || 'ожидалось «' + clip(v, 80) + '», ' + said();
+      case 'contains':
+        return out.includes(v) || 'нет «' + clip(v, 80) + '»; ' + said();
+      case 'not_contains':
+        return !out.includes(v) || 'в выводе всё ещё есть «' + clip(v, 80) + '»';
+      case 'regex': {
+        let re;
+        try {
+          re = new RegExp(v, 'm');
+        } catch (e) {
+          return 'неверное регулярное выражение в проверке';
+        }
+        return re.test(out) || 'не совпадает с /' + clip(v, 80) + '/; ' + said();
+      }
+      case 'exit0':
+        return res.rc === 0 || 'команда завершилась с кодом ' + res.rc + (out.trim() ? ': ' + clip(out.trim().replace(/\s+/g, ' '), 140) : '');
+      case 'exit_nonzero':
+        return res.rc !== 0 || 'команда выполнилась успешно, а должна завершаться ошибкой';
+      case 'gte':
+      case 'lte': {
+        const n = parseFloat(out.trim());
+        const want = parseFloat(v);
+        if (!isFinite(n)) return 'в выводе нет числа; ' + said();
+        return (ch.op === 'gte' ? n >= want : n <= want) || 'получилось ' + n + ', нужно ' + (ch.op === 'gte' ? '≥ ' : '≤ ') + want;
+      }
+      default:
+        return 'неизвестное условие ' + ch.op;
+    }
+  }
+
+  /* --------------------------------- задача из ответа --------------------------------- */
+  const isStr = (x) => typeof x === 'string';
+  /** Привести ответ модели к задаче; {spec, errors}. Ошибки формы — тоже повод вернуть задачу на исправление. */
+  function sanitize(raw, order) {
+    const errors = [];
+    const r = raw && typeof raw === 'object' ? raw : {};
+    const list = (x, n, name, maxLen) => {
+      if (!Array.isArray(x)) {
+        errors.push(name + ': нужен массив строк');
+        return [];
+      }
+      if (x.length > n) errors.push(name + ': не больше ' + n + ' элементов');
+      return x.slice(0, n).filter(isStr).map((s) => s.replace(/\r/g, '')).filter((s) => {
+        if (s.length > maxLen) errors.push(name + ': строка длиннее ' + maxLen + ' символов');
+        return s.trim() && s.length <= maxLen;
+      });
+    };
+    const spec = {
+      title: clip(isStr(r.title) ? r.title.trim() : '', LIMIT.title),
+      level: [1, 2, 3].includes(r.level) ? r.level : (order && order.level) || 2,
+      minutes: Math.max(2, Math.min(40, Math.round(Number(r.minutes) || 8))),
+      topic: clip(isStr(r.topic) ? r.topic.trim() : '', LIMIT.text),
+      story: clip(isStr(r.story) ? r.story.trim() : '', LIMIT.story),
+      setup: list(r.setup, LIMIT.setup, 'setup', LIMIT.line),
+      checks: [],
+      hints: list(r.hints, LIMIT.hints, 'hints', LIMIT.text * 2).map((s) => clip(s, LIMIT.text * 2)),
+      solution: list(r.solution, LIMIT.solution, 'solution', LIMIT.line),
+      explain: clip(isStr(r.explain) ? r.explain.trim() : '', LIMIT.explain),
+    };
+    if (!spec.title) errors.push('title пустой');
+    if (!spec.story) errors.push('story пустой');
+    if (!spec.solution.length) errors.push('solution пустой');
+    if (!Array.isArray(r.checks) || !r.checks.length) errors.push('checks: нужна хотя бы одна проверка');
+    else {
+      if (r.checks.length > LIMIT.checks) errors.push('checks: не больше ' + LIMIT.checks);
+      r.checks.slice(0, LIMIT.checks).forEach((ch, i) => {
+        const n = 'checks[' + i + ']';
+        if (!ch || typeof ch !== 'object') return errors.push(n + ': не объект');
+        const cmd = isStr(ch.cmd) ? ch.cmd.trim() : '';
+        if (!cmd) errors.push(n + ': пустая cmd');
+        else if (cmd.includes('\n')) errors.push(n + ': cmd должна быть одной строкой');
+        else if (cmd.length > LIMIT.cmd) errors.push(n + ': cmd длиннее ' + LIMIT.cmd + ' символов');
+        if (!OPS.includes(ch.op)) errors.push(n + ': op должен быть одним из ' + OPS.join(', '));
+        if (ch.op === 'regex') {
+          try {
+            new RegExp(String(ch.value || ''), 'm');
+          } catch (e) {
+            errors.push(n + ': value не является регулярным выражением JavaScript');
+          }
+        }
+        if (['gte', 'lte'].includes(ch.op) && !isFinite(parseFloat(ch.value))) errors.push(n + ': для ' + ch.op + ' value — число');
+        if (['equals', 'contains', 'not_contains', 'regex'].includes(ch.op) && !String(ch.value || '').length) errors.push(n + ': пустое value');
+        spec.checks.push({ text: clip(isStr(ch.text) && ch.text.trim() ? ch.text.trim() : cmd, LIMIT.text), cmd: cmd.slice(0, LIMIT.cmd), op: ch.op, value: clip(isStr(ch.value) ? ch.value : '', LIMIT.value) });
+      });
+    }
+    return { spec, errors };
+  }
+
+  /** Задача эмулятора из описания (тот же вид, что у встроенных задач в tasks.js). */
+  function compile(spec, meta) {
+    meta = meta || {};
+    return {
+      id: meta.id,
+      track: meta.track || 'devops',
+      chapter: null,
+      ai: true,
+      topic: spec.topic,
+      level: spec.level,
+      minutes: spec.minutes,
+      title: spec.title,
+      story: richHtml(spec.story),
+      setup(c) {
+        const term = new K.Term(c);
+        for (const line of spec.setup) {
+          run(term, line);
+          c.tick(2);
+        }
+      },
+      // last — вывод команды при последней проверке (его видит ИИ-экзаменатор)
+      checks: spec.checks.map((ch) => ({
+        text: ch.text,
+        cmd: ch.cmd,
+        last: null,
+        test(c) {
+          const res = probe(c, ch.cmd);
+          this.last = res;
+          return judge(ch, res);
+        },
+      })),
+      hints: spec.hints.map(richHtml),
+      solution: spec.solution.slice(),
+      explain: spec.explain ? richHtml(spec.explain) : '',
+      spec,
+    };
+  }
+
+  /** Признаки, что команда эмулятору не по силам. */
+  const UNSUPPORTED = /command not found|эмулятор:|не поддерживается|not supported in this emulator|unknown command/;
+
+  /**
+   * Прогнать задачу в чистом кластере: {ok, errors, log}.
+   * Ошибки пишутся так, чтобы модель могла по ним исправить задачу.
+   */
+  function validate(spec, seed) {
+    const errors = [];
+    const log = [];
+    const task = compile(spec, { id: 'check' });
+    const c = K.Cluster.fresh(seed || 7);
+    const term = new K.Term(c);
+    spec.setup.forEach((line, i) => {
+      const r = run(term, line);
+      log.push('setup$ ' + clip(line, 300) + '\n' + clip(r.out + r.err, 600));
+      if (r.interactive) errors.push('setup[' + i + '] открывает интерактивный режим или редактор — нужны неинтерактивные команды');
+      else if (r.err.trim() && !/^Warning:/m.test(r.err.trim())) errors.push('setup[' + i + '] («' + clip(line.split('\n')[0], 80) + '») выдал ошибку: ' + clip(r.err.trim(), 300));
+      c.tick(2);
+    });
+    c.tick(20);
+    const before = K.tasks.runChecks(c, task);
+    if (before.every((r) => r.ok)) errors.push('после setup все проверки уже проходят — поломки нет, задача решена сама; поломайте то, что проверяется');
+    spec.solution.forEach((line, i) => {
+      const r = run(term, line);
+      log.push('solution$ ' + clip(line, 300) + '\n' + clip(r.out + r.err, 600));
+      if (r.interactive) errors.push('solution[' + i + '] открывает редактор или интерактивную оболочку — используйте kubectl patch/set/apply, sed -i или heredoc');
+      else if (UNSUPPORTED.test(r.err + r.out)) errors.push('solution[' + i + '] («' + clip(line.split('\n')[0], 80) + '»): ' + clip((r.err || r.out).trim(), 300));
+      c.tick(5);
+    });
+    c.tick(60);
+    const after = K.tasks.runChecks(c, task);
+    after.forEach((r, i) => {
+      if (!r.ok) errors.push('после решения не проходит проверка ' + (i + 1) + ' «' + clip(r.text, 80) + '» (' + spec.checks[i].cmd + ', ' + spec.checks[i].op + (spec.checks[i].value ? ' «' + clip(spec.checks[i].value, 60) + '»' : '') + '): ' + r.why);
+    });
+    return { ok: !errors.length, errors, log, before, after };
+  }
+
+  /* --------------------------------- запрос к модели --------------------------------- */
+  const SYSTEM_IMAGES = /registry\.k8s\.io|calico|rancher|nginx-gateway-fabric|ingress-nginx/;
+  function imagesText() {
+    return Object.keys(K.IMAGES)
+      .filter((k) => !SYSTEM_IMAGES.test(k) && k !== 'calico/node')
+      .map((k) => k + ':' + K.IMAGES[k].tags.filter((t) => t !== 'latest').slice(0, 4).join('|'))
+      .join(', ');
+  }
+
+  /** Пример задачи в формате ответа (сверен тестом: валиден в эмуляторе). */
+  const EXAMPLE = {
+    title: 'Сервис не видит поды',
+    level: 1,
+    minutes: 5,
+    topic: 'Сервисы и сеть',
+    story: 'В namespace `shop` работает Deployment `api` (2 реплики) и Service `api`, но запросы к сервису не доходят до подов.\n\nНайдите причину и исправьте **Service**, не трогая Deployment, чтобы `http://api.shop` отвечал.',
+    setup: [
+      'kubectl create namespace shop',
+      'kubectl -n shop create deployment api --image=nginx:1.27 --replicas=2',
+      "cat <<'EOF' | kubectl apply -f -\napiVersion: v1\nkind: Service\nmetadata:\n  name: api\n  namespace: shop\nspec:\n  selector:\n    app: apl\n  ports:\n  - port: 80\n    targetPort: 80\nEOF",
+    ],
+    checks: [
+      { text: 'У Service api есть конечные точки', cmd: "kubectl -n shop get endpoints api -o jsonpath='{.subsets[0].addresses[*].ip}'", op: 'regex', value: '^\\d+\\.\\d+\\.\\d+\\.\\d+ \\d+\\.\\d+\\.\\d+\\.\\d+$' },
+      { text: 'http://api.shop отвечает страницей nginx', cmd: 'kubectl run chk --rm -i --restart=Never --image=busybox:1.36 -- wget -qO- -T 2 http://api.shop', op: 'contains', value: 'Welcome to nginx' },
+      { text: 'Deployment api не изменён: 2 реплики', cmd: "kubectl -n shop get deploy api -o jsonpath='{.spec.replicas}'", op: 'equals', value: '2' },
+    ],
+    hints: ['Сравните `kubectl -n shop get svc api -o wide` (SELECTOR) с метками подов: `kubectl -n shop get po --show-labels`.', 'Исправьте селектор: `kubectl -n shop patch svc api -p ...`.'],
+    solution: ['kubectl -n shop get endpoints api', 'kubectl -n shop get po --show-labels', 'kubectl -n shop patch svc api -p \'{"spec":{"selector":{"app":"api"}}}\'', 'kubectl -n shop get endpoints api'],
+    explain: 'Service находит поды по `selector`. Опечатка `apl` вместо `api` — и список Endpoints пуст, хотя поды работают. Первое, что смотрят при «сервис не отвечает», — `kubectl get endpoints`.',
+  };
+
+  function systemPrompt() {
+    return [
+      'Ты составляешь практические задачи «почините / настройте» для эмулятора Kubernetes на сайте «DevOps по косточкам». Задачи решают в терминале, проверяет их программа, поэтому всё должно работать именно в эмуляторе. Пиши по-русски, термины при первом упоминании — с английским оригиналом.',
+      '',
+      'ЭМУЛЯТОР. Kubernetes ' + K.K8S_VERSION + ', кластер kubeadm: controlplane (172.30.1.2; control plane — статические поды из /etc/kubernetes/manifests, etcd с сертификатами в /etc/kubernetes/pki/etcd), node01, node02. Ubuntu 24.04, containerd, kubelet под systemd (/var/lib/kubelet/config.yaml). Есть CoreDNS, Calico (NetworkPolicy работает), ingress-nginx (IngressClass nginx, NodePort 30080), metrics-server (kubectl top), local-path (StorageClass по умолчанию), Gateway API v1.4 с NGINX Gateway Fabric (GatewayClass nginx). Интернета нет; Helm 4 видит только учебный репозиторий https://charts.lab.local (чарты nginx и redis).',
+      'Ресурсы: ' + K.RES.map((r) => r.kind).join(', ') + '; свои — через CRD.',
+      'Образы (только эти, с тегом, не latest; опечатка в имени или теге даёт ErrImagePull — годится как поломка): ' + imagesText() + '.',
+      'Команды controlplane: kubectl (get, describe, create, apply, delete, edit, run, expose, scale, set, rollout, logs, exec, label, annotate, taint, cordon, uncordon, drain, auth can-i, top, patch, replace, explain, wait, events, kustomize, diff, config), helm, ssh node01|node02 <команда>, systemctl, journalctl, crictl, etcdctl, kubeadm, ' + 'cat, ls, mkdir, rm, cp, mv, touch, echo, printf, grep, head, tail, wc, sort, uniq, cut, tr, sed, awk, base64, curl, wget, nslookup, dig, ping, nc, find, diff, chmod, chown, stat, tee, jq, yq, openssl, ps, ss, ip; конвейеры, перенаправления, heredoc, &&, ;. Нет: apt, useradd, docker, cron, установки пакетов.',
+      '',
+      'ФОРМАТ. Ответ — JSON по схеме. Поля задачи:',
+      '- title — короткое название; level 1–3; minutes — честная оценка времени; topic — тема из заказа.',
+      '- story — условие для ученика, как на экзамене: что сломано или что нужно сделать, точные имена (namespace, ресурсы, файлы), без подсказки, как решать. Абзацы через пустую строку, имена в `обратных кавычках`, **важное** выделяй.',
+      '- setup — команды терминала controlplane, которые готовят и ломают кластер (ученик их не видит). Только неинтерактивные команды: kubectl create/apply (YAML — heredoc cat <<\'EOF\' | kubectl apply -f -), kubectl patch/set/scale, ssh node01 "…", sed -i, systemctl. Команды не должны выдавать ошибок.',
+      '- checks — 2–6 проверок результата, а не способа. Каждая: text (что проверяется, для ученика), cmd — ОДНА строка терминала, op и value. op: equals (вывод без пробелов по краям равен value), contains, not_contains, regex (регулярное выражение JavaScript, флаг m), exit0, exit_nonzero, gte, lte (вывод — число). Лучше всего: kubectl … -o jsonpath=\'{…}\' с equals; доступ по сети — kubectl run chk --rm -i --restart=Never --image=busybox:1.36 -- wget -qO- -T 2 http://<сервис>.<ns> с contains; права — kubectl auth can-i … --as=… с equals yes/no; файлы узла — ssh node01 cat … или grep -c. Хотя бы одна проверка должна не проходить после setup, все — проходить после solution. Не проверяй то, что ученик может законно сделать иначе (имена подов со случайным суффиксом, точный текст вывода describe).',
+      '- hints — 2–4 подсказки по нарастающей; solution — команды эталонного решения по порядку, только неинтерактивные (вместо kubectl edit/vim — patch, set, sed -i, heredoc), включая 1–2 команды диагностики; explain — разбор: в чём была причина и чему учит задача.',
+      'Задачи в одном заказе — разные по сути и по namespace (у каждой свой кластер, но не повторяй одну идею). Сложность: 1 — одна причина и прямой путь; 2 — диагностика и 2–3 шага; 3 — несколько связанных поломок или уровень узла/control plane.',
+      '',
+      'ПРИМЕР задачи (формат, не повторяй её):',
+      JSON.stringify(EXAMPLE),
+    ].join('\n');
+  }
+
+  /** Текст заказа — его видит и может переписать ученик. order: {track, topics[], level, count, note}. */
+  function requestText(order, recent) {
+    const tr = TRACKS[order.track] || TRACKS.cka;
+    const topics = (order.topics || []).map((id) => (tr.topics.find((t) => t[0] === id) || [])[1]).filter(Boolean);
+    const lines = [
+      'Составь ' + order.count + ' ' + plural(order.count, 'задачу', 'задачи', 'задач') + ' для подготовки: ' + tr.long + '.',
+      'Темы: ' + (topics.length ? topics.join('; ') : 'любые темы этого направления, по возможности разные') + '.',
+      'Сложность: ' + order.level + ' (' + LEVEL[order.level] + ').',
+    ];
+    if (order.track === 'cka' || order.track === 'cks') lines.push('Формулировки и проверки — как на экзамене ' + tr.label + ': чёткие требования, точные имена, частичный зачёт по критериям.');
+    if (recent && recent.length) lines.push('Не повторяй уже заказанные задачи: ' + recent.slice(-15).map((t) => '«' + t + '»').join(', ') + '.');
+    if (order.note && order.note.trim()) lines.push('', 'Пожелания ученика: ' + order.note.trim());
+    return lines.join('\n');
+  }
+  function plural(n, one, few, many) {
+    const m10 = n % 10;
+    const m100 = n % 100;
+    return m10 === 1 && m100 !== 11 ? one : m10 >= 2 && m10 <= 4 && (m100 < 12 || m100 > 14) ? few : many;
+  }
+  function messages(request) {
+    return [
+      { role: 'system', content: systemPrompt() },
+      { role: 'user', content: clip(request, 4000) },
+    ];
+  }
+  /** Вернуть одну задачу на исправление: прежний JSON и что не так. */
+  function fixMessages(request, raw, errors) {
+    return [
+      { role: 'system', content: systemPrompt() },
+      { role: 'user', content: clip(request, 2500) + '\n\nТы прислал задачу, но эмулятор её не принял:\n' + clip(JSON.stringify(raw), 7000) + '\n\nЧто не так (результат прогона в эмуляторе):\n- ' + errors.slice(0, 12).map((e) => clip(e, 400)).join('\n- ') + '\n\nИсправь задачу (поломку, проверки или решение) и пришли её одну в поле tasks.' },
+    ];
+  }
+  /** Разобрать ответ модели: массив сырых задач. */
+  function parse(text) {
+    const s = String(text || '').trim().replace(/^```(?:json)?\s*/, '').replace(/```\s*$/, '');
+    const j = JSON.parse(s);
+    const list = Array.isArray(j) ? j : j && Array.isArray(j.tasks) ? j.tasks : null;
+    if (!list) throw new SyntaxError('нет поля tasks');
+    return list;
+  }
+
+  /* --------------------------------- проверка решения ИИ --------------------------------- */
+  /**
+   * Сообщения для проверки решения: task — задача (встроенная или заказанная), facts — результаты
+   * проверок эмулятора [{text, ok, why, cmd?, out?}], hist — команды ученика, screen — хвост терминала.
+   */
+  function checkMessages(task, facts, hist, screen, plain) {
+    const text = plain || ((h) => String(h || '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim());
+    const sys = [
+      'Ты — экзаменатор эмулятора Kubernetes на сайте «DevOps по косточкам». Ученик решил (или пытался решить) практическую задачу в терминале. Оцени результат по критериям задачи, как на экзамене CNCF: засчитывается результат в кластере, а не способ.',
+      'Тебе даны факты эмулятора — результаты автоматических проверок с выводом команд, снятые прямо сейчас. Это истинное состояние кластера: не противоречь им. Критерий засчитывай, только если факты его подтверждают. Если проверка эмулятора не прошла, но по истории команд видно, что ученик сделал верно другим законным способом, а проверка слишком узкая, — можешь засчитать и объясни почему.',
+      'verdict = pass, только если выполнены все критерии. criteria — по одному на каждый критерий задачи, в том же порядке, why — коротко и по делу (что видно в фактах). summary — 1–3 предложения: что получилось, что нет. next — что сделать дальше (если всё решено — что стоит запомнить или попробовать), не выдавай готовое решение целиком. Пиши по-русски, команды — в `обратных кавычках`.',
+    ].join('\n');
+    const lines = ['Задача: «' + task.title + '» (сложность: ' + LEVEL[task.level] + ').', 'Условие: ' + clip(text(task.story), 2500), '', 'Критерии и факты эмулятора:'];
+    facts.forEach((f, i) => {
+      lines.push((i + 1) + '. ' + f.text + ' — ' + (f.ok ? 'проверка эмулятора ПРОШЛА' : 'проверка эмулятора НЕ ПРОШЛА: ' + clip(f.why || '', 300)));
+      if (f.cmd) lines.push('   команда проверки: ' + clip(f.cmd, 300) + (f.out !== undefined ? '\n   вывод: ' + clip(String(f.out).trim() || '(пусто)', 500) : ''));
+    });
+    lines.push('', 'Эталонное решение (для тебя, ученику целиком не выдавай): ' + clip(task.solution.join(' ; '), 2500));
+    const h = (hist || []).slice(-80).join('\n');
+    lines.push('', 'Команды ученика (последние):', '```', clip(h, 4000) || '(нет)', '```');
+    if (screen && screen.trim()) lines.push('Хвост терминала:', '```', screen.length > 3000 ? '…' + screen.slice(-3000) : screen, '```');
+    return [
+      { role: 'system', content: sys },
+      { role: 'user', content: clip(lines.join('\n'), 15000) },
+    ];
+  }
+  function parseCheck(text, n) {
+    const s = String(text || '').trim().replace(/^```(?:json)?\s*/, '').replace(/```\s*$/, '');
+    const j = JSON.parse(s);
+    if (!j || !['pass', 'fail'].includes(j.verdict)) throw new SyntaxError('нет вердикта');
+    const crit = Array.isArray(j.criteria) ? j.criteria : [];
+    return {
+      verdict: j.verdict,
+      summary: clip(isStr(j.summary) ? j.summary : '', 1500),
+      next: clip(isStr(j.next) ? j.next : '', 1500),
+      criteria: Array.from({ length: n }, (_, i) => {
+        const x = crit[i] || {};
+        return { ok: x.ok === true, why: clip(isStr(x.why) ? x.why : '', 500) };
+      }),
+    };
+  }
+
+  /* --------------------------------- без ИИ: встроенный набор --------------------------------- */
+  /** Подобрать встроенные задачи под заказ: сначала нерешённые нужной сложности, затем соседней. */
+  function bank(order, done) {
+    const track = order.track === 'devops' ? 'practice' : order.track;
+    const pool = K.tasks.list.filter((t) => t.track === track);
+    const score = (t) => (done && done[t.id] ? 10 : 0) + Math.abs(t.level - order.level) * 3;
+    return pool.slice().sort((a, b) => score(a) - score(b) || K.tasks.list.indexOf(a) - K.tasks.list.indexOf(b)).slice(0, order.count).map((t) => t.id);
+  }
+
+  K.gen = { TRACKS, OPS, LIMIT, SCHEMA, CHECK_SCHEMA, EXAMPLE, richHtml, sanitize, compile, validate, probe, judge, systemPrompt, requestText, messages, fixMessages, parse, checkMessages, parseCheck, bank, plural };
+})(typeof window !== 'undefined' ? window : globalThis);

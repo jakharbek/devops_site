@@ -732,7 +732,7 @@
     el.status.textContent = online === null ? T.checking : online ? T.online(settings().model) : T.offlineSt;
     el.offline.hidden = online !== false;
   }
-  async function streamChat(messages, signal, cb) {
+  async function streamChat(messages, signal, cb, extra) {
     const s = settings();
     const url = normalizeUrl(s.url);
     if (!url) throw Object.assign(new Error(T.badUrl), { kind: 'config' });
@@ -741,7 +741,7 @@
       res = await fetch(url + '/v1/chat/completions', {
         method: 'POST',
         headers: headers(),
-        body: JSON.stringify({ model: s.model, effort: s.effort, stream: true, messages }),
+        body: JSON.stringify(Object.assign({ model: s.model, effort: s.effort, stream: true, messages }, extra || {})),
         signal,
       });
     } catch (e) {
@@ -1330,14 +1330,15 @@
 
   /**
    * Для других модулей страницы (например, эмулятора).
-   *   complete(messages, {signal, onText}) — один запрос к claude-server без панели; бросает ошибку с kind
+   *   complete(messages, {signal, onText, jsonSchema}) — один запрос к claude-server без панели (с jsonSchema сервер
+   *     включает структурированный вывод, ответ — строка JSON); бросает ошибку с kind
    *     'offline' | 'forbidden' | 'server' | 'config', если сервер не запущен или отказал;
    *   ask(quote, text) — открыть панель с цитатой и сразу задать вопрос.
    */
   async function complete(messages, opts) {
     opts = opts || {};
     if (!(await checkServer())) throw Object.assign(new Error(state.serverForbidden ? T.srvErr(403) : T.noServer), { kind: state.serverForbidden ? 'forbidden' : 'offline' });
-    return streamChat(messages, opts.signal, { onThinking() {}, onText: opts.onText || (() => {}) });
+    return streamChat(messages, opts.signal, { onThinking: opts.onThinking || (() => {}), onText: opts.onText || (() => {}) }, opts.jsonSchema ? { json_schema: opts.jsonSchema } : null);
   }
   function ask(quote, text) {
     open(quote || null);
@@ -1347,7 +1348,13 @@
     }
   }
 
-  DV.assistant = { init, open, close, complete, ask, lang: () => LANG, _pure: { I18N, LIMITS, clip, tidy, buildMessages, userContent, pageBlock, sseParser, normalizeUrl, fitSize, cropRect } };
+  /** Сервер доступен? (для страниц, которые решают, звать ли ИИ): {online, forbidden}. */
+  async function ping() {
+    const online = await checkServer();
+    return { online, forbidden: !!state.serverForbidden };
+  }
+
+  DV.assistant = { init, open, close, complete, ask, ping, lang: () => LANG, _pure: { I18N, LIMITS, clip, tidy, buildMessages, userContent, pageBlock, sseParser, normalizeUrl, fitSize, cropRect } };
   // Каркас страницы (page.js, home.js, lab.js) объявляет готовность событием 'pageready' с главным элементом
   if (DV.bus) {
     DV.bus.on('pageready', (d) => init(d && d.main));
