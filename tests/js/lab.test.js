@@ -5,7 +5,7 @@ const assert = require('node:assert/strict');
 const path = require('node:path');
 const { ROOT, read, exists } = require('../helpers.cjs');
 
-const ENGINE = ['i18n', 'util', 'yaml', 'jq', 'schema', 'sh', 'cluster', 'runtime', 'gateway', 'printers', 'kustomize', 'helm', 'kubectl', 'vim', 'busyvi', 'term', 'tasks', 'gen', 'drills'];
+const ENGINE = ['i18n', 'util', 'yaml', 'jq', 'schema', 'sh', 'cluster', 'runtime', 'gateway', 'printers', 'kustomize', 'helm', 'kubectl', 'kref', 'vim', 'busyvi', 'term', 'tasks', 'gen', 'drills'];
 delete globalThis.DV;
 for (const f of ENGINE) require(path.join(ROOT, 'lab/engine', f + '.js'));
 const K = globalThis.DV.k8s;
@@ -471,4 +471,47 @@ test('kubectl edit открывает vim ($KUBE_EDITOR / $EDITOR — nano), в�
   assert.doesNotMatch(run('ls /tmp'), /kubectl-edit/);
   run('export KUBE_EDITOR=nano');
   assert.equal(t.exec('kubectl edit deploy web').interactive.editor, 'nano');
+});
+
+test('kubectl -h / --help / help: справка каждой команды и подкоманды по снимку kubectl', () => {
+  const c = K.Cluster.fresh(4);
+  const term = new K.Term(c);
+  const run = (l) => term.exec(l).chunks.map((x) => x.s).join('');
+  for (const [p, r] of Object.entries(K.kref.commands)) {
+    for (const form of ['kubectl ' + p + ' -h', 'kubectl ' + p + ' --help']) {
+      const out = run(form);
+      if (r.short) assert.ok(out.startsWith(r.short), form + ': ' + out.slice(0, 120));
+      else assert.ok(out.includes('Options:'), form);
+      if (r.usage.length) assert.ok(out.includes('Usage:\n  ' + r.usage[0]), form);
+      assert.ok(!/error:/.test(out), form + ': ' + out.slice(0, 120));
+    }
+  }
+  assert.ok(run('kubectl help rollout').includes('Available Commands:\n  status'));
+  assert.ok(run('kubectl -n shop create secret generic --help').includes('--from-literal'));
+  assert.equal(run('kubectl create clusterrole -h | grep -c -- "^    --verb$"').trim(), '1');
+  // после «--» -h принадлежит команде контейнера, а не kubectl
+  assert.ok(!run('kubectl exec nope -- ls -h').includes('Usage:'));
+  // справка — не вызов команды: тренажёр её не засчитывает
+  c.sim.kclog = [];
+  run('kubectl scale -h');
+  assert.equal(K.drills.used(c, 'scale'), false);
+});
+
+test('сторож времени: долгая команда прерывается, страница не зависает', () => {
+  const c = K.Cluster.fresh(4);
+  const term = new K.Term(c);
+  const ms = K.watch.ms;
+  try {
+    K.watch.ms = 1;
+    const t0 = Date.now();
+    const r = term.exec('for i in $(seq 1 100000); do kubectl get po -A >/dev/null; done; echo after');
+    const out = r.chunks.map((x) => x.s).join('');
+    assert.ok(Date.now() - t0 < 2000, 'прервано быстро');
+    assert.ok(/прервана, чтобы не зависла страница/.test(out), out.slice(-300));
+    assert.ok(!/after/.test(out), 'остаток строки не выполняется');
+    assert.equal(K.watch.until, 0);
+  } finally {
+    K.watch.ms = ms;
+  }
+  assert.equal(term.exec('echo ok').chunks.map((x) => x.s).join(''), 'ok\n');
 });

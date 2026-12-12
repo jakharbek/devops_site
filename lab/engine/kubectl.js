@@ -439,6 +439,17 @@
       }
     };
 
+    // справка команды: kubectl create clusterrole -h, … --help, kubectl help rollout undo
+    {
+      const dd = argv.indexOf('--');
+      const head = dd < 0 ? argv : argv.slice(0, dd);
+      const words = cmd === 'help' ? argv.slice(1).filter((a) => !a.startsWith('-')) : head.includes('-h') || head.includes('--help') ? head.filter((a) => !a.startsWith('-')) : null;
+      const text = words && words.length ? cmdHelp(words) : null;
+      if (text) {
+        out(text);
+        return 0;
+      }
+    }
     if (!cmd || cmd === 'help' || cmd === '--help' || cmd === '-h') {
       out(HELP);
       return 0;
@@ -3578,6 +3589,46 @@
    * Журнал вызовов kubectl в кластере (c.sim.kclog): команда, первые позиционные аргументы,
    * имена флагов и код выхода. По нему тренажёры (drills.js) проверяют, что задача решена нужной командой.
    */
+  /**
+   * Справка команды или подкоманды по снимку настоящего kubectl (engine/kref.js): описание,
+   * подкоманды, флаги, синтаксис — в порядке и формате kubectl. Описаний флагов и примеров
+   * в снимке нет — об этом говорит последняя строка. null — справки для такой команды нет.
+   */
+  function cmdHelp(words) {
+    const ref = K.kref && K.kref.commands;
+    if (!ref) return null;
+    let path = null;
+    for (let n = Math.min(words.length, 3); n > 0 && !path; n--) {
+      const p = words.slice(0, n).join(' ');
+      if (ref[p]) path = p;
+    }
+    if (!path) return null;
+    const r = ref[path];
+    const lines = [];
+    if (r.short) lines.push(r.short, '');
+    const subs = Object.keys(ref).filter((k) => k.startsWith(path + ' ') && k.split(' ').length === path.split(' ').length + 1);
+    if (subs.length) {
+      const w = Math.max(...subs.map((k) => k.split(' ').pop().length));
+      lines.push('Available Commands:');
+      for (const k of subs) lines.push('  ' + k.split(' ').pop().padEnd(w + 3) + ref[k].short);
+      lines.push('');
+    }
+    const flags = r.flags.filter((f) => f.startsWith('--'));
+    if (flags.length) {
+      lines.push('Options:');
+      for (const f of flags) {
+        const short = r.flags.find((x) => /^-[A-Za-z]$/.test(x) && r.flags.indexOf(x) === r.flags.indexOf(f) - 1);
+        lines.push('    ' + (short ? short + ', ' : '') + f);
+      }
+      lines.push('');
+    }
+    if (r.usage.length) lines.push('Usage:', ...r.usage.map((u) => '  ' + u), '');
+    if (subs.length) lines.push('Use "kubectl ' + path + ' <command> --help" for more information about a given command.');
+    lines.push('Use "kubectl options" for a list of global command-line options (applies to all commands).', '');
+    lines.push(RU('(эмулятор: краткая справка kubectl ') + K.kref.version + RU(' — описания флагов и примеры есть в справочнике «Команды kubectl» на сайте)'), '');
+    return lines.join('\n');
+  }
+
   function kubectlLogged(c, argv, ctx) {
     let code = 1;
     try {

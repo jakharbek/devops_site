@@ -3343,6 +3343,7 @@ status: {}
     const end = this.time + sec * 1000;
     const step = sec <= 60 ? 1000 : Math.max(1000, Math.floor((sec * 1000) / 60));
     while (this.time < end) {
+      if (K.watch.until) K.watchCheck();
       const from = this.time;
       this.time = Math.min(end, this.time + step);
       this.step(from);

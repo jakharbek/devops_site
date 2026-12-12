@@ -1846,6 +1846,9 @@
    * ================================================================================= */
   const examOn = () => !!(exam && !exam.finished);
   const examLeft = () => (exam ? exam.started + exam.minutes * 60000 - Date.now() : 0);
+  // тренажёр kubectl идёт без ограничения времени: часы показывают, сколько прошло (секундомер)
+  const examSpent = () => (exam ? Math.max(0, Date.now() - exam.started) : 0);
+  const clockText = () => (exam && exam.drill ? fmtClock(examSpent()) : fmtClock(examLeft()));
   function fmtClock(ms) {
     const s = Math.max(0, Math.ceil(ms / 1000));
     const h = Math.floor(s / 3600);
@@ -2187,7 +2190,7 @@
     const t = byId(exam.ids[exam.at]);
     const w = examWeights();
     const card = H('div', { class: 'lab-card lab-exam' });
-    E.examClock = H('b', { class: 'lab-exclock', role: 'timer', 'aria-label': RU('Осталось времени') }, fmtClock(examLeft()));
+    E.examClock = H('b', { class: 'lab-exclock', role: 'timer', 'aria-label': exam.drill ? 'Прошло времени' : RU('Осталось времени') }, clockText());
     card.appendChild(H('div', { class: 'lab-exhead' },
       H('span', { class: 'kicker' }, exLabel()),
       H('span', { class: 'lab-exleft' }, DV.ui.icon('clock'), E.examClock)));
@@ -2226,7 +2229,7 @@
       }, 4000);
     });
     card.appendChild(H('section', { class: 'lab-sec' }, H('h2', null, RU('Сдать работу')),
-      H('p', { class: 'lab-note' }, exam.drill ? 'Проверка всех заданий — только в конце. По истечении времени тренажёр завершится сам.' : RU('Проверка всех вопросов — только в конце. По истечении времени экзамен завершится сам.')),
+      H('p', { class: 'lab-note' }, exam.drill ? 'Проверка всех заданий — только в конце. Время не ограничено: часы показывают, сколько вы уже потратили, и это время попадёт в итог.' : RU('Проверка всех вопросов — только в конце. По истечении времени экзамен завершится сам.')),
       H('div', { class: 'lab-actions' }, fin)));
     return card;
   }
@@ -2252,7 +2255,7 @@
       }
     }
     const sc = K.tasks.examScore(exam.ids, results, byId);
-    const used = Math.min(exam.minutes * 60000, Date.now() - exam.started);
+    const used = exam.drill ? examSpent() : Math.min(exam.minutes * 60000, Date.now() - exam.started);
     exam.finished = { at: Date.now(), used, reason, score: sc.score, per: sc.per, pass: sc.score >= exam.pass, results };
     exam.states = {};
     DV.storage.set(EXAM_KEY, exam);
@@ -2292,7 +2295,7 @@
       H('span', { class: 'kicker' }, exLabel() + (f.reason === 'time' ? RU(' · время вышло') : '')),
       H('div', { class: 'lab-exscore ' + (f.pass ? 'ok' : 'bad'), role: 'status' },
         H('b', null, String(f.score), H('i', null, '%')),
-        H('span', null, f.pass ? RU('Сдан') : RU('Не сдан'), H('small', null, RU('проходной балл ') + exam.pass + RU(' % · время ') + fmtDur(f.used) + RU(' из ') + exam.minutes + RU(' мин')))));
+        H('span', null, f.pass ? RU('Сдан') : RU('Не сдан'), H('small', null, RU('проходной балл ') + exam.pass + RU(' % · время ') + fmtDur(f.used) + (exam.drill ? '' : RU(' из ') + exam.minutes + RU(' мин'))))));
     const w = examWeights();
     exam.ids.forEach((id, i) => {
       const t = byId(id);
@@ -2380,7 +2383,7 @@
       H('div', { class: 'lab-intro' },
         H('span', { class: 'kicker' }, 'Команды kubectl · ' + D.TARGETS.length + ' тренажёров'),
         H('h1', null, 'Тренажёры по командам kubectl'),
-        H('p', null, 'Для каждой команды и подкоманды из справочника — тренажёр в формате пробного экзамена: несколько заданий, у каждого свой кластер, общий таймер и итог в процентах. Задание засчитывается, только если результат верный и он получен именно этой командой — эмулятор ведёт журнал вызовов kubectl. Проходной балл — 80 %. В карточке каждого тренажёра можно заказать новые задания у ИИ — эмулятор проверит каждое, прежде чем показать.'),
+        H('p', null, 'Для каждой команды и подкоманды из справочника — тренажёр в формате пробного экзамена: несколько заданий, у каждого свой кластер, секундомер и итог в процентах. Задание засчитывается, только если результат верный и он получен именно этой командой — эмулятор ведёт журнал вызовов kubectl. Проходной балл — 80 %. В карточке каждого тренажёра можно заказать новые задания у ИИ — эмулятор проверит каждое, прежде чем показать.'),
         H('p', null, H('a', { href: DV.page.rootPath() + 'kubectl/index.html' }, 'Справочник «Команды kubectl»'), ' — статья о каждой команде с флагами и примерами.')));
     const q = H('input', { type: 'search', class: 'sh-q lab-dq', placeholder: 'Найти команду: rollout, secret, taint…', 'aria-label': 'Поиск тренажёра' });
     const body = H('div');
@@ -2428,10 +2431,10 @@
       H('p', { class: 'lab-topic' }, D.TITLES[id] || (parent ? 'Подкоманда kubectl ' + parent.path + ' — ' + (D.TITLES[parent.parent || parent.id] || '') : '')),
       H('div', { class: 'lab-meta' },
         H('span', null, sess.ids.length + ' ' + G.plural(sess.ids.length, 'задание', 'задания', 'заданий')),
-        H('span', null, 'около ' + sess.minutes + ' мин'),
+        H('span', null, 'без ограничения времени · ориентир ~' + sess.minutes + ' мин'),
         H('span', null, 'проходной ' + D.PASS + ' %'),
         H('span', null, all.length + ' ' + G.plural(all.length, 'вид заданий', 'вида заданий', 'видов заданий'))),
-      H('div', { class: 'lab-story', html: '<p>Задания выбираются случайно из ' + all.length + ' ' + G.plural(all.length, 'вида', 'видов', 'видов') + (targets.length > 1 ? ' — по кругу между подкомандами, чтобы попались все' : '') + '; имена, namespace и числа каждый раз новые. Как на пробном экзамене:</p><ul><li>у каждого задания свой кластер, переходите между ними в любом порядке;</li><li>подсказок, решений и кнопки «Проверить» нет — всё проверяется в конце или по таймеру;</li><li>задание засчитывается, только если результат верный и в терминале успешно выполнена команда <code>kubectl ' + t.path + '</code> (её дополнительные флаги — на ваше усмотрение);</li><li>вес задания пропорционален его объёму, проходной балл — ' + D.PASS + ' %.</li></ul>' }));
+      H('div', { class: 'lab-story', html: '<p>Задания выбираются случайно из ' + all.length + ' ' + G.plural(all.length, 'вида', 'видов', 'видов') + (targets.length > 1 ? ' — по кругу между подкомандами, чтобы попались все' : '') + '; имена, namespace и числа каждый раз новые. Как на пробном экзамене:</p><ul><li>у каждого задания свой кластер, переходите между ними в любом порядке;</li><li>подсказок, решений и кнопки «Проверить» нет — всё проверяется, когда вы нажмёте «Завершить тренажёр»;</li><li>времени не ограничено: секундомер показывает, сколько прошло, а затраченное время попадает в итог и историю попыток;</li><li>задание засчитывается, только если результат верный и в терминале успешно выполнена команда <code>kubectl ' + t.path + '</code> (её дополнительные флаги — на ваше усмотрение);</li><li>вес задания пропорционален его объёму, проходной балл — ' + D.PASS + ' %.</li></ul>' }));
     if (targets.length > 1) {
       card.appendChild(H('section', { class: 'lab-sec' }, H('h2', null, 'Что попадётся'),
         H('ul', { class: 'lab-tasks' }, ...targets.filter((x) => x !== id).map((x) => drillRow(x, true)))));
@@ -2439,7 +2442,7 @@
     const go = DV.ui.button('Начать тренажёр', { kind: 'primary', icon: 'clock', onclick: () => drillStart(id) });
     if (examOn()) go.disabled = true;
     card.appendChild(H('div', { class: 'lab-actions' }, go,
-      DV.ui.button('Одно задание без таймера', { onclick: () => openTask(drillRandom(id)) }),
+      DV.ui.button('Одно задание с подсказками', { onclick: () => openTask(drillRandom(id)) }),
       H('a', { class: 'lab-mini', href: DV.page.rootPath() + D.article(id) }, DV.ui.icon('file'), 'Статья о команде')));
     card.appendChild(H('p', { class: 'lab-note' }, cur.task || segments.length ? 'Текущий сеанс сохранится и вернётся после тренажёра.' : 'После тренажёра вернётся обычный режим.'));
     card.appendChild(drillAIBox(id));
@@ -2495,7 +2498,7 @@
   const dsetTitles = (id) => dsets.filter((s) => s.drill === id).flatMap((s) => s.items.map((it) => it.spec.title));
   const dsetIds = (s) => s.items.map((it) => it.id).concat(s.fill || []);
 
-  /** Справка kubectl для промпта (lab/engine/kref.js) — подгружается один раз, по требованию. */
+  /** Справка kubectl (lab/engine/kref.js): страница грузит её сама; если не загрузилась — пробуем ещё раз. */
   let krefWait = null;
   function needKref() {
     if (K.kref) return Promise.resolve(true);
@@ -2620,7 +2623,7 @@
     return H('div', { class: 'lab-obatch lab-dset' + (fresh ? ' lab-obatch-new' : ''), 'data-set': s.id },
       H('div', { class: 'lab-ohead' },
         H('span', null, H('span', { class: 'lab-otag' }, 'ИИ'), fmtWhen(s.at) + ' · ' + (s.level ? LEVEL[s.level] : 'смешанная сложность')), del),
-      H('p', { class: 'lab-dset-meta' }, s.items.length + ' ' + G.plural(s.items.length, 'задание', 'задания', 'заданий') + ' от ИИ' + (s.fill.length ? ' + ' + s.fill.length + ' встроенных на замену' : '') + ' · около ' + sess.minutes + ' мин · проходной ' + D.PASS + ' %' + (best != null ? ' · лучший результат ' + best + ' %, попыток ' + hist.length : '')),
+      H('p', { class: 'lab-dset-meta' }, s.items.length + ' ' + G.plural(s.items.length, 'задание', 'задания', 'заданий') + ' от ИИ' + (s.fill.length ? ' + ' + s.fill.length + ' встроенных на замену' : '') + ' · ориентир ~' + sess.minutes + ' мин · проходной ' + D.PASS + ' %' + (best != null ? ' · лучший результат ' + best + ' %, попыток ' + hist.length : '')),
       s.note ? H('p', { class: 'lab-note' }, 'Пожелания: ' + clipText(s.note, 200)) : null,
       ol,
       H('div', { class: 'lab-actions' }, go, solo));
@@ -2737,7 +2740,7 @@
         kind: 'ok',
         set: sid,
         title: 'Готово: ' + items.length + ' ' + G.plural(items.length, 'задание', 'задания', 'заданий') + ' от ИИ, каждое проверено в эмуляторе',
-        text: [dropped.length ? 'Отброшено ' + dropped.length + ': эмулятор не смог их воспроизвести даже после исправления.' : '', fill.length ? 'Встроенных на замену: ' + fill.length + '.' : '', 'Пройдите набор как тренажёр с таймером или решайте задания по одному — с подсказками, решением и разбором.'].filter(Boolean).join(' '),
+        text: [dropped.length ? 'Отброшено ' + dropped.length + ': эмулятор не смог их воспроизвести даже после исправления.' : '', fill.length ? 'Встроенных на замену: ' + fill.length + '.' : '', 'Пройдите набор как тренажёр с секундомером или решайте задания по одному — с подсказками, решением и разбором.'].filter(Boolean).join(' '),
       });
     } catch (e) {
       if (e.name === 'AbortError') done0({ kind: 'muted', title: 'Составление заданий отменено' });
@@ -2762,15 +2765,18 @@
       E.timer.hidden = true;
       return;
     }
+    const drill = !!exam.drill;
     const left = examLeft();
-    if (left <= 0) return examFinish('time');
-    const txt = fmtClock(left);
+    if (!drill && left <= 0) return examFinish('time');
+    const txt = clockText();
+    const low = !drill && left < 5 * 60000;
     E.timer.hidden = false;
     E.timer.textContent = txt;
-    E.timer.classList.toggle('low', left < 5 * 60000);
+    E.timer.classList.toggle('low', low);
+    E.timer.setAttribute('aria-label', drill ? 'Прошло времени в тренажёре' : RU('Осталось времени экзамена'));
     if (E.examClock && E.examClock.isConnected) {
       E.examClock.textContent = txt;
-      E.examClock.classList.toggle('low', left < 5 * 60000);
+      E.examClock.classList.toggle('low', low);
     }
   }
 
@@ -3192,8 +3198,8 @@
       const n = exam.ids.length;
       const id = exam.ids[exam.at || 0];
       const seen = exam.ids.filter((x) => exam.visited[x]).length;
-      lines.push((exam.drill ? 'Идёт тренажёр по команде kubectl ' + D.BY[exam.drill].path + ' (как пробный экзамен; задание засчитывается, только если решено этой командой)' : RU('Идёт пробный экзамен ') + TRACK[exam.track] + (exam.ai ? RU(' (задачи составил ИИ)') : '')) + RU(': вопрос ') + ((exam.at || 0) + 1) + RU(' из ') + n + RU(', вес ') + examWeights()(id) + RU(' %, осталось ') + fmtClock(examLeft()) + RU(', открыто вопросов ') + seen + RU(' из ') + n + (exam.flags[id] ? RU(', вопрос отмечен для возврата') : '') + RU('. Проходной балл ') + exam.pass + RU(' %, частичный зачёт по критериям. Только общие подсказки, без готовых команд решения.'));
-      summary.push((exam.drill ? 'Тренажёр kubectl ' + D.BY[exam.drill].path : RU('Экзамен ') + TRACK[exam.track]) + RU(': вопрос ') + ((exam.at || 0) + 1) + RU(' из ') + n + RU(', осталось ') + fmtClock(examLeft()));
+      lines.push((exam.drill ? 'Идёт тренажёр по команде kubectl ' + D.BY[exam.drill].path + ' (как пробный экзамен; задание засчитывается, только если решено этой командой)' : RU('Идёт пробный экзамен ') + TRACK[exam.track] + (exam.ai ? RU(' (задачи составил ИИ)') : '')) + RU(': вопрос ') + ((exam.at || 0) + 1) + RU(' из ') + n + RU(', вес ') + examWeights()(id) + (exam.drill ? ' %, прошло ' + fmtClock(examSpent()) + ' (время не ограничено)' : RU(' %, осталось ') + fmtClock(examLeft())) + RU(', открыто вопросов ') + seen + RU(' из ') + n + (exam.flags[id] ? RU(', вопрос отмечен для возврата') : '') + RU('. Проходной балл ') + exam.pass + RU(' %, частичный зачёт по критериям. Только общие подсказки, без готовых команд решения.'));
+      summary.push((exam.drill ? 'Тренажёр kubectl ' + D.BY[exam.drill].path : RU('Экзамен ') + TRACK[exam.track]) + RU(': вопрос ') + ((exam.at || 0) + 1) + RU(' из ') + n + (exam.drill ? ', прошло ' + fmtClock(examSpent()) : RU(', осталось ') + fmtClock(examLeft())));
     }
     if (t) {
       lines.push('', RU('Задача: «') + t.title + RU('» (') + TRACK_LONG[t.track] + RU(', сложность: ') + LEVEL[t.level] + ').', RU('Условие: ') + plain(t.story), RU('Что проверяется:'));

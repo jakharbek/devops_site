@@ -992,6 +992,20 @@
     return { out, err: '', code, files };
   }
 
+  /**
+   * Сторож времени: одна команда терминала не должна подвешивать страницу. Term.exec ставит
+   * срок (K.watch.until), долгие циклы модели (часы кластера, циклы оболочки) сверяются с ним
+   * и бросают K.Overtime — команда прерывается, как по Ctrl+C.
+   */
+  class Overtime extends Error {}
+  K.Overtime = Overtime;
+  K.watch = { until: 0, ms: 4000, fired: false };
+  K.watchCheck = () => {
+    if (K.watch.until && Date.now() > K.watch.until) {
+      K.watch.fired = true; // даже если ошибку где-то перехватят, Term.exec узнает о прерывании
+      throw new Overtime('overtime');
+    }
+  };
   K.util = {
     diffLines, udiff, ndiff,
     clone, rng, ALPHA, hashStr, templateHash, sortKeys,

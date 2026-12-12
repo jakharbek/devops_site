@@ -293,6 +293,12 @@ for (const pg of pages) {
             await page.evaluate(() => DV.app.drillStart('scale'));
             if ((await page.locator('.lab-exnav button').count()) !== 5) report(pg, theme, width, 'эмулятор: в тренажёре scale не 5 заданий');
             if (!/Тренажёр · kubectl scale/.test(await page.textContent('.lab-exam .kicker'))) report(pg, theme, width, 'эмулятор: нет подписи тренажёра');
+            // время не ограничено: часы — секундомер, тренажёр не завершается сам даже через два часа
+            await page.evaluate(() => (DV.app.exam.started -= 2 * 3600000 + 5000));
+            await page.waitForTimeout(1300);
+            const clock = await page.evaluate(() => ({ run: !DV.app.exam.finished, t: document.querySelector('.term-timer').textContent, low: document.querySelector('.term-timer').classList.contains('low') }));
+            if (!clock.run || !/^2:00:0\d$/.test(clock.t) || clock.low) report(pg, theme, width, 'эмулятор: часы тренажёра — не секундомер: ' + JSON.stringify(clock));
+            await page.evaluate(() => (DV.app.exam.started += 2 * 3600000 + 5000));
             // первое задание — эталонным решением через терминал
             const sol = await page.evaluate(() => DV.k8s.drills.task(DV.app.exam.ids[0]).solution);
             for (const line of sol) {
