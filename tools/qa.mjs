@@ -316,7 +316,29 @@ for (const pg of pages) {
               await page.fill('.term-in', line);
               await page.press('.term-in', 'Enter');
             }
+            // задание тренажёра — как обычная задача: «Проверить», режим проверки, критерии, «Задача решена», подсказки, решение
+            if (mobile) await page.click('.lab-switch [data-v="task"]');
+            await page.evaluate(() => localStorage.setItem('dv:lab:checkmode', JSON.stringify('emu')));
+            await page.click('.lab-exam .lab-check');
+            if (!(await page.$('.lab-exam .lab-win'))) report(pg, theme, width, 'эмулятор: «Проверить» в тренажёре не показал «Задача решена»');
+            const crit = await page.evaluate(() => ({ ok: document.querySelectorAll('.lab-exam .lab-crit li.ok').length, all: document.querySelectorAll('.lab-exam .lab-crit li').length }));
+            if (!crit.all || crit.ok !== crit.all) report(pg, theme, width, 'эмулятор: критерии задания тренажёра не отмечены: ' + JSON.stringify(crit));
+            for (const [sel, what] of [['.lab-exam .lab-mode', 'переключателя «ИИ + эмулятор / Только эмулятор»'], ['.lab-exam .lab-hints, .lab-exam .lab-sec button', 'подсказок'], ['.lab-exam .lab-solved', 'строки «Решено за …»']]) if (!(await page.$(sel))) report(pg, theme, width, 'эмулятор: в задании тренажёра нет ' + what);
+            if (!mobile && (await page.isHidden('.lab-tabs .lab-tab:nth-child(2)'))) report(pg, theme, width, 'эмулятор: в тренажёре скрыта карта кластера');
             if (shots) await page.screenshot({ path: path.join(shots, pg.id + '-drillexam-' + theme + '-' + width + '.png') });
+            // второе задание: проверка до решения — не решено; «Начать заново» — новый кластер задания
+            await page.click('.lab-exam .lab-win button');
+            if ((await page.evaluate(() => DV.app.exam.at)) !== 1) report(pg, theme, width, 'эмулятор: «Следующее задание» не открыл задание 2');
+            await page.click('.lab-exam .lab-check');
+            if (await page.$('.lab-exam .lab-win')) report(pg, theme, width, 'эмулятор: нерешённое задание тренажёра засчитано');
+            if (!(await page.$('.lab-exam .lab-crit li.bad'))) report(pg, theme, width, 'эмулятор: у нерешённого задания нет невыполненных критериев');
+            const seed0 = await page.evaluate(() => DV.app.exam.seeds[DV.app.exam.ids[1]]);
+            const rb = page.locator('.lab-exam .lab-actions button', { hasText: 'Начать заново' });
+            await rb.click();
+            await page.locator('.lab-exam .lab-actions button', { hasText: 'Нажмите ещё раз' }).click();
+            const after = await page.evaluate(() => ({ seed: DV.app.exam.seeds[DV.app.exam.ids[1]], crit: document.querySelectorAll('.lab-exam .lab-crit li.bad').length }));
+            if (after.seed === seed0 || after.crit) report(pg, theme, width, 'эмулятор: «Начать заново» не пересоздал задание тренажёра');
+            await page.evaluate(() => localStorage.removeItem('dv:lab:checkmode'));
             await page.evaluate(() => DV.app.examFinish());
             if (mobile) await page.click('.lab-switch [data-v="task"]');
             const res = await page.evaluate(() => DV.app.exam && DV.app.exam.finished && DV.app.exam.finished.per[DV.app.exam.ids[0]]);

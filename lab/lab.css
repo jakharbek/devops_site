@@ -130,6 +130,8 @@
 .lab-exnav button.flag::after { content: ""; position: absolute; top: 4px; right: 4px; width: 7px; height: 7px; border-radius: 50%; background: var(--warm); }
 .lab-exam .lab-actions { margin: 18px 0 0; }
 .lab-exam .lab-actions .b2:disabled { opacity: .45; cursor: default; }
+.lab-exam .lab-dwork > .lab-actions { margin: 22px 0 28px; } /* задание тренажёра — как обычная задача */
+.lab-dwork { margin-bottom: 8px; }
 .lab-exscore { display: flex; align-items: center; gap: 18px; margin: 10px 0 8px; padding: 18px 20px; border-radius: 4px; }
 .lab-exscore.ok { background: var(--ok-soft); }
 .lab-exscore.bad { background: var(--err-soft); }

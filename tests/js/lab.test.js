@@ -535,3 +535,18 @@ test('вставка из Windows: \\r\\n, \\r и неразрывный про�
   assert.match(text("cat <<'EOF' > /root/w.txt\r\nhello\r\nEOF\r\n"), /^$/);
   assert.equal(text('cat /root/w.txt'), 'hello\n');
 });
+
+test('kubectl get <имя> -o yaml|json: не найдено ни одного — только ошибка, без пустого List (как kubectl)', () => {
+  const c = K.Cluster.fresh(4);
+  const term = new K.Term(c);
+  for (const f of ['yaml', 'json']) {
+    const r = term.exec('kubectl get clusterrole nope -o ' + f);
+    const out = r.chunks.filter((x) => !x.err).map((x) => x.s).join('');
+    assert.equal(out, '', f);
+    assert.match(r.chunks.map((x) => x.s).join(''), /Error from server \(NotFound\): clusterroles.rbac.authorization.k8s.io "nope" not found/);
+  }
+  // без имён пустой список печатается, как у kubectl
+  assert.match(term.exec('kubectl get po -n empty-ns -o yaml').chunks.map((x) => x.s).join(''), /items: \[\]\nkind: List/);
+  // одно имя найдено из двух — List с ним и ошибка про второе
+  assert.match(term.exec('kubectl get clusterrole nope admin -o yaml').chunks.map((x) => x.s).join(''), /kind: List[\s\S]*"nope" not found/);
+});
