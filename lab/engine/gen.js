@@ -115,7 +115,7 @@
   }
   /** Команда проверки на копии кластера (проверка ничего не меняет у ученика): {out, rc}. */
   function probe(c, cmd) {
-    const copy = K.Cluster.fromJSON(c.toJSON());
+    const copy = c.clone();
     const term = new K.Term(copy);
     const r = run(term, cmd + '; echo "__RC=$?"');
     const all = r.out + r.err;
@@ -559,7 +559,7 @@
    * редактор или эмулятор её не знает (такой шаг один раз уходит модели на исправление).
    */
   function dryRun(c, termState, commands) {
-    const copy = K.Cluster.fromJSON(c.toJSON());
+    const copy = c.clone();
     const term = new K.Term(copy, termState ? JSON.parse(JSON.stringify(termState)) : undefined);
     const runs = [];
     const problems = [];

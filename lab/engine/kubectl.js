@@ -20,19 +20,20 @@
   const { clone } = U;
 
   /* ------------------------------ флаги ------------------------------------------------ */
-  const VALUE = new Set(('namespace output selector filename container image replicas port target-port type name labels env restart ' +
+  const VALUE = new Set(('clusterip output-directory namespaces types namespace output selector filename container image replicas port target-port type name labels env restart ' +
     'from-literal from-file from-env-file from schedule verb resource resource-name role clusterrole user group serviceaccount hard value ' +
     'description tcp node-port cert key docker-server docker-username docker-password docker-email rule class default-backend min-available ' +
     'max-unavailable tail since timeout grace-period cascade to-revision revision min max cpu-percent cpu memory as as-group sort-by ' +
     'field-selector label-columns for kubeconfig context dry-run patch request-timeout protocol external-ip cluster-ip limits requests ' +
     'containers subresource duration overrides image-pull-policy preemption-policy cluster raw validate field-manager template ' +
-    'pod-running-timeout since-time limit-bytes max-log-requests chunk-size output-version show-kind zone api-group verbs kustomize').split(' '));
-  const BOOL = new Set(('all-namespaces show-labels watch stdin tty rm force all overwrite record ignore-daemonsets delete-emptydir-data ' +
+    'section option prependarg appendarg policy allowlist-entry kuberc external-name copy-to set-image profile target address api-prefix accept-hosts reject-paths pod-running-timeout since-time limit-bytes max-log-requests chunk-size output-version show-kind zone api-group verbs kustomize ' +
+    'server certificate-authority client-certificate client-key token username password tls-server-name proxy-url').split(' '));
+  const BOOL = new Set(('create-annotation all-namespaces show-labels watch stdin tty rm force all overwrite record ignore-daemonsets delete-emptydir-data ' +
     'no-headers recursive previous command expose quiet help global-default local list follow current wait server-side prune ' +
     'save-config minify raw-output timestamps prefix flatten allow-missing-template-keys disable-eviction ignore-not-found ' +
     'include-uninitialized privileged keep-annotations client short insecure-skip-tls-verify watch-only no-preemption show-managed-fields ' +
-    'export dry-run-bool attach use-openapi-print-columns namespaced enable-helm load-restrictor').split(' '));
-  const REPEAT = new Set(['filename', 'from-literal', 'from-file', 'env', 'tcp', 'rule', 'verb', 'resource', 'resource-name', 'user', 'group', 'serviceaccount', 'label-columns', 'labels-arr']);
+    'export dry-run-bool attach use-openapi-print-columns namespaced enable-helm load-restrictor embed-certs set-raw-bytes remove-extra-permissions remove-extra-subjects name-only share-processes same-node keep-labels').split(' '));
+  const REPEAT = new Set(['option', 'prependarg', 'appendarg', 'allowlist-entry', 'filename', 'from-literal', 'from-file', 'env', 'tcp', 'rule', 'verb', 'resource', 'resource-name', 'user', 'group', 'serviceaccount', 'label-columns', 'labels-arr']);
   const SHORT = { n: 'namespace', o: 'output', l: 'selector', f: 'filename', c: 'container', A: 'all-namespaces', i: 'stdin', t: 'tty', w: 'watch', L: 'label-columns', R: 'recursive', h: 'help', q: 'quiet', k: 'kustomize', r: 'replicas' };
 
   class Fail extends Error {
@@ -49,7 +50,10 @@
     const short = Object.assign({}, SHORT);
     if (cmd === 'logs') Object.assign(short, { f: 'follow', p: 'previous' });
     if (cmd === 'patch') short.p = 'patch';
+    if (cmd === 'proxy') short.p = 'port';
     if (cmd === 'exec' || cmd === 'attach' || cmd === 'run' || cmd === 'debug') short.c = 'container';
+    if (cmd === 'set') short.c = 'containers';
+    if (cmd === 'set') short.e = 'env';
     const set = (k, v) => {
       if (REPEAT.has(k)) (flags[k] = flags[k] || []).push(v);
       else flags[k] = v;
@@ -69,6 +73,23 @@
             set(k, nx);
             i++;
           } else set(k, 'client-deprecated');
+          continue;
+        }
+        if (k === 'command' && cmd === 'kuberc') {
+          if (eq > 0) set(k, a.slice(eq + 1));
+          else set(k, argv[++i]);
+          continue;
+        }
+        if (k === 'prefix' && cmd === 'set') {
+          set(k, eq > 0 ? a.slice(eq + 1) : argv[++i]);
+          continue;
+        }
+        if (k === 'containers' && cmd === 'top') {
+          set(k, eq > 0 ? a.slice(eq + 1) !== 'false' : true);
+          continue;
+        }
+        if (k === 'raw' && cmd === 'config') {
+          set(k, eq > 0 ? a.slice(eq + 1) !== 'false' : true);
           continue;
         }
         if (VALUE.has(k)) {
@@ -190,6 +211,186 @@
   }
 
   /* =================================================================================
+   * kubeconfig: файлы $KUBECONFIG (через «:») или --kubeconfig, слияние, текущий контекст,
+   * учётные данные → пользователь кластера. Запись — как у kubectl: ключи по алфавиту,
+   * пустые списки — null; новые записи — в первый файл, изменения — в файл, где запись есть.
+   * ================================================================================= */
+  const KC_DEFAULT = '/root/.kube/config';
+  const KC_LISTS = { clusters: 'cluster', contexts: 'context', users: 'user' };
+  const ADMIN_CERT = 'LS0tLS1CRUdJTiBDRVJUSUZJQ0FURS0tLS0tCk1JSURLVENDQWhHZ0F3SUJBZ0lJ';
+  const LAB_SERVERS = /^https:\/\/(172\.30\.1\.2|controlplane|kubernetes|kubernetes\.default(\.svc)?|10\.96\.0\.1)(:6443|:443)?\/?$/;
+  function kcEmpty() {
+    return { apiVersion: 'v1', clusters: null, contexts: null, 'current-context': '', kind: 'Config', users: null };
+  }
+  function kcParse(text) {
+    let o = null;
+    try {
+      o = DV.yaml.parse(text || '');
+    } catch (e) {
+      o = null;
+    }
+    if (!o || typeof o !== 'object' || Array.isArray(o)) o = kcEmpty();
+    for (const k of Object.keys(KC_LISTS)) if (!Array.isArray(o[k])) o[k] = o[k] ? [] : null;
+    return o;
+  }
+  function kcFiles(fs, env, flag, cwd) {
+    const list = flag ? [flag] : ((env && env.KUBECONFIG) || KC_DEFAULT).split(':').filter(Boolean);
+    return list.map((p) => {
+      const path = K.norm(p, cwd || '/root');
+      const text = fs ? fs.read(path) : null;
+      return { name: p, path, text, obj: text !== null ? kcParse(text) : null };
+    });
+  }
+  /** Слитый взгляд на файлы: первое вхождение имени побеждает (как в kubectl). */
+  function kcMerge(files) {
+    const m = kcEmpty();
+    m.preferences = undefined;
+    for (const f of files) {
+      if (!f.obj) continue;
+      if (!m['current-context'] && f.obj['current-context']) m['current-context'] = f.obj['current-context'];
+      if (f.obj.preferences && !m.preferences) m.preferences = f.obj.preferences;
+      for (const k of Object.keys(KC_LISTS)) {
+        for (const it of f.obj[k] || []) {
+          if (!it || !it.name) continue;
+          if (!m[k]) m[k] = [];
+          if (!m[k].some((x) => x.name === it.name)) m[k].push(clone(it));
+        }
+      }
+    }
+    return m;
+  }
+  function kcText(o) {
+    const w = clone(o);
+    for (const k of Object.keys(KC_LISTS)) if (Array.isArray(w[k]) && !w[k].length) w[k] = null;
+    if (w['current-context'] === undefined) w['current-context'] = '';
+    return DV.yaml.stringify(w);
+  }
+  const kcFind = (o, list, name) => ((o && o[list]) || []).find((x) => x.name === name);
+  /** Сертификат клиента → {cn, o[]} по метке эмулятора «CN=…» (и «O=…»). */
+  function certSubject(pem) {
+    const cn = /CN=([^,)\n/]+)/.exec(pem || '');
+    if (!cn) return null;
+    const orgs = [];
+    const re = /\bO=([^,)\n/]+)/g;
+    let m;
+    while ((m = re.exec(pem))) orgs.push(m[1].trim());
+    return { cn: cn[1].trim(), o: orgs };
+  }
+  /**
+   * Контекст и учётные данные: {name, ns, server, user (null — администратор), authErr, ctxErr}.
+   * over: --context, --cluster, --user, --server из командной строки.
+   */
+  function kcResolve(c, merged, fs, over, cwd) {
+    const name = over.context || merged['current-context'] || '';
+    const r = { name, ns: '', server: '', user: null, authErr: null, ctxErr: null, userName: '' };
+    const cx = name ? kcFind(merged, 'contexts', name) : null;
+    if (over.context && !cx) {
+      r.ctxErr = 'Error in configuration: context was not found for specified context: ' + over.context;
+      return r;
+    }
+    const ctxv = (cx && cx.context) || {};
+    r.ns = ctxv.namespace || '';
+    const clName = over.cluster || ctxv.cluster;
+    const cl = clName ? kcFind(merged, 'clusters', clName) : null;
+    r.server = over.server || (cl && cl.cluster && cl.cluster.server) || '';
+    if (over.cluster && !cl) r.ctxErr = 'error: no server found for cluster "' + over.cluster + '"';
+    const uName = over.user || ctxv.user;
+    r.userName = uName || '';
+    const ue = uName ? kcFind(merged, 'users', uName) : null;
+    if (over.user && !ue) {
+      r.ctxErr = 'error: auth info "' + over.user + '" does not exist';
+      return r;
+    }
+    const u = over.token ? { token: over.token } : (ue && ue.user) || {};
+    const read = (p) => (fs ? fs.read(K.norm(p, cwd || '/root')) : null);
+    if (String(u['client-certificate-data'] || '').startsWith(ADMIN_CERT)) return r;
+    if (u.token) {
+      const parts = String(u.token).split('.');
+      let sub = '';
+      try {
+        sub = JSON.parse(U.b64dec(parts[1] || '')).sub || '';
+      } catch (e) {
+        sub = '';
+      }
+      const m = /^system:serviceaccount:([^:]+):(.+)$/.exec(sub);
+      if (m && c.get('ServiceAccount', m[1], m[2])) r.user = K.Cluster.user(sub);
+      else r.authErr = 'error: You must be logged in to the server (Unauthorized)';
+      return r;
+    }
+    let pem = null;
+    if (u['client-certificate-data']) {
+      try {
+        pem = U.b64dec(u['client-certificate-data']);
+      } catch (e) {
+        pem = null;
+      }
+    } else if (u['client-certificate']) {
+      pem = read(u['client-certificate']);
+      if (pem === null) {
+        r.authErr = 'error: unable to read client-cert ' + u['client-certificate'] + ' for ' + uName + ' due to open ' + u['client-certificate'] + ': no such file or directory';
+        return r;
+      }
+    }
+    if (pem !== null) {
+      const s = certSubject(pem);
+      const issued = s && /MIIDJzCCAg\+gAwIBAgIIX/.test(pem); // подписан CA кластера (метка сертификатов эмулятора)
+      if (!s || !issued) r.authErr = 'error: You must be logged in to the server (Unauthorized)';
+      else if (s.cn !== 'kubernetes-admin') r.user = K.Cluster.user(s.cn, s.o);
+      return r;
+    }
+    if (u.username) {
+      r.authErr = 'error: You must be logged in to the server (Unauthorized)';
+      return r;
+    }
+    r.authErr = 'error: You must be logged in to the server (the server has asked for the client to provide credentials)';
+    return r;
+  }
+
+  /* Тексты настоящего kubectl v1.37.4 (сняты с бинарника): kubectl completion <оболочка> и kubectl options. */
+  const KTEXT = {"bash":"\n# Copyright 2016 The Kubernetes Authors.\n#\n# Licensed under the Apache License, Version 2.0 (the \"License\");\n# you may not use this file except in compliance with the License.\n# You may obtain a copy of the License at\n#\n#     http://www.apache.org/licenses/LICENSE-2.0\n#\n# Unless required by applicable law or agreed to in writing, software\n# distributed under the License is distributed on an \"AS IS\" BASIS,\n# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.\n# See the License for the specific language governing permissions and\n# limitations under the License.\n# bash completion V2 for kubectl                              -*- shell-script -*-\n\n__kubectl_debug()\n{\n    if [[ -n ${BASH_COMP_DEBUG_FILE-} ]]; then\n        echo \"$*\" >> \"${BASH_COMP_DEBUG_FILE}\"\n    fi\n}\n\n# Macs have bash3 for which the bash-completion package doesn't include\n# _init_completion. This is a minimal version of that function.\n__kubectl_init_completion()\n{\n    COMPREPLY=()\n    _get_comp_words_by_ref \"$@\" cur prev words cword\n}\n\n# This function calls the kubectl program to obtain the completion\n# results and the directive.  It fills the 'out' and 'directive' vars.\n__kubectl_get_completion_results() {\n    local requestComp lastParam lastChar args\n\n    # Prepare the command to request completions for the program.\n    # Calling ${words[0]} instead of directly kubectl allows handling aliases\n    args=(\"${words[@]:1}\")\n    requestComp=\"${words[0]} __complete ${args[*]}\"\n\n    lastParam=${words[$((${#words[@]}-1))]}\n    lastChar=${lastParam:$((${#lastParam}-1)):1}\n    __kubectl_debug \"lastParam ${lastParam}, lastChar ${lastChar}\"\n\n    if [[ -z ${cur} && ${lastChar} != = ]]; then\n        # If the last parameter is complete (there is a space following it)\n        # We add an extra empty parameter so we can indicate this to the go method.\n        __kubectl_debug \"Adding extra empty parameter\"\n        requestComp=\"${requestComp} ''\"\n    fi\n\n    # When completing a flag with an = (e.g., kubectl -n=<TAB>)\n    # bash focuses on the part after the =, so we need to remove\n    # the flag part from $cur\n    if [[ ${cur} == -*=* ]]; then\n        cur=\"${cur#*=}\"\n    fi\n\n    __kubectl_debug \"Calling ${requestComp}\"\n    # Use eval to handle any environment variables and such\n    out=$(eval \"${requestComp}\" 2>/dev/null)\n\n    # Extract the directive integer at the very end of the output following a colon (:)\n    directive=${out##*:}\n    # Remove the directive\n    out=${out%:*}\n    if [[ ${directive} == \"${out}\" ]]; then\n        # There is not directive specified\n        directive=0\n    fi\n    __kubectl_debug \"The completion directive is: ${directive}\"\n    __kubectl_debug \"The completions are: ${out}\"\n}\n\n__kubectl_process_completion_results() {\n    local shellCompDirectiveError=1\n    local shellCompDirectiveNoSpace=2\n    local shellCompDirectiveNoFileComp=4\n    local shellCompDirectiveFilterFileExt=8\n    local shellCompDirectiveFilterDirs=16\n    local shellCompDirectiveKeepOrder=32\n\n    if (((directive & shellCompDirectiveError) != 0)); then\n        # Error code.  No completion.\n        __kubectl_debug \"Received error from custom completion go code\"\n        return\n    else\n        if (((directive & shellCompDirectiveNoSpace) != 0)); then\n            if [[ $(type -t compopt) == builtin ]]; then\n                __kubectl_debug \"Activating no space\"\n                compopt -o nospace\n            else\n                __kubectl_debug \"No space directive not supported in this version of bash\"\n            fi\n        fi\n        if (((directive & shellCompDirectiveKeepOrder) != 0)); then\n            if [[ $(type -t compopt) == builtin ]]; then\n                # no sort isn't supported for bash less than < 4.4\n                if [[ ${BASH_VERSINFO[0]} -lt 4 || ( ${BASH_VERSINFO[0]} -eq 4 && ${BASH_VERSINFO[1]} -lt 4 ) ]]; then\n                    __kubectl_debug \"No sort directive not supported in this version of bash\"\n                else\n                    __kubectl_debug \"Activating keep order\"\n                    compopt -o nosort\n                fi\n            else\n                __kubectl_debug \"No sort directive not supported in this version of bash\"\n            fi\n        fi\n        if (((directive & shellCompDirectiveNoFileComp) != 0)); then\n            if [[ $(type -t compopt) == builtin ]]; then\n                __kubectl_debug \"Activating no file completion\"\n                compopt +o default\n            else\n                __kubectl_debug \"No file completion directive not supported in this version of bash\"\n            fi\n        fi\n    fi\n\n    # Separate activeHelp from normal completions\n    local completions=()\n    local activeHelp=()\n    __kubectl_extract_activeHelp\n\n    if (((directive & shellCompDirectiveFilterFileExt) != 0)); then\n        # File extension filtering\n        local fullFilter=\"\" filter filteringCmd\n\n        # Do not use quotes around the $completions variable or else newline\n        # characters will be kept.\n        for filter in ${completions[*]}; do\n            fullFilter+=\"$filter|\"\n        done\n\n        filteringCmd=\"_filedir $fullFilter\"\n        __kubectl_debug \"File filtering command: $filteringCmd\"\n        $filteringCmd\n    elif (((directive & shellCompDirectiveFilterDirs) != 0)); then\n        # File completion for directories only\n\n        local subdir\n        subdir=${completions[0]}\n        if [[ -n $subdir ]]; then\n            __kubectl_debug \"Listing directories in $subdir\"\n            pushd \"$subdir\" >/dev/null 2>&1 && _filedir -d && popd >/dev/null 2>&1 || return\n        else\n            __kubectl_debug \"Listing directories in .\"\n            _filedir -d\n        fi\n    else\n        __kubectl_handle_completion_types\n    fi\n\n    __kubectl_handle_special_char \"$cur\" :\n    __kubectl_handle_special_char \"$cur\" =\n\n    # Print the activeHelp statements before we finish\n    __kubectl_handle_activeHelp\n}\n\n__kubectl_handle_activeHelp() {\n    # Print the activeHelp statements\n    if ((${#activeHelp[*]} != 0)); then\n        if [ -z $COMP_TYPE ]; then\n            # Bash v3 does not set the COMP_TYPE variable.\n            printf \"\\n\";\n            printf \"%s\\n\" \"${activeHelp[@]}\"\n            printf \"\\n\"\n            __kubectl_reprint_commandLine\n            return\n        fi\n\n        # Only print ActiveHelp on the second TAB press\n        if [ $COMP_TYPE -eq 63 ]; then\n            printf \"\\n\"\n            printf \"%s\\n\" \"${activeHelp[@]}\"\n\n            if ((${#COMPREPLY[*]} == 0)); then\n                # When there are no completion choices from the program, file completion\n                # may kick in if the program has not disabled it; in such a case, we want\n                # to know if any files will match what the user typed, so that we know if\n                # there will be completions presented, so that we know how to handle ActiveHelp.\n                # To find out, we actually trigger the file completion ourselves;\n                # the call to _filedir will fill COMPREPLY if files match.\n                if (((directive & shellCompDirectiveNoFileComp) == 0)); then\n                    __kubectl_debug \"Listing files\"\n                    _filedir\n                fi\n            fi\n\n            if ((${#COMPREPLY[*]} != 0)); then\n                # If there are completion choices to be shown, print a delimiter.\n                # Re-printing the command-line will automatically be done\n                # by the shell when it prints the completion choices.\n                printf -- \"--\"\n            else\n                # When there are no completion choices at all, we need\n                # to re-print the command-line since the shell will\n                # not be doing it itself.\n                __kubectl_reprint_commandLine\n            fi\n        elif [ $COMP_TYPE -eq 37 ] || [ $COMP_TYPE -eq 42 ]; then\n            # For completion type: menu-complete/menu-complete-backward and insert-completions\n            # the completions are immediately inserted into the command-line, so we first\n            # print the activeHelp message and reprint the command-line since the shell won't.\n            printf \"\\n\"\n            printf \"%s\\n\" \"${activeHelp[@]}\"\n\n            __kubectl_reprint_commandLine\n        fi\n    fi\n}\n\n__kubectl_reprint_commandLine() {\n    # The prompt format is only available from bash 4.4.\n    # We test if it is available before using it.\n    if (x=${PS1@P}) 2> /dev/null; then\n        printf \"%s\" \"${PS1@P}${COMP_LINE[@]}\"\n    else\n        # Can't print the prompt.  Just print the\n        # text the user had typed, it is workable enough.\n        printf \"%s\" \"${COMP_LINE[@]}\"\n    fi\n}\n\n# Separate activeHelp lines from real completions.\n# Fills the $activeHelp and $completions arrays.\n__kubectl_extract_activeHelp() {\n    local activeHelpMarker=\"_activeHelp_ \"\n    local endIndex=${#activeHelpMarker}\n\n    while IFS='' read -r comp; do\n        [[ -z $comp ]] && continue\n\n        if [[ ${comp:0:endIndex} == $activeHelpMarker ]]; then\n            comp=${comp:endIndex}\n            __kubectl_debug \"ActiveHelp found: $comp\"\n            if [[ -n $comp ]]; then\n                activeHelp+=(\"$comp\")\n            fi\n        else\n            # Not an activeHelp line but a normal completion\n            completions+=(\"$comp\")\n        fi\n    done <<<\"${out}\"\n}\n\n__kubectl_handle_completion_types() {\n    __kubectl_debug \"__kubectl_handle_completion_types: COMP_TYPE is $COMP_TYPE\"\n\n    case $COMP_TYPE in\n    37|42)\n        # Type: menu-complete/menu-complete-backward and insert-completions\n        # If the user requested inserting one completion at a time, or all\n        # completions at once on the command-line we must remove the descriptions.\n        # https://github.com/spf13/cobra/issues/1508\n\n        # If there are no completions, we don't need to do anything\n        (( ${#completions[@]} == 0 )) && return 0\n\n        local tab=$'\\t'\n\n        # Strip any description and escape the completion to handled special characters\n        IFS=$'\\n' read -ra completions -d '' < <(printf \"%q\\n\" \"${completions[@]%%$tab*}\")\n\n        # Only consider the completions that match\n        IFS=$'\\n' read -ra COMPREPLY -d '' < <(IFS=$'\\n'; compgen -W \"${completions[*]}\" -- \"${cur}\")\n\n        # compgen looses the escaping so we need to escape all completions again since they will\n        # all be inserted on the command-line.\n        IFS=$'\\n' read -ra COMPREPLY -d '' < <(printf \"%q\\n\" \"${COMPREPLY[@]}\")\n        ;;\n\n    *)\n        # Type: complete (normal completion)\n        __kubectl_handle_standard_completion_case\n        ;;\n    esac\n}\n\n__kubectl_handle_standard_completion_case() {\n    local tab=$'\\t'\n\n    # If there are no completions, we don't need to do anything\n    (( ${#completions[@]} == 0 )) && return 0\n\n    # Short circuit to optimize if we don't have descriptions\n    if [[ \"${completions[*]}\" != *$tab* ]]; then\n        # First, escape the completions to handle special characters\n        IFS=$'\\n' read -ra completions -d '' < <(printf \"%q\\n\" \"${completions[@]}\")\n        # Only consider the completions that match what the user typed\n        IFS=$'\\n' read -ra COMPREPLY -d '' < <(IFS=$'\\n'; compgen -W \"${completions[*]}\" -- \"${cur}\")\n\n        # compgen looses the escaping so, if there is only a single completion, we need to\n        # escape it again because it will be inserted on the command-line.  If there are multiple\n        # completions, we don't want to escape them because they will be printed in a list\n        # and we don't want to show escape characters in that list.\n        if (( ${#COMPREPLY[@]} == 1 )); then\n            COMPREPLY[0]=$(printf \"%q\" \"${COMPREPLY[0]}\")\n        fi\n        return 0\n    fi\n\n    local longest=0\n    local compline\n    # Look for the longest completion so that we can format things nicely\n    while IFS='' read -r compline; do\n        [[ -z $compline ]] && continue\n\n        # Before checking if the completion matches what the user typed,\n        # we need to strip any description and escape the completion to handle special\n        # characters because those escape characters are part of what the user typed.\n        # Don't call \"printf\" in a sub-shell because it will be much slower\n        # since we are in a loop.\n        printf -v comp \"%q\" \"${compline%%$tab*}\" &>/dev/null || comp=$(printf \"%q\" \"${compline%%$tab*}\")\n\n        # Only consider the completions that match\n        [[ $comp == \"$cur\"* ]] || continue\n\n        # The completions matches.  Add it to the list of full completions including\n        # its description.  We don't escape the completion because it may get printed\n        # in a list if there are more than one and we don't want show escape characters\n        # in that list.\n        COMPREPLY+=(\"$compline\")\n\n        # Strip any description before checking the length, and again, don't escape\n        # the completion because this length is only used when printing the completions\n        # in a list and we don't want show escape characters in that list.\n        comp=${compline%%$tab*}\n        if ((${#comp}>longest)); then\n            longest=${#comp}\n        fi\n    done < <(printf \"%s\\n\" \"${completions[@]}\")\n\n    # If there is a single completion left, remove the description text and escape any special characters\n    if ((${#COMPREPLY[*]} == 1)); then\n        __kubectl_debug \"COMPREPLY[0]: ${COMPREPLY[0]}\"\n        COMPREPLY[0]=$(printf \"%q\" \"${COMPREPLY[0]%%$tab*}\")\n        __kubectl_debug \"Removed description from single completion, which is now: ${COMPREPLY[0]}\"\n    else\n        # Format the descriptions\n        __kubectl_format_comp_descriptions $longest\n    fi\n}\n\n__kubectl_handle_special_char()\n{\n    local comp=\"$1\"\n    local char=$2\n    if [[ \"$comp\" == *${char}* && \"$COMP_WORDBREAKS\" == *${char}* ]]; then\n        local word=${comp%\"${comp##*${char}}\"}\n        local idx=${#COMPREPLY[*]}\n        while ((--idx >= 0)); do\n            COMPREPLY[idx]=${COMPREPLY[idx]#\"$word\"}\n        done\n    fi\n}\n\n__kubectl_format_comp_descriptions()\n{\n    local tab=$'\\t'\n    local comp desc maxdesclength\n    local longest=$1\n\n    local i ci\n    for ci in ${!COMPREPLY[*]}; do\n        comp=${COMPREPLY[ci]}\n        # Properly format the description string which follows a tab character if there is one\n        if [[ \"$comp\" == *$tab* ]]; then\n            __kubectl_debug \"Original comp: $comp\"\n            desc=${comp#*$tab}\n            comp=${comp%%$tab*}\n\n            # $COLUMNS stores the current shell width.\n            # Remove an extra 4 because we add 2 spaces and 2 parentheses.\n            maxdesclength=$(( COLUMNS - longest - 4 ))\n\n            # Make sure we can fit a description of at least 8 characters\n            # if we are to align the descriptions.\n            if ((maxdesclength > 8)); then\n                # Add the proper number of spaces to align the descriptions\n                for ((i = ${#comp} ; i < longest ; i++)); do\n                    comp+=\" \"\n                done\n            else\n                # Don't pad the descriptions so we can fit more text after the completion\n                maxdesclength=$(( COLUMNS - ${#comp} - 4 ))\n            fi\n\n            # If there is enough space for any description text,\n            # truncate the descriptions that are too long for the shell width\n            if ((maxdesclength > 0)); then\n                if ((${#desc} > maxdesclength)); then\n                    desc=${desc:0:$(( maxdesclength - 1 ))}\n                    desc+=\"…\"\n                fi\n                comp+=\"  ($desc)\"\n            fi\n            COMPREPLY[ci]=$comp\n            __kubectl_debug \"Final comp: $comp\"\n        fi\n    done\n}\n\n__start_kubectl()\n{\n    local cur prev words cword split\n\n    COMPREPLY=()\n\n    # Call _init_completion from the bash-completion package\n    # to prepare the arguments properly\n    if declare -F _init_completion >/dev/null 2>&1; then\n        _init_completion -n =: || return\n    else\n        __kubectl_init_completion -n =: || return\n    fi\n\n    __kubectl_debug\n    __kubectl_debug \"========= starting completion logic ==========\"\n    __kubectl_debug \"cur is ${cur}, words[*] is ${words[*]}, #words[@] is ${#words[@]}, cword is $cword\"\n\n    # The user could have moved the cursor backwards on the command-line.\n    # We need to trigger completion from the $cword location, so we need\n    # to truncate the command-line ($words) up to the $cword location.\n    words=(\"${words[@]:0:$cword+1}\")\n    __kubectl_debug \"Truncated words[*]: ${words[*]},\"\n\n    local out directive\n    __kubectl_get_completion_results\n    __kubectl_process_completion_results\n}\n\nif [[ $(type -t compopt) = \"builtin\" ]]; then\n    complete -o default -F __start_kubectl kubectl\nelse\n    complete -o default -o nospace -F __start_kubectl kubectl\nfi\n\n# ex: ts=4 sw=4 et filetype=sh\n","zsh":"#compdef kubectl\ncompdef _kubectl kubectl\n\n# Copyright 2016 The Kubernetes Authors.\n#\n# Licensed under the Apache License, Version 2.0 (the \"License\");\n# you may not use this file except in compliance with the License.\n# You may obtain a copy of the License at\n#\n#     http://www.apache.org/licenses/LICENSE-2.0\n#\n# Unless required by applicable law or agreed to in writing, software\n# distributed under the License is distributed on an \"AS IS\" BASIS,\n# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.\n# See the License for the specific language governing permissions and\n# limitations under the License.\n#compdef kubectl\ncompdef _kubectl kubectl\n\n# zsh completion for kubectl                              -*- shell-script -*-\n\n__kubectl_debug()\n{\n    local file=\"$BASH_COMP_DEBUG_FILE\"\n    if [[ -n ${file} ]]; then\n        echo \"$*\" >> \"${file}\"\n    fi\n}\n\n_kubectl()\n{\n    local shellCompDirectiveError=1\n    local shellCompDirectiveNoSpace=2\n    local shellCompDirectiveNoFileComp=4\n    local shellCompDirectiveFilterFileExt=8\n    local shellCompDirectiveFilterDirs=16\n    local shellCompDirectiveKeepOrder=32\n\n    local lastParam lastChar flagPrefix requestComp out directive comp lastComp noSpace keepOrder\n    local -a completions\n\n    __kubectl_debug \"\\n========= starting completion logic ==========\"\n    __kubectl_debug \"CURRENT: ${CURRENT}, words[*]: ${words[*]}\"\n\n    # The user could have moved the cursor backwards on the command-line.\n    # We need to trigger completion from the $CURRENT location, so we need\n    # to truncate the command-line ($words) up to the $CURRENT location.\n    # (We cannot use $CURSOR as its value does not work when a command is an alias.)\n    words=(\"${=words[1,CURRENT]}\")\n    __kubectl_debug \"Truncated words[*]: ${words[*]},\"\n\n    lastParam=${words[-1]}\n    lastChar=${lastParam[-1]}\n    __kubectl_debug \"lastParam: ${lastParam}, lastChar: ${lastChar}\"\n\n    # For zsh, when completing a flag with an = (e.g., kubectl -n=<TAB>)\n    # completions must be prefixed with the flag\n    setopt local_options BASH_REMATCH\n    if [[ \"${lastParam}\" =~ '-.*=' ]]; then\n        # We are dealing with a flag with an =\n        flagPrefix=\"-P ${BASH_REMATCH}\"\n    fi\n\n    # Prepare the command to obtain completions\n    requestComp=\"${words[1]} __complete ${words[2,-1]}\"\n    if [ \"${lastChar}\" = \"\" ]; then\n        # If the last parameter is complete (there is a space following it)\n        # We add an extra empty parameter so we can indicate this to the go completion code.\n        __kubectl_debug \"Adding extra empty parameter\"\n        requestComp=\"${requestComp} \\\"\\\"\"\n    fi\n\n    __kubectl_debug \"About to call: eval ${requestComp}\"\n\n    # Use eval to handle any environment variables and such\n    out=$(eval ${requestComp} 2>/dev/null)\n    __kubectl_debug \"completion output: ${out}\"\n\n    # Extract the directive integer following a : from the last line\n    local lastLine\n    while IFS='\\n' read -r line; do\n        lastLine=${line}\n    done < <(printf \"%s\\n\" \"${out[@]}\")\n    __kubectl_debug \"last line: ${lastLine}\"\n\n    if [ \"${lastLine[1]}\" = : ]; then\n        directive=${lastLine[2,-1]}\n        # Remove the directive including the : and the newline\n        local suffix\n        (( suffix=${#lastLine}+2))\n        out=${out[1,-$suffix]}\n    else\n        # There is no directive specified.  Leave $out as is.\n        __kubectl_debug \"No directive found.  Setting do default\"\n        directive=0\n    fi\n\n    __kubectl_debug \"directive: ${directive}\"\n    __kubectl_debug \"completions: ${out}\"\n    __kubectl_debug \"flagPrefix: ${flagPrefix}\"\n\n    if [ $((directive & shellCompDirectiveError)) -ne 0 ]; then\n        __kubectl_debug \"Completion received error. Ignoring completions.\"\n        return\n    fi\n\n    local activeHelpMarker=\"_activeHelp_ \"\n    local endIndex=${#activeHelpMarker}\n    local startIndex=$((${#activeHelpMarker}+1))\n    local hasActiveHelp=0\n    while IFS='\\n' read -r comp; do\n        # Check if this is an activeHelp statement (i.e., prefixed with $activeHelpMarker)\n        if [ \"${comp[1,$endIndex]}\" = \"$activeHelpMarker\" ];then\n            __kubectl_debug \"ActiveHelp found: $comp\"\n            comp=\"${comp[$startIndex,-1]}\"\n            if [ -n \"$comp\" ]; then\n                compadd -x \"${comp}\"\n                __kubectl_debug \"ActiveHelp will need delimiter\"\n                hasActiveHelp=1\n            fi\n\n            continue\n        fi\n\n        if [ -n \"$comp\" ]; then\n            # If requested, completions are returned with a description.\n            # The description is preceded by a TAB character.\n            # For zsh's _describe, we need to use a : instead of a TAB.\n            # We first need to escape any : as part of the completion itself.\n            comp=${comp//:/\\\\:}\n\n            local tab=\"$(printf '\\t')\"\n            comp=${comp//$tab/:}\n\n            __kubectl_debug \"Adding completion: ${comp}\"\n            completions+=${comp}\n            lastComp=$comp\n        fi\n    done < <(printf \"%s\\n\" \"${out[@]}\")\n\n    # Add a delimiter after the activeHelp statements, but only if:\n    # - there are completions following the activeHelp statements, or\n    # - file completion will be performed (so there will be choices after the activeHelp)\n    if [ $hasActiveHelp -eq 1 ]; then\n        if [ ${#completions} -ne 0 ] || [ $((directive & shellCompDirectiveNoFileComp)) -eq 0 ]; then\n            __kubectl_debug \"Adding activeHelp delimiter\"\n            compadd -x \"--\"\n            hasActiveHelp=0\n        fi\n    fi\n\n    if [ $((directive & shellCompDirectiveNoSpace)) -ne 0 ]; then\n        __kubectl_debug \"Activating nospace.\"\n        noSpace=\"-S ''\"\n    fi\n\n    if [ $((directive & shellCompDirectiveKeepOrder)) -ne 0 ]; then\n        __kubectl_debug \"Activating keep order.\"\n        keepOrder=\"-V\"\n    fi\n\n    if [ $((directive & shellCompDirectiveFilterFileExt)) -ne 0 ]; then\n        # File extension filtering\n        local filteringCmd\n        filteringCmd='_files'\n        for filter in ${completions[@]}; do\n            if [ ${filter[1]} != '*' ]; then\n                # zsh requires a glob pattern to do file filtering\n                filter=\"\\*.$filter\"\n            fi\n            filteringCmd+=\" -g $filter\"\n        done\n        filteringCmd+=\" ${flagPrefix}\"\n\n        __kubectl_debug \"File filtering command: $filteringCmd\"\n        _arguments '*:filename:'\"$filteringCmd\"\n    elif [ $((directive & shellCompDirectiveFilterDirs)) -ne 0 ]; then\n        # File completion for directories only\n        local subdir\n        subdir=\"${completions[1]}\"\n        if [ -n \"$subdir\" ]; then\n            __kubectl_debug \"Listing directories in $subdir\"\n            pushd \"${subdir}\" >/dev/null 2>&1\n        else\n            __kubectl_debug \"Listing directories in .\"\n        fi\n\n        local result\n        _arguments '*:dirname:_files -/'\" ${flagPrefix}\"\n        result=$?\n        if [ -n \"$subdir\" ]; then\n            popd >/dev/null 2>&1\n        fi\n        return $result\n    else\n        __kubectl_debug \"Calling _describe\"\n        if eval _describe $keepOrder \"completions\" completions $flagPrefix $noSpace; then\n            __kubectl_debug \"_describe found some completions\"\n\n            # Return the success of having called _describe\n            return 0\n        else\n            __kubectl_debug \"_describe did not find completions.\"\n            __kubectl_debug \"Checking if we should do file completion.\"\n            if [ $((directive & shellCompDirectiveNoFileComp)) -ne 0 ]; then\n                __kubectl_debug \"deactivating file completion\"\n\n                # We must return an error code here to let zsh know that there were no\n                # completions found by _describe; this is what will trigger other\n                # matching algorithms to attempt to find completions.\n                # For example zsh can match letters in the middle of words.\n                return 1\n            else\n                # Perform file completion\n                __kubectl_debug \"Activating file completion\"\n\n                # We must return the result of this command, so it must be the\n                # last command, or else we must store its result to return it.\n                _arguments '*:filename:_files'\" ${flagPrefix}\"\n            fi\n        fi\n    fi\n}\n\n# don't run the completion function when being source-ed or eval-ed\nif [ \"$funcstack[1]\" = \"_kubectl\" ]; then\n    _kubectl\nfi\n","fish":"\n# Copyright 2016 The Kubernetes Authors.\n#\n# Licensed under the Apache License, Version 2.0 (the \"License\");\n# you may not use this file except in compliance with the License.\n# You may obtain a copy of the License at\n#\n#     http://www.apache.org/licenses/LICENSE-2.0\n#\n# Unless required by applicable law or agreed to in writing, software\n# distributed under the License is distributed on an \"AS IS\" BASIS,\n# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.\n# See the License for the specific language governing permissions and\n# limitations under the License.\n# fish completion for kubectl                              -*- shell-script -*-\n\nfunction __kubectl_debug\n    set -l file \"$BASH_COMP_DEBUG_FILE\"\n    if test -n \"$file\"\n        echo \"$argv\" >> $file\n    end\nend\n\nfunction __kubectl_perform_completion\n    __kubectl_debug \"Starting __kubectl_perform_completion\"\n\n    # Extract all args except the last one\n    set -l args (commandline -opc)\n    # Extract the last arg and escape it in case it is a space\n    set -l lastArg (string escape -- (commandline -ct))\n\n    __kubectl_debug \"args: $args\"\n    __kubectl_debug \"last arg: $lastArg\"\n\n    # Disable ActiveHelp which is not supported for fish shell\n    set -l requestComp \"KUBECTL_ACTIVE_HELP=0 $args[1] __complete $args[2..-1] $lastArg\"\n\n    __kubectl_debug \"Calling $requestComp\"\n    set -l results (eval $requestComp 2> /dev/null)\n\n    # Some programs may output extra empty lines after the directive.\n    # Let's ignore them or else it will break completion.\n    # Ref: https://github.com/spf13/cobra/issues/1279\n    for line in $results[-1..1]\n        if test (string trim -- $line) = \"\"\n            # Found an empty line, remove it\n            set results $results[1..-2]\n        else\n            # Found non-empty line, we have our proper output\n            break\n        end\n    end\n\n    set -l comps $results[1..-2]\n    set -l directiveLine $results[-1]\n\n    # For Fish, when completing a flag with an = (e.g., <program> -n=<TAB>)\n    # completions must be prefixed with the flag\n    set -l flagPrefix (string match -r -- '-.*=' \"$lastArg\")\n\n    __kubectl_debug \"Comps: $comps\"\n    __kubectl_debug \"DirectiveLine: $directiveLine\"\n    __kubectl_debug \"flagPrefix: $flagPrefix\"\n\n    for comp in $comps\n        printf \"%s%s\\n\" \"$flagPrefix\" \"$comp\"\n    end\n\n    printf \"%s\\n\" \"$directiveLine\"\nend\n\n# this function limits calls to __kubectl_perform_completion, by caching the result behind $__kubectl_perform_completion_once_result\nfunction __kubectl_perform_completion_once\n    __kubectl_debug \"Starting __kubectl_perform_completion_once\"\n\n    if test -n \"$__kubectl_perform_completion_once_result\"\n        __kubectl_debug \"Seems like a valid result already exists, skipping __kubectl_perform_completion\"\n        return 0\n    end\n\n    set --global __kubectl_perform_completion_once_result (__kubectl_perform_completion)\n    if test -z \"$__kubectl_perform_completion_once_result\"\n        __kubectl_debug \"No completions, probably due to a failure\"\n        return 1\n    end\n\n    __kubectl_debug \"Performed completions and set __kubectl_perform_completion_once_result\"\n    return 0\nend\n\n# this function is used to clear the $__kubectl_perform_completion_once_result variable after completions are run\nfunction __kubectl_clear_perform_completion_once_result\n    __kubectl_debug \"\"\n    __kubectl_debug \"========= clearing previously set __kubectl_perform_completion_once_result variable ==========\"\n    set --erase __kubectl_perform_completion_once_result\n    __kubectl_debug \"Successfully erased the variable __kubectl_perform_completion_once_result\"\nend\n\nfunction __kubectl_requires_order_preservation\n    __kubectl_debug \"\"\n    __kubectl_debug \"========= checking if order preservation is required ==========\"\n\n    __kubectl_perform_completion_once\n    if test -z \"$__kubectl_perform_completion_once_result\"\n        __kubectl_debug \"Error determining if order preservation is required\"\n        return 1\n    end\n\n    set -l directive (string sub --start 2 $__kubectl_perform_completion_once_result[-1])\n    __kubectl_debug \"Directive is: $directive\"\n\n    set -l shellCompDirectiveKeepOrder 32\n    set -l keeporder (math (math --scale 0 $directive / $shellCompDirectiveKeepOrder) % 2)\n    __kubectl_debug \"Keeporder is: $keeporder\"\n\n    if test $keeporder -ne 0\n        __kubectl_debug \"This does require order preservation\"\n        return 0\n    end\n\n    __kubectl_debug \"This doesn't require order preservation\"\n    return 1\nend\n\n\n# This function does two things:\n# - Obtain the completions and store them in the global __kubectl_comp_results\n# - Return false if file completion should be performed\nfunction __kubectl_prepare_completions\n    __kubectl_debug \"\"\n    __kubectl_debug \"========= starting completion logic ==========\"\n\n    # Start fresh\n    set --erase __kubectl_comp_results\n\n    __kubectl_perform_completion_once\n    __kubectl_debug \"Completion results: $__kubectl_perform_completion_once_result\"\n\n    if test -z \"$__kubectl_perform_completion_once_result\"\n        __kubectl_debug \"No completion, probably due to a failure\"\n        # Might as well do file completion, in case it helps\n        return 1\n    end\n\n    set -l directive (string sub --start 2 $__kubectl_perform_completion_once_result[-1])\n    set --global __kubectl_comp_results $__kubectl_perform_completion_once_result[1..-2]\n\n    __kubectl_debug \"Completions are: $__kubectl_comp_results\"\n    __kubectl_debug \"Directive is: $directive\"\n\n    set -l shellCompDirectiveError 1\n    set -l shellCompDirectiveNoSpace 2\n    set -l shellCompDirectiveNoFileComp 4\n    set -l shellCompDirectiveFilterFileExt 8\n    set -l shellCompDirectiveFilterDirs 16\n\n    if test -z \"$directive\"\n        set directive 0\n    end\n\n    set -l compErr (math (math --scale 0 $directive / $shellCompDirectiveError) % 2)\n    if test $compErr -eq 1\n        __kubectl_debug \"Received error directive: aborting.\"\n        # Might as well do file completion, in case it helps\n        return 1\n    end\n\n    set -l filefilter (math (math --scale 0 $directive / $shellCompDirectiveFilterFileExt) % 2)\n    set -l dirfilter (math (math --scale 0 $directive / $shellCompDirectiveFilterDirs) % 2)\n    if test $filefilter -eq 1; or test $dirfilter -eq 1\n        __kubectl_debug \"File extension filtering or directory filtering not supported\"\n        # Do full file completion instead\n        return 1\n    end\n\n    set -l nospace (math (math --scale 0 $directive / $shellCompDirectiveNoSpace) % 2)\n    set -l nofiles (math (math --scale 0 $directive / $shellCompDirectiveNoFileComp) % 2)\n\n    __kubectl_debug \"nospace: $nospace, nofiles: $nofiles\"\n\n    # If we want to prevent a space, or if file completion is NOT disabled,\n    # we need to count the number of valid completions.\n    # To do so, we will filter on prefix as the completions we have received\n    # may not already be filtered so as to allow fish to match on different\n    # criteria than the prefix.\n    if test $nospace -ne 0; or test $nofiles -eq 0\n        set -l prefix (commandline -t | string escape --style=regex)\n        __kubectl_debug \"prefix: $prefix\"\n\n        set -l completions (string match -r -- \"^$prefix.*\" $__kubectl_comp_results)\n        set --global __kubectl_comp_results $completions\n        __kubectl_debug \"Filtered completions are: $__kubectl_comp_results\"\n\n        # Important not to quote the variable for count to work\n        set -l numComps (count $__kubectl_comp_results)\n        __kubectl_debug \"numComps: $numComps\"\n\n        if test $numComps -eq 1; and test $nospace -ne 0\n            # We must first split on \\t to get rid of the descriptions to be\n            # able to check what the actual completion will be.\n            # We don't need descriptions anyway since there is only a single\n            # real completion which the shell will expand immediately.\n            set -l split (string split --max 1 \\t $__kubectl_comp_results[1])\n\n            # Fish won't add a space if the completion ends with any\n            # of the following characters: @=/:.,\n            set -l lastChar (string sub -s -1 -- $split)\n            if not string match -r -q \"[@=/:.,]\" -- \"$lastChar\"\n                # In other cases, to support the \"nospace\" directive we trick the shell\n                # by outputting an extra, longer completion.\n                __kubectl_debug \"Adding second completion to perform nospace directive\"\n                set --global __kubectl_comp_results $split[1] $split[1].\n                __kubectl_debug \"Completions are now: $__kubectl_comp_results\"\n            end\n        end\n\n        if test $numComps -eq 0; and test $nofiles -eq 0\n            # To be consistent with bash and zsh, we only trigger file\n            # completion when there are no other completions\n            __kubectl_debug \"Requesting file completion\"\n            return 1\n        end\n    end\n\n    return 0\nend\n\n# Since Fish completions are only loaded once the user triggers them, we trigger them ourselves\n# so we can properly delete any completions provided by another script.\n# Only do this if the program can be found, or else fish may print some errors; besides,\n# the existing completions will only be loaded if the program can be found.\nif type -q \"kubectl\"\n    # The space after the program name is essential to trigger completion for the program\n    # and not completion of the program name itself.\n    # Also, we use '> /dev/null 2>&1' since '&>' is not supported in older versions of fish.\n    complete --do-complete \"kubectl \" > /dev/null 2>&1\nend\n\n# Remove any pre-existing completions for the program since we will be handling all of them.\ncomplete -c kubectl -e\n\n# this will get called after the two calls below and clear the $__kubectl_perform_completion_once_result global\ncomplete -c kubectl -n '__kubectl_clear_perform_completion_once_result'\n# The call to __kubectl_prepare_completions will setup __kubectl_comp_results\n# which provides the program's completion choices.\n# If this doesn't require order preservation, we don't use the -k flag\ncomplete -c kubectl -n 'not __kubectl_requires_order_preservation && __kubectl_prepare_completions' -f -a '$__kubectl_comp_results'\n# otherwise we use the -k flag\ncomplete -k -c kubectl -n '__kubectl_requires_order_preservation && __kubectl_prepare_completions' -f -a '$__kubectl_comp_results'\n","powershell":"\n# Copyright 2016 The Kubernetes Authors.\n#\n# Licensed under the Apache License, Version 2.0 (the \"License\");\n# you may not use this file except in compliance with the License.\n# You may obtain a copy of the License at\n#\n#     http://www.apache.org/licenses/LICENSE-2.0\n#\n# Unless required by applicable law or agreed to in writing, software\n# distributed under the License is distributed on an \"AS IS\" BASIS,\n# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.\n# See the License for the specific language governing permissions and\n# limitations under the License.\n# powershell completion for kubectl                              -*- shell-script -*-\n\nfunction __kubectl_debug {\n    if ($env:BASH_COMP_DEBUG_FILE) {\n        \"$args\" | Out-File -Append -FilePath \"$env:BASH_COMP_DEBUG_FILE\"\n    }\n}\n\nfilter __kubectl_escapeStringWithSpecialChars {\n    $_ -replace '\\s|#|@|\\$|;|,|''|\\{|\\}|\\(|\\)|\"|`|\\||<|>|&','`$&'\n}\n\n[scriptblock]${__kubectlCompleterBlock} = {\n    param(\n            $WordToComplete,\n            $CommandAst,\n            $CursorPosition\n        )\n\n    # Get the current command line and convert into a string\n    $Command = $CommandAst.CommandElements\n    $Command = \"$Command\"\n\n    __kubectl_debug \"\"\n    __kubectl_debug \"========= starting completion logic ==========\"\n    __kubectl_debug \"WordToComplete: $WordToComplete Command: $Command CursorPosition: $CursorPosition\"\n\n    # The user could have moved the cursor backwards on the command-line.\n    # We need to trigger completion from the $CursorPosition location, so we need\n    # to truncate the command-line ($Command) up to the $CursorPosition location.\n    # Make sure the $Command is longer then the $CursorPosition before we truncate.\n    # This happens because the $Command does not include the last space.\n    if ($Command.Length -gt $CursorPosition) {\n        $Command=$Command.Substring(0,$CursorPosition)\n    }\n    __kubectl_debug \"Truncated command: $Command\"\n\n    $ShellCompDirectiveError=1\n    $ShellCompDirectiveNoSpace=2\n    $ShellCompDirectiveNoFileComp=4\n    $ShellCompDirectiveFilterFileExt=8\n    $ShellCompDirectiveFilterDirs=16\n    $ShellCompDirectiveKeepOrder=32\n\n    # Prepare the command to request completions for the program.\n    # Split the command at the first space to separate the program and arguments.\n    $Program,$Arguments = $Command.Split(\" \",2)\n\n    $RequestComp=\"$Program __complete $Arguments\"\n    __kubectl_debug \"RequestComp: $RequestComp\"\n\n    # we cannot use $WordToComplete because it\n    # has the wrong values if the cursor was moved\n    # so use the last argument\n    if ($WordToComplete -ne \"\" ) {\n        $WordToComplete = $Arguments.Split(\" \")[-1]\n    }\n    __kubectl_debug \"New WordToComplete: $WordToComplete\"\n\n\n    # Check for flag with equal sign\n    $IsEqualFlag = ($WordToComplete -Like \"--*=*\" )\n    if ( $IsEqualFlag ) {\n        __kubectl_debug \"Completing equal sign flag\"\n        # Remove the flag part\n        $Flag,$WordToComplete = $WordToComplete.Split(\"=\",2)\n    }\n\n    if ( $WordToComplete -eq \"\" -And ( -Not $IsEqualFlag )) {\n        # If the last parameter is complete (there is a space following it)\n        # We add an extra empty parameter so we can indicate this to the go method.\n        __kubectl_debug \"Adding extra empty parameter\"\n        # PowerShell 7.2+ changed the way how the arguments are passed to executables,\n        # so for pre-7.2 or when Legacy argument passing is enabled we need to use\n        # `\"`\" to pass an empty argument, a \"\" or '' does not work!!!\n        if ($PSVersionTable.PsVersion -lt [version]'7.2.0' -or\n            ($PSVersionTable.PsVersion -lt [version]'7.3.0' -and -not [ExperimentalFeature]::IsEnabled(\"PSNativeCommandArgumentPassing\")) -or\n            (($PSVersionTable.PsVersion -ge [version]'7.3.0' -or [ExperimentalFeature]::IsEnabled(\"PSNativeCommandArgumentPassing\")) -and\n              $PSNativeCommandArgumentPassing -eq 'Legacy')) {\n             $RequestComp=\"$RequestComp\" + ' `\"`\"'\n        } else {\n             $RequestComp=\"$RequestComp\" + ' \"\"'\n        }\n    }\n\n    __kubectl_debug \"Calling $RequestComp\"\n    # First disable ActiveHelp which is not supported for Powershell\n    ${env:KUBECTL_ACTIVE_HELP}=0\n\n    #call the command store the output in $out and redirect stderr and stdout to null\n    # $Out is an array contains each line per element\n    Invoke-Expression -OutVariable out \"$RequestComp\" 2>&1 | Out-Null\n\n    # get directive from last line\n    [int]$Directive = $Out[-1].TrimStart(':')\n    if ($Directive -eq \"\") {\n        # There is no directive specified\n        $Directive = 0\n    }\n    __kubectl_debug \"The completion directive is: $Directive\"\n\n    # remove directive (last element) from out\n    $Out = $Out | Where-Object { $_ -ne $Out[-1] }\n    __kubectl_debug \"The completions are: $Out\"\n\n    if (($Directive -band $ShellCompDirectiveError) -ne 0 ) {\n        # Error code.  No completion.\n        __kubectl_debug \"Received error from custom completion go code\"\n        return\n    }\n\n    $Longest = 0\n    [Array]$Values = $Out | ForEach-Object {\n        #Split the output in name and description\n        $Name, $Description = $_.Split(\"`t\",2)\n        __kubectl_debug \"Name: $Name Description: $Description\"\n\n        # Look for the longest completion so that we can format things nicely\n        if ($Longest -lt $Name.Length) {\n            $Longest = $Name.Length\n        }\n\n        # Set the description to a one space string if there is none set.\n        # This is needed because the CompletionResult does not accept an empty string as argument\n        if (-Not $Description) {\n            $Description = \" \"\n        }\n        New-Object -TypeName PSCustomObject -Property @{\n            Name = \"$Name\"\n            Description = \"$Description\"\n        }\n    }\n\n\n    $Space = \" \"\n    if (($Directive -band $ShellCompDirectiveNoSpace) -ne 0 ) {\n        # remove the space here\n        __kubectl_debug \"ShellCompDirectiveNoSpace is called\"\n        $Space = \"\"\n    }\n\n    if ((($Directive -band $ShellCompDirectiveFilterFileExt) -ne 0 ) -or\n       (($Directive -band $ShellCompDirectiveFilterDirs) -ne 0 ))  {\n        __kubectl_debug \"ShellCompDirectiveFilterFileExt ShellCompDirectiveFilterDirs are not supported\"\n\n        # return here to prevent the completion of the extensions\n        return\n    }\n\n    $Values = $Values | Where-Object {\n        # filter the result\n        $_.Name -like \"$WordToComplete*\"\n\n        # Join the flag back if we have an equal sign flag\n        if ( $IsEqualFlag ) {\n            __kubectl_debug \"Join the equal sign flag back to the completion value\"\n            $_.Name = $Flag + \"=\" + $_.Name\n        }\n    }\n\n    # we sort the values in ascending order by name if keep order isn't passed\n    if (($Directive -band $ShellCompDirectiveKeepOrder) -eq 0 ) {\n        $Values = $Values | Sort-Object -Property Name\n    }\n\n    if (($Directive -band $ShellCompDirectiveNoFileComp) -ne 0 ) {\n        __kubectl_debug \"ShellCompDirectiveNoFileComp is called\"\n\n        if ($Values.Length -eq 0) {\n            # Just print an empty string here so the\n            # shell does not start to complete paths.\n            # We cannot use CompletionResult here because\n            # it does not accept an empty string as argument.\n            \"\"\n            return\n        }\n    }\n\n    # Get the current mode\n    $Mode = (Get-PSReadLineKeyHandler | Where-Object {$_.Key -eq \"Tab\" }).Function\n    __kubectl_debug \"Mode: $Mode\"\n\n    $Values | ForEach-Object {\n\n        # store temporary because switch will overwrite $_\n        $comp = $_\n\n        # PowerShell supports three different completion modes\n        # - TabCompleteNext (default windows style - on each key press the next option is displayed)\n        # - Complete (works like bash)\n        # - MenuComplete (works like zsh)\n        # You set the mode with Set-PSReadLineKeyHandler -Key Tab -Function <mode>\n\n        # CompletionResult Arguments:\n        # 1) CompletionText text to be used as the auto completion result\n        # 2) ListItemText   text to be displayed in the suggestion list\n        # 3) ResultType     type of completion result\n        # 4) ToolTip        text for the tooltip with details about the object\n\n        switch ($Mode) {\n\n            # bash like\n            \"Complete\" {\n\n                if ($Values.Length -eq 1) {\n                    __kubectl_debug \"Only one completion left\"\n\n                    # insert space after value\n                    $CompletionText = $($comp.Name | __kubectl_escapeStringWithSpecialChars) + $Space\n                    if ($ExecutionContext.SessionState.LanguageMode -eq \"FullLanguage\"){\n                        [System.Management.Automation.CompletionResult]::new($CompletionText, \"$($comp.Name)\", 'ParameterValue', \"$($comp.Description)\")\n                    } else {\n                        $CompletionText\n                    }\n\n                } else {\n                    # Add the proper number of spaces to align the descriptions\n                    while($comp.Name.Length -lt $Longest) {\n                        $comp.Name = $comp.Name + \" \"\n                    }\n\n                    # Check for empty description and only add parentheses if needed\n                    if ($($comp.Description) -eq \" \" ) {\n                        $Description = \"\"\n                    } else {\n                        $Description = \"  ($($comp.Description))\"\n                    }\n\n                    $CompletionText = \"$($comp.Name)$Description\"\n                    if ($ExecutionContext.SessionState.LanguageMode -eq \"FullLanguage\"){\n                        [System.Management.Automation.CompletionResult]::new($CompletionText, \"$($comp.Name)$Description\", 'ParameterValue', \"$($comp.Description)\")\n                    } else {\n                        $CompletionText\n                    }\n                }\n             }\n\n            # zsh like\n            \"MenuComplete\" {\n                # insert space after value\n                # MenuComplete will automatically show the ToolTip of\n                # the highlighted value at the bottom of the suggestions.\n\n                $CompletionText = $($comp.Name | __kubectl_escapeStringWithSpecialChars) + $Space\n                if ($ExecutionContext.SessionState.LanguageMode -eq \"FullLanguage\"){\n                    [System.Management.Automation.CompletionResult]::new($CompletionText, \"$($comp.Name)\", 'ParameterValue', \"$($comp.Description)\")\n                } else {\n                    $CompletionText\n                }\n            }\n\n            # TabCompleteNext and in case we get something unknown\n            Default {\n                # Like MenuComplete but we don't want to add a space here because\n                # the user need to press space anyway to get the completion.\n                # Description will not be shown because that's not possible with TabCompleteNext\n\n                $CompletionText = $($comp.Name | __kubectl_escapeStringWithSpecialChars)\n                if ($ExecutionContext.SessionState.LanguageMode -eq \"FullLanguage\"){\n                    [System.Management.Automation.CompletionResult]::new($CompletionText, \"$($comp.Name)\", 'ParameterValue', \"$($comp.Description)\")\n                } else {\n                    $CompletionText\n                }\n            }\n        }\n\n    }\n}\n\nRegister-ArgumentCompleter -CommandName 'kubectl' -ScriptBlock ${__kubectlCompleterBlock}\n","options":"The following options can be passed to any command:\n\n    --as='':\n\tUsername to impersonate for the operation. User could be a regular user or a service account in a namespace.\n\n    --as-group=[]:\n\tGroup to impersonate for the operation, this flag can be repeated to specify multiple groups.\n\n    --as-uid='':\n\tUID to impersonate for the operation.\n\n    --as-user-extra=[]:\n\tUser extras to impersonate for the operation, this flag can be repeated to specify multiple values for the same key.\n\n    --cache-dir='/root/.kube/cache':\n\tDefault cache directory\n\n    --certificate-authority='':\n\tPath to a cert file for the certificate authority\n\n    --client-certificate='':\n\tPath to a client certificate file for TLS\n\n    --client-key='':\n\tPath to a client key file for TLS\n\n    --cluster='':\n\tThe name of the kubeconfig cluster to use\n\n    --context='':\n\tThe name of the kubeconfig context to use\n\n    --disable-compression=false:\n\tIf true, opt-out of response compression for all requests to the server\n\n    --insecure-skip-tls-verify=false:\n\tIf true, the server's certificate will not be checked for validity. This will make your HTTPS connections insecure\n\n    --kubeconfig='':\n\tPath to the kubeconfig file to use for CLI requests.\n\n    --kuberc='':\n\tPath to the kuberc file to use for preferences. This can be disabled by exporting KUBECTL_KUBERC=false feature gate or turning off the feature KUBERC=off.\n\n    --log-flush-frequency=5s:\n\tMaximum number of seconds between log flushes\n\n    --match-server-version=false:\n\tRequire server version to match client version\n\n    -n, --namespace='':\n\tIf present, the namespace scope for this CLI request\n\n    --password='':\n\tPassword for basic authentication to the API server\n\n    --profile='none':\n\tName of profile to capture. One of (none|cpu|heap|goroutine|threadcreate|block|mutex|trace)\n\n    --profile-output='profile.pprof':\n\tName of the file to write the profile to\n\n    --proxy-url='':\n\tProxy URL to use for requests to the API server\n\n    --request-timeout='0':\n\tThe length of time to wait before giving up on a single server request. Non-zero values should contain a corresponding time unit (e.g. 1s, 2m, 3h). A value of zero means don't timeout requests.\n\n    -s, --server='':\n\tThe address and port of the Kubernetes API server\n\n    --tls-server-name='':\n\tServer name to use for server certificate validation. If it is not provided, the hostname used to contact the server is used\n\n    --token='':\n\tBearer token for authentication to the API server\n\n    --user='':\n\tThe name of the kubeconfig user to use\n\n    --username='':\n\tUsername for basic authentication to the API server\n\n    -v, --v=0:\n\tnumber for the log level verbosity\n\n    --vmodule=:\n\tcomma-separated list of pattern=N settings for file-filtered logging (only works for the default text log format)\n\n    --warnings-as-errors=false:\n\tTreat warnings received from the server as errors and exit with a non-zero exit code\n\n"};
+
+  /* ------------------------------ плагины kubectl: файлы kubectl-* в $PATH ------------------------------ */
+  const KNOWN_CMDS = ('create expose run set explain get edit delete rollout scale autoscale certificate cluster-info top cordon uncordon drain taint ' +
+    'describe logs attach exec port-forward proxy cp auth debug events diff apply patch replace wait kustomize label annotate completion api-resources ' +
+    'api-versions config plugin version options kuberc alpha help').split(' ');
+  function pluginsOnPath(c, fs, ctx) {
+    if (!fs) return [];
+    const dirs = String((ctx.env && ctx.env.PATH) || '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin').split(':').filter(Boolean);
+    const exec = ((c.sim.exec || {})[ctx.host || 'controlplane']) || {};
+    const out = [];
+    const seen = {};
+    for (const d of dirs) {
+      const dir = K.norm(d, ctx.cwd || '/root');
+      if (!fs.isDir(dir)) continue;
+      for (const n of fs.list(dir).sort()) {
+        if (!/^kubectl-./.test(n)) continue;
+        const path = (dir === '/' ? '' : dir) + '/' + n;
+        if (fs.isDir(path)) continue;
+        const p = { name: n, path, exec: !!exec[path] };
+        if (seen[n]) p.shadow = seen[n];
+        else seen[n] = path;
+        out.push(p);
+      }
+    }
+    return out;
+  }
+  /** Плагин для argv: самое длинное совпадение kubectl-a-b-c (дефисы в имени команды — «_»). */
+  function findPlugin(c, fs, ctx, argv) {
+    const words = [];
+    for (const a of argv) {
+      if (a.startsWith('-')) break;
+      words.push(a.replace(/-/g, '_'));
+    }
+    const list = pluginsOnPath(c, fs, ctx).filter((p) => p.exec && !p.shadow);
+    for (let n = words.length; n > 0; n--) {
+      const name = 'kubectl-' + words.slice(0, n).join('-');
+      const p = list.find((x) => x.name === name);
+      if (p) return { plugin: p, args: argv.slice(n) };
+    }
+    return null;
+  }
+
+  /* =================================================================================
    * Главная функция
    * ================================================================================= */
   function kubectl(c, argv, ctx) {
@@ -222,6 +423,13 @@
       throw new Fail(m, code);
     };
     const apiCheck = () => {
+      const kcur = KC && KC.cur;
+      if (kcur && kcur.server && !LAB_SERVERS.test(kcur.server)) {
+        const hp = kcur.server.replace(/^https?:\/\//, '').replace(/\/.*$/, '');
+        const host = /:\d+$/.test(hp) ? hp : hp + ':443';
+        throw new Fail('Unable to connect to the server: dial tcp ' + host + ': i/o timeout');
+      }
+      if (kcur && kcur.authErr && !(F && (F.as || F['as-group']))) throw new Fail(kcur.authErr);
       if (!c.apiUp()) {
         const t = new Date(c.time);
         const stamp = 'E' + String(t.getUTCMonth() + 1).padStart(2, '0') + String(t.getUTCDate()).padStart(2, '0') + ' ' + t.toISOString().slice(11, 23) + '000   ' + (4000 + (c.seq % 900));
@@ -235,23 +443,19 @@
       out(HELP);
       return 0;
     }
-    if (cmd === 'version' && argv.includes('--client')) {
+    if (cmd === 'version' && argv.includes('--client') && !argv.some((a) => /^(-o|--output)/.test(a))) {
+      ctx._log = { cmd, pos: [], flags: ['client'] };
       out('Client Version: ' + K.K8S_VERSION + '\nKustomize Version: v5.7.1\n');
       return 0;
     }
-    // kubeconfig: на узлах без /root/.kube/config kubectl идёт на localhost:8080
-    const kc = (ctx.env && ctx.env.KUBECONFIG) || '/root/.kube/config';
-    const kcText = fs ? fs.read(norm(kc)) : '';
-    if (!kcText && !['completion', 'options'].includes(cmd)) {
-      const t = new Date(c.time);
-      const stamp = 'E' + String(t.getUTCMonth() + 1).padStart(2, '0') + String(t.getUTCDate()).padStart(2, '0') + ' ' + t.toISOString().slice(11, 23) + '000    ' + (2000 + (c.seq % 900));
-      if (cmd !== 'config') {
-        for (let i = 0; i < 5; i++) err(stamp + ' memcache.go:265] "Unhandled Error" err="couldn\'t get current server API group list: Get \\"http://localhost:8080/api?timeout=32s\\": dial tcp 127.0.0.1:8080: connect: connection refused"\n');
-        err('The connection to the server localhost:8080 was refused - did you specify the right host or port?\n');
-        return 1;
+    // плагин: kubectl foo → kubectl-foo в $PATH (встроенные команды важнее)
+    if (cmd && !KNOWN_CMDS.includes(cmd) && !cmd.startsWith('-') && ctx.runScript) {
+      const pl = findPlugin(c, fs, ctx, argv);
+      if (pl) {
+        ctx._log = { cmd, pos: argv.slice(1, 4).filter((a) => !a.startsWith('-')), flags: [], plugin: pl.plugin.path };
+        return ctx.runScript(pl.plugin.path, pl.args);
       }
     }
-
     let A;
     try {
       A = parseArgs(cmd, argv.slice(1));
@@ -263,9 +467,34 @@
       throw e;
     }
     const F = A.flags;
+    ctx._log = { cmd, pos: A.pos.slice(0, 3), flags: Object.keys(F).sort() };
+    // kubeconfig: $KUBECONFIG или --kubeconfig; без файла (или без текущего контекста) kubectl идёт на localhost:8080
+    const KC = { files: kcFiles(fs, ctx.env, F.kubeconfig, ctx.cwd) };
+    KC.merged = kcMerge(KC.files);
+    const noKc = !KC.files.some((f) => f.obj);
+    if (F.kubeconfig && cmd !== 'config' && !KC.files[0].obj) {
+      err('error: stat ' + F.kubeconfig + ': no such file or directory\n');
+      return 1;
+    }
+    KC.cur = kcResolve(c, KC.merged, fs, { context: cmd === 'config' ? null : F.context, cluster: F.cluster && cmd !== 'config' && !['create', 'set'].includes(cmd) ? F.cluster : null, user: cmd === 'config' || ['create', 'set'].includes(cmd) ? null : F.user, token: cmd === 'config' ? null : F.token, server: cmd === 'config' ? null : F.server }, ctx.cwd);
+    const local = ['completion', 'options', 'config', 'kuberc', 'plugin', 'help'].includes(cmd) || !cmd || (cmd === 'version' && F.client) || (cmd === 'kustomize');
+    if (!local && KC.cur.ctxErr) {
+      err(KC.cur.ctxErr + '\n');
+      return 1;
+    }
+    if (!local && (noKc || !KC.cur.server)) {
+      const t = new Date(c.time);
+      const stamp = 'E' + String(t.getUTCMonth() + 1).padStart(2, '0') + String(t.getUTCDate()).padStart(2, '0') + ' ' + t.toISOString().slice(11, 23) + '000    ' + (2000 + (c.seq % 900));
+      for (let i = 0; i < 5; i++) err(stamp + ' memcache.go:265] "Unhandled Error" err="couldn\'t get current server API group list: Get \\"http://localhost:8080/api?timeout=32s\\": dial tcp 127.0.0.1:8080: connect: connection refused"\n');
+      err('The connection to the server localhost:8080 was refused - did you specify the right host or port?\n');
+      return 1;
+    }
+    if (KC.cur.user) user = KC.cur.user;
+    c._requester = user || null; // для CSR: spec.username — кто отправил запрос
+    if (cmd !== 'config') session.ns = KC.cur.ns || 'default';
     if (F.as || F['as-group']) user = K.Cluster.user(F.as, F['as-group'] ? [].concat(F['as-group']) : []);
     const nsFlag = F.namespace;
-    const ns = nsFlag || session.ns || 'default';
+    const ns = nsFlag || (cmd === 'config' ? session.ns : KC.cur.ns) || 'default';
     const allNs = !!F['all-namespaces'];
     const dry = cmd === 'diff' ? 'server' : F['dry-run'] === 'client-deprecated' ? 'client' : F['dry-run'] && F['dry-run'] !== 'none' ? F['dry-run'] : null;
     if (F['dry-run'] === 'client-deprecated') err('W' + '1210 ' + new Date(c.time).toISOString().slice(11, 23) + '000   ' + (3000 + (c.seq % 900)) + ' helpers.go:734] --dry-run is deprecated and can be replaced with --dry-run=client.\n');
@@ -315,6 +544,15 @@
         } else out2.push({ r: res(t), names: pos.slice(1) });
       }
       return out2;
+    };
+    /** Группы без имён (kubectl scale deploy -l …, rollout restart deployment): имена — по -l, --all или все объекты типа. */
+    const fillNames = (groups, whole) => {
+      for (const g of groups) {
+        if (g.names.length || !(F.selector || F.all || whole)) continue;
+        g.names = listObj(g.r, ns, F.selector).map((o) => o.metadata.name);
+        g.filled = true;
+      }
+      return groups;
     };
     const getObj = (r, name, nsx) => {
       authz('get', r, nsx, name);
@@ -670,12 +908,13 @@
               if (F['node-port'] && map[type] === 'NodePort') o.nodePort = Number(F['node-port']);
               return o;
             });
-            if (map[type] !== 'ExternalName' && !ports.length && !(map[type] === 'ClusterIP' && F['cluster-ip'] === 'None')) fail('error: at least one tcp port specifier must be provided');
+            if (map[type] !== 'ExternalName' && !ports.length && !(map[type] === 'ClusterIP' && (F['cluster-ip'] || F.clusterip) === 'None')) fail('error: at least one tcp port specifier must be provided');
             const s = { apiVersion: 'v1', kind: 'Service', metadata: { labels: { app: nm }, name: nm }, spec: { ports: ports.length ? ports : undefined, selector: { app: nm }, type: map[type] }, status: { loadBalancer: {} } };
             if (map[type] === 'ExternalName') {
+              if (!F['external-name']) fail('error: required flag(s) "external-name" not set');
               s.spec = { externalName: F['external-name'] || F.externalname, type: 'ExternalName' };
             }
-            if (F['cluster-ip']) s.spec.clusterIP = F['cluster-ip'];
+            if (F['cluster-ip'] || F.clusterip) s.spec.clusterIP = F['cluster-ip'] || F.clusterip;
             createObj(s);
             return 0;
           }
@@ -818,7 +1057,17 @@
             apiCheck();
             getObj(K.byKind.get('ServiceAccount'), name, ns);
             const head = U.b64enc(JSON.stringify({ alg: 'RS256', kid: 'emu' })).replace(/=+$/, '');
-            const body = U.b64enc(JSON.stringify({ aud: ['https://kubernetes.default.svc.cluster.local'], exp: Math.floor(c.time / 1000) + 3600, iss: 'https://kubernetes.default.svc.cluster.local', sub: 'system:serviceaccount:' + ns + ':' + name })).replace(/=+$/, '');
+            let dur = 3600;
+            if (F.duration !== undefined) {
+              const m = /^(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s)?$/.exec(String(F.duration));
+              if (!m || !String(F.duration)) fail('error: invalid argument "' + F.duration + '" for "--duration" flag: time: invalid duration "' + F.duration + '"');
+              dur = (+m[1] || 0) * 3600 + (+m[2] || 0) * 60 + (+m[3] || 0);
+              if (dur < 600) fail('error: failed to create token: TokenRequest.authentication.k8s.io "' + name + '" is invalid: spec.expirationSeconds: Invalid value: ' + dur + ': may not specify a duration less than 10 minutes');
+            }
+            const sa = c.get('ServiceAccount', ns, name);
+            const now = Math.floor(c.time / 1000);
+            const jti = U.hashStr(name + c.time + c.seq).toString(16).padStart(8, '0');
+            const body = U.b64enc(JSON.stringify({ aud: ['https://kubernetes.default.svc.cluster.local'], exp: now + dur, iat: now, iss: 'https://kubernetes.default.svc.cluster.local', jti: jti + '-6c61-4b2a-9f1e-' + jti + '2d3e', 'kubernetes.io': { namespace: ns, serviceaccount: { name, uid: sa.metadata.uid } }, nbf: now, sub: 'system:serviceaccount:' + ns + ':' + name })).replace(/=+$/, '');
             out(head + '.' + body + '.' + U.hashStr(name + c.time).toString(36) + 'sig\n');
             return 0;
           }
@@ -883,7 +1132,7 @@
           c.create(svc, { namespace: ns });
           out('service/' + name + ' created\n');
         }
-        if (F.stdin) {
+        if (F.stdin && F.attach !== false) {
           // ждём запуска и уходим в интерактивный режим
           // команда не оболочка (wget, curl, nslookup…) — kubectl run -i дожидается её конца и печатает вывод
           const cmdv = (ctr.command || []).concat(ctr.args || []);
@@ -957,13 +1206,67 @@
 
       /* ------------------------------ apply ------------------------------ */
       apply() {
+        const LA = 'kubectl.kubernetes.io/last-applied-configuration';
+        if (A.pos[0] === 'set-last-applied') {
+          if (!F.filename) fail('error: must specify --filename to set last-applied-configuration\nSee \'kubectl apply set-last-applied -h\' for help and examples');
+          const files = readFiles();
+          apiCheck();
+          for (const f of files) for (const d of docsOf(f)) {
+            const r = K.byKind.get(d.kind);
+            const o = r && c.get(r.kind, nsOfDoc(d), d.metadata.name);
+            if (!o) fail('Error from server (NotFound): ' + (r ? K.qualified(r) : d.kind) + ' "' + d.metadata.name + '" not found');
+            const ann = o.metadata.annotations || {};
+            if (!ann[LA] && !F['create-annotation']) fail('error: no last-applied-configuration annotation found on resource: ' + d.metadata.name + ', to create the annotation, run the command with --create-annotation');
+            const clean = JSON.parse(JSON.stringify(d));
+            if (clean.metadata && clean.metadata.annotations) {
+              delete clean.metadata.annotations[LA];
+              if (!Object.keys(clean.metadata.annotations).length) delete clean.metadata.annotations;
+            }
+            if (F['dry-run'] && F['dry-run'] !== 'none') {
+              out(refOf(o) + ' configured (dry run)\n');
+              continue;
+            }
+            authz('patch', r, nsOfDoc(d), o.metadata.name);
+            const upd = JSON.parse(JSON.stringify(o));
+            upd.metadata.annotations = Object.assign({}, upd.metadata.annotations, { [LA]: JSON.stringify(clean) + '\n' });
+            c.update(upd, { namespace: nsOfDoc(d) });
+            out(refOf(o) + ' configured\n');
+          }
+          return 0;
+        }
         if (A.pos[0] === 'edit-last-applied' || A.pos[0] === 'view-last-applied') {
-          const g = targets(A.pos.slice(1))[0];
+          const g = A.pos.length > 1 ? targets(A.pos.slice(1))[0] : null;
+          if (!g) fail('error: one or more resources must be specified as <resource> <name> or <resource>/<name>');
           apiCheck();
           const o = getObj(g.r, g.names[0], ns);
-          const la = (o.metadata.annotations || {})['kubectl.kubernetes.io/last-applied-configuration'];
+          const la = (o.metadata.annotations || {})[LA];
           if (!la) fail('error: no last-applied-configuration annotation found on resource: ' + o.metadata.name);
-          out(F.output === 'json' ? JSON.stringify(JSON.parse(la), null, 2) + '\n' : DV.yaml.stringify(JSON.parse(la)));
+          if (A.pos[0] === 'view-last-applied') {
+            out(F.output === 'json' ? JSON.stringify(JSON.parse(la), null, 2) + '\n' : DV.yaml.stringify(JSON.parse(la)));
+            return 0;
+          }
+          authz('patch', g.r, ns, o.metadata.name);
+          const header = '# Please edit the \'last-applied-configuration\' annotations below.\n# Lines beginning with a \'#\' will be ignored, and an empty file will abort the edit.\n#\n';
+          const original = DV.yaml.stringify(JSON.parse(la));
+          const tmp = '/tmp/kubectl-edit-' + (U.hashStr(o.metadata.uid + c.time + 'la') % 9000000000 + 1000000000) + '.yaml';
+          const save = (text) => {
+            const body = text.split('\n').filter((l) => !/^\s*#/.test(l)).join('\n');
+            if (!body.trim()) return { done: 'Edit cancelled, no changes made.\n', isErr: true };
+            let obj;
+            try {
+              obj = DV.yaml.parse(body);
+            } catch (e) {
+              return { reopen: header + '# The edited file had a syntax error: error converting YAML to JSON: ' + e.message + '\n#\n' + body };
+            }
+            if (JSON.stringify(U.sortKeys(obj)) === JSON.stringify(U.sortKeys(DV.yaml.parse(original)))) return { done: 'Edit cancelled, no changes made.\n' };
+            const live = c.get(g.r.kind, ns, o.metadata.name);
+            if (!live) return { done: 'Error from server (NotFound): ' + K.qualified(g.r) + ' "' + o.metadata.name + '" not found\n', isErr: true };
+            const upd = JSON.parse(JSON.stringify(live));
+            upd.metadata.annotations = Object.assign({}, upd.metadata.annotations, { [LA]: JSON.stringify(obj) + '\n' });
+            c.update(upd, { namespace: ns });
+            return { done: refOf(live) + ' edited\n' };
+          };
+          ctx.interactive({ type: 'edit', path: tmp, text: header + original, save, original: header + original });
           return 0;
         }
         return fromFiles('apply');
@@ -1169,6 +1472,8 @@
         if (!Number.isInteger(n) || n < 0) fail('error: The --replicas=COUNT flag is required, and COUNT must be greater than or equal to 0');
         const groups = F.filename ? [] : targets(A.pos, { allowAll: false });
         apiCheck();
+        fillNames(groups);
+        if (groups.length && groups.every((g) => !g.names.length)) fail(F.selector || F.all ? 'error: no objects passed to scale' : 'error: resource(s) were provided, but no name was specified');
         for (const g of groups) {
           if (!['Deployment', 'ReplicaSet', 'StatefulSet'].includes(g.r.kind)) fail('error: no scaler has been implemented for {"' + g.r.group + '" "' + g.r.kind + '"}');
           for (const nm of g.names) {
@@ -1245,7 +1550,7 @@
         }
         if (sub === 'env') {
           const tgt = rest.filter((x) => !/=/.test(x) && !/-$/.test(x));
-          const pairs = rest.filter((x) => /=/.test(x));
+          const pairs = rest.filter((x) => /=/.test(x)).concat([].concat(F.env || []));
           const removes = rest.filter((x) => /^[A-Za-z_][\w]*-$/.test(x)).map((x) => x.slice(0, -1));
           const groups = targets(tgt, { allowAll: false });
           apiCheck();
@@ -1253,8 +1558,42 @@
             const o = getObj(g.r, nm, ns);
             const next = clone(o);
             const spec = o.kind === 'Pod' ? next.spec : next.spec.template.spec;
+            if (F.list) {
+              for (const ctr of spec.containers) {
+                if (F.containers && F.containers !== '*' && F.containers !== ctr.name) continue;
+                out('# ' + o.kind + ' ' + o.metadata.name + ', container ' + ctr.name + '\n');
+                for (const e of ctr.env || []) {
+                  if (e.value !== undefined) out(e.name + '=' + e.value + '\n');
+                  else if (e.valueFrom && e.valueFrom.configMapKeyRef) out('# ' + e.name + ' from configmap ' + e.valueFrom.configMapKeyRef.name + ', key ' + e.valueFrom.configMapKeyRef.key + '\n');
+                  else if (e.valueFrom && e.valueFrom.secretKeyRef) out('# ' + e.name + ' from secret ' + e.valueFrom.secretKeyRef.name + ', key ' + e.valueFrom.secretKeyRef.key + '\n');
+                  else if (e.valueFrom && e.valueFrom.fieldRef) out('# ' + e.name + ' from field path ' + e.valueFrom.fieldRef.fieldPath + '\n');
+                }
+              }
+              continue;
+            }
+            const fromVars = [];
+            if (F.from) {
+              const m = /^(configmap|cm|secret)\/(.+)$/.exec(F.from);
+              if (!m) fail('error: unknown resource type "' + F.from + '"');
+              const isSec = m[1] === 'secret';
+              const src = c.get(isSec ? 'Secret' : 'ConfigMap', ns, m[2]);
+              if (!src) fail('Error from server (NotFound): ' + (isSec ? 'secrets' : 'configmaps') + ' "' + m[2] + '" not found');
+              const want = F.keys ? String(F.keys).split(',') : null;
+              const pfx = typeof F.prefix === 'string' ? F.prefix : '';
+              for (const key of Object.keys(Object.assign({}, src.data, src.binaryData)).sort()) {
+                if (want && !want.includes(key)) continue;
+                const ref = { key, name: m[2] };
+                fromVars.push({ name: pfx + key.replace(/[^A-Za-z0-9_]/g, '_').toUpperCase(), valueFrom: isSec ? { secretKeyRef: ref } : { configMapKeyRef: ref } });
+              }
+            }
             for (const ctr of spec.containers) {
+              if (F.containers && F.containers !== '*' && F.containers !== ctr.name) continue;
               ctr.env = (ctr.env || []).filter((e) => !removes.includes(e.name));
+              for (const fv of fromVars) {
+                const i = ctr.env.findIndex((e) => e.name === fv.name);
+                if (i >= 0) ctr.env[i] = clone(fv);
+                else ctr.env.push(clone(fv));
+              }
               for (const pr of pairs) {
                 const i = pr.indexOf('=');
                 const k = pr.slice(0, i);
@@ -1266,6 +1605,55 @@
             }
             c.update(next, { namespace: ns });
             out(refOf(o) + ' env updated\n');
+          }
+          return 0;
+        }
+        if (sub === 'selector') {
+          const tgt = rest.filter((x) => !/=/.test(x));
+          const pairs = rest.filter((x) => /=/.test(x));
+          if (!pairs.length && !F.all) fail('error: one selector is required');
+          const groups = targets(tgt, { allowAll: false });
+          if (!groups.length) fail('error: you must specify resources by --filename when --local is set.\nExample resource specifications include:\n   \'-f rsrc.yaml\'\n   \'--filename=rsrc.json\'');
+          apiCheck();
+          const sel = {};
+          for (const p of pairs.flatMap((x) => x.split(','))) {
+            const [k, v] = p.split('=');
+            if (!U.LABEL_KEY.test(k) || !U.LABEL_VALUE.test(v || '')) fail('error: invalid selector "' + p + '"');
+            sel[k] = v || '';
+          }
+          for (const g of groups) for (const nm of g.names) {
+            const o = getObj(g.r, nm, ns);
+            if (o.kind !== 'Service') fail('error: the selector of ' + refOf(o).split('/')[0] + ' is immutable and cannot be changed with kubectl set selector; use kubectl set selector only for services');
+            const next = clone(o);
+            next.spec.selector = sel;
+            c.update(next, { namespace: ns });
+            out(refOf(o) + ' selector updated\n');
+          }
+          return 0;
+        }
+        if (sub === 'subject') {
+          const groups = targets(rest, { allowAll: false });
+          if (!groups.length || !groups[0].names.length) fail('error: you must specify resources by --filename when --local is set.');
+          const users = [].concat(F.user || []);
+          const grps = [].concat(F.group || []);
+          const sas = [].concat(F.serviceaccount || []);
+          if (!users.length && !grps.length && !sas.length) fail('error: you must specify at least one value of user, group or serviceaccount');
+          for (const s of sas) if (!/^[^:]+:[^:]+$/.test(s)) fail('error: serviceaccount must be <namespace>:<name>');
+          apiCheck();
+          for (const g of groups) for (const nm of g.names) {
+            if (!['RoleBinding', 'ClusterRoleBinding'].includes(g.r.kind)) fail('error: can not set subjects for ' + g.r.plural);
+            const o = getObj(g.r, nm, ns);
+            const next = clone(o);
+            const subj = next.subjects || [];
+            const add = (x) => {
+              if (!subj.some((y) => y.kind === x.kind && y.name === x.name && (y.namespace || '') === (x.namespace || ''))) subj.push(x);
+            };
+            for (const u of users) add({ apiGroup: 'rbac.authorization.k8s.io', kind: 'User', name: u });
+            for (const gr of grps) add({ apiGroup: 'rbac.authorization.k8s.io', kind: 'Group', name: gr });
+            for (const s of sas) add({ kind: 'ServiceAccount', name: s.split(':')[1], namespace: s.split(':')[0] });
+            next.subjects = subj;
+            c.update(next, { namespace: ns });
+            out(refOf(o) + ' subjects updated\n');
           }
           return 0;
         }
@@ -1292,8 +1680,10 @@
         const sub = A.pos[0];
         const groups = targets(A.pos.slice(1), { allowAll: false });
         if (!['status', 'history', 'undo', 'restart', 'pause', 'resume'].includes(sub)) fail('error: Unknown subcommand "' + (sub || '') + '" for "kubectl rollout"');
-        if (!groups.length || !groups[0].names.length) fail('error: required resource not specified');
+        if (!groups.length) fail('error: required resource not specified');
         apiCheck();
+        if (['restart', 'pause', 'resume'].includes(sub)) fillNames(groups, true);
+        if (!groups[0].names.length) fail('error: required resource not specified');
         for (const g of groups) for (const nm of g.names) {
           const o = getObj(g.r, nm, ns);
           if (!['Deployment', 'DaemonSet', 'StatefulSet'].includes(o.kind)) fail('error: no ' + (sub === 'status' ? 'status viewer' : sub === 'history' ? 'history viewer' : sub === 'undo' ? 'rollbacker' : 'restarter') + ' has been implemented for {"' + g.r.group + '" "' + o.kind + '"}');
@@ -1544,9 +1934,103 @@
         if (sub === 'whoami') {
           apiCheck();
           const u = user || K.Cluster.user();
+          if (F.output) {
+            const ui = { username: u.name, groups: u.groups.slice() };
+            if (/^system:serviceaccount:/.test(u.name)) {
+              const [, sns, sname] = /^system:serviceaccount:([^:]+):(.+)$/.exec(u.name);
+              const sa = c.get('ServiceAccount', sns, sname);
+              if (sa) ui.uid = sa.metadata.uid;
+            }
+            const obj = { kind: 'SelfSubjectReview', apiVersion: 'authentication.k8s.io/v1', metadata: { creationTimestamp: U.iso(c.time) }, status: { userInfo: ui } };
+            printObjs([obj], F.output, { single: true, raw: true });
+            return 0;
+          }
           const rows = [['ATTRIBUTE', 'VALUE'], ['Username', u.name], ['Groups', '[' + u.groups.join(' ') + ']']];
           out(U.table(null, rows) + '\n');
           return 0;
+        }
+        if (sub === 'reconcile') {
+          if (!F.filename) fail('error: must specify one of -f and -k');
+          apiCheck();
+          const ruleStr = (r) => '{Verbs:[' + (r.verbs || []).join(' ') + '] APIGroups:[' + (r.apiGroups || []).join(' ') + '] Resources:[' + (r.resources || []).join(' ') + '] ResourceNames:[' + (r.resourceNames || []).join(' ') + '] NonResourceURLs:[' + (r.nonResourceURLs || []).join(' ') + ']}';
+          const atoms = (rules) => {
+            const outA = [];
+            for (const r of rules || []) {
+              if (r.nonResourceURLs) {
+                for (const u of r.nonResourceURLs) for (const v of r.verbs || []) outA.push({ k: 'n|' + u + '|' + v, rule: { verbs: [v], nonResourceURLs: [u] } });
+                continue;
+              }
+              for (const gr of r.apiGroups || ['']) for (const res2 of r.resources || []) for (const v of r.verbs || []) {
+                const names = r.resourceNames && r.resourceNames.length ? r.resourceNames : [''];
+                for (const n of names) outA.push({ k: gr + '|' + res2 + '|' + v + '|' + n, g: gr, r: res2, v, n, rule: { verbs: [v], apiGroups: [gr], resources: [res2], resourceNames: n ? [n] : undefined } });
+              }
+            }
+            return outA;
+          };
+          const covers = (have, a) => have.some((h) => h.k === a.k || (h.g !== undefined && (h.g === '*' || h.g === a.g) && (h.r === '*' || h.r === a.r) && (h.v === '*' || h.v === a.v) && (!h.n || h.n === a.n)));
+          const subjStr = (s) => '{Kind:' + s.kind + ' APIGroup:' + (s.apiGroup || '') + ' Name:' + s.name + ' Namespace:' + (s.namespace || '') + '}';
+          let code = 0;
+          for (const f of readFiles()) for (const d0 of docsOf(f)) {
+            if (!d0 || !d0.kind) continue;
+            const d = d0.kind === 'List' ? null : d0;
+            if (!d || !['Role', 'ClusterRole', 'RoleBinding', 'ClusterRoleBinding'].includes(d.kind)) continue;
+            const r = K.byKind.get(d.kind);
+            const nsx = r.namespaced ? (d.metadata.namespace || ns) : '';
+            const live = c.get(d.kind, nsx, d.metadata.name);
+            const lines = [];
+            try {
+              if (d.kind === 'Role' || d.kind === 'ClusterRole') {
+                const want = atoms(d.rules);
+                if (!live) {
+                  if (!dry) c.create(d, { namespace: nsx || undefined });
+                  lines.push('\treconciliation required create', '\tmissing rules added:', ...(d.rules || []).map((x) => '\t\t' + ruleStr(x)));
+                } else {
+                  const have = atoms(live.rules);
+                  const missingRules = (d.rules || []).filter((x) => atoms([x]).some((a) => !covers(have, a)));
+                  const extra = F['remove-extra-permissions'] ? have.filter((a) => !covers(want, a)) : [];
+                  if (missingRules.length || extra.length) {
+                    const next = clone(live);
+                    next.rules = F['remove-extra-permissions'] ? clone(d.rules || []) : (live.rules || []).concat(clone(missingRules));
+                    if (!dry) c.update(next, { namespace: nsx || undefined });
+                    lines.push('\treconciliation required update');
+                    if (missingRules.length) lines.push('\tmissing rules added:', ...missingRules.map((x) => '\t\t' + ruleStr(x)));
+                    if (extra.length) lines.push('\textra rules removed:', ...extra.map((x) => '\t\t' + ruleStr(x.rule)));
+                  }
+                }
+              } else {
+                const key = (s) => s.kind + '|' + s.name + '|' + (s.namespace || '');
+                if (!live) {
+                  if (!dry) c.create(d, { namespace: nsx || undefined });
+                  lines.push('\treconciliation required create', '\tmissing subjects added:', ...(d.subjects || []).map((x) => '\t\t' + subjStr(x)));
+                } else if (JSON.stringify(live.roleRef) !== JSON.stringify(d.roleRef)) {
+                  if (!dry) {
+                    c.remove(d.kind, nsx, d.metadata.name, { grace: 0 });
+                    c.create(d, { namespace: nsx || undefined });
+                  }
+                  lines.push('\treconciliation required recreate', '\tmissing subjects added:', ...(d.subjects || []).map((x) => '\t\t' + subjStr(x)));
+                } else {
+                  const haveS = new Set((live.subjects || []).map(key));
+                  const wantS = new Set((d.subjects || []).map(key));
+                  const missing = (d.subjects || []).filter((x) => !haveS.has(key(x)));
+                  const extra = F['remove-extra-subjects'] ? (live.subjects || []).filter((x) => !wantS.has(key(x))) : [];
+                  if (missing.length || extra.length) {
+                    const next = clone(live);
+                    next.subjects = (live.subjects || []).filter((x) => !extra.includes(x)).concat(clone(missing));
+                    if (!dry) c.update(next, { namespace: nsx || undefined });
+                    lines.push('\treconciliation required update');
+                    if (missing.length) lines.push('\tmissing subjects added:', ...missing.map((x) => '\t\t' + subjStr(x)));
+                    if (extra.length) lines.push('\textra subjects removed:', ...extra.map((x) => '\t\t' + subjStr(x)));
+                  }
+                }
+              }
+              out(kindName(r) + '/' + d.metadata.name + ' reconciled' + (dry ? ' (' + dry + ' dry run)' : '') + '\n' + lines.map((l) => l + '\n').join(''));
+            } catch (e) {
+              if (!(e instanceof K.ApiError)) throw e;
+              err(errorText(e) + '\n');
+              code = 1;
+            }
+          }
+          return code;
         }
         if (sub !== 'can-i') fail('error: Unknown subcommand "' + (sub || '') + '" for "kubectl auth"');
         apiCheck();
@@ -1628,14 +2112,16 @@
           let rows;
           if (F.containers) {
             head = ['POD', 'NAME', 'CPU(cores)', 'MEMORY(bytes)'];
-            rows = data.flatMap(({ p, u }) => u.containers.map((x) => [p.metadata.name, x.name, x.cpu + 'm', Math.round(x.mem / 1048576) + 'Mi']));
+            rows = data.flatMap(({ p, u }) => u.containers.map((x) => [p.metadata.name, x.name, x.cpu + 'm', Math.round(x.mem / 1048576) + 'Mi', p.metadata.namespace]));
           } else {
             head = ['NAME', 'CPU(cores)', 'MEMORY(bytes)'];
             rows = data.map(({ p, u }) => [p.metadata.name, u.cpu + 'm', Math.round(u.mem / 1048576) + 'Mi']);
           }
           if (allNs) {
             head.unshift('NAMESPACE');
-            rows = rows.map((r, i) => [data[F.containers ? 0 : i].p.metadata.namespace, ...r]);
+            rows = F.containers ? rows.map((r) => [r[4], ...r.slice(0, 4)]) : rows.map((r, i) => [data[i].p.metadata.namespace, ...r]);
+          } else if (F.containers) {
+            rows = rows.map((r) => r.slice(0, 4));
           }
           out(U.table(F['no-headers'] ? null : head, rows) + '\n');
           return 0;
@@ -1651,9 +2137,12 @@
         apiCheck();
         const timeout = parseDur(F.timeout || '30s');
         let objs = [];
-        for (const g of groups) objs.push(...(g.names.length ? g.names.map((n) => getObj(g.r, n, ns)) : listObj(g.r, ns, F.selector)));
-        if (!objs.length) fail('error: no matching resources found');
         const cond = F.for;
+        for (const g of groups) objs.push(...(g.names.length ? g.names.map((n) => (cond === 'delete' ? c.get(g.r.kind, g.r.namespaced ? ns : '', n) : getObj(g.r, n, ns))).filter(Boolean) : listObj(g.r, ns, F.selector)));
+        if (!objs.length) {
+          if (cond === 'delete') return 0;
+          fail('error: no matching resources found');
+        }
         const check = (o) => {
           const cur = c.get(o.kind, o.metadata.namespace, o.metadata.name);
           if (cond === 'delete') return !cur;
@@ -1682,61 +2171,303 @@
       /* ------------------------------ config ------------------------------ */
       config() {
         const sub = A.pos[0];
-        const ctxName = 'kubernetes-admin@kubernetes';
+        const files = KC.files;
+        const merged = KC.merged;
+        const first = files[0];
+        const where = (list, name) => files.find((f) => f.obj && kcFind(f.obj, list, name));
+        const save = (f) => {
+          if (!fs) fail('error: kubeconfig is not writable');
+          if (!f.obj) f.obj = kcEmpty();
+          fs.write(f.path, kcText(f.obj));
+          f.text = fs.read(f.path);
+          const m = kcMerge(files);
+          const cx = kcFind(m, 'contexts', m['current-context']);
+          session.ns = (cx && cx.context && cx.context.namespace) || 'default';
+        };
+        const upsert = (list, name) => {
+          const f = where(list, name) || first;
+          if (!f.obj) f.obj = kcEmpty();
+          if (!f.obj[list]) f.obj[list] = [];
+          let it = kcFind(f.obj, list, name);
+          const created = !it;
+          if (!it) f.obj[list].push((it = { name, [KC_LISTS[list]]: {} }));
+          if (!it[KC_LISTS[list]]) it[KC_LISTS[list]] = {};
+          return { f, it, v: it[KC_LISTS[list]], created };
+        };
+        const flagOne = (k) => (Array.isArray(F[k]) ? F[k][F[k].length - 1] : F[k]);
+        const pathOf = (f) => f.name;
+        const curName = merged['current-context'];
         if (sub === 'current-context') {
-          out(ctxName + '\n');
+          if (!curName) fail('error: current-context is not set');
+          out(curName + '\n');
           return 0;
         }
         if (sub === 'get-contexts') {
-          const rows = [['*', ctxName, 'kubernetes', 'kubernetes-admin', session.ns === 'default' ? '' : session.ns]];
-          out(U.table(['CURRENT', 'NAME', 'CLUSTER', 'AUTHINFO', 'NAMESPACE'], rows) + '\n');
+          let items = (merged.contexts || []).slice().sort((a, b) => (a.name < b.name ? -1 : 1));
+          if (A.pos[1]) {
+            items = items.filter((x) => A.pos.slice(1).includes(x.name));
+            const miss = A.pos.slice(1).filter((n) => !items.some((x) => x.name === n));
+            if (miss.length) {
+              if (items.length) out(U.table(F['no-headers'] ? null : ['CURRENT', 'NAME', 'CLUSTER', 'AUTHINFO', 'NAMESPACE'], items.map((x) => [x.name === curName ? '*' : '', x.name, (x.context || {}).cluster || '', (x.context || {}).user || '', (x.context || {}).namespace || ''])) + '\n');
+              fail('error: context ' + miss[0] + ' not found');
+            }
+          }
+          if (F.output === 'name') {
+            out(items.map((x) => x.name + '\n').join(''));
+            return 0;
+          }
+          if (F.output) fail('error: output must be one of \'\' or \'name\': ' + F.output);
+          out(U.table(F['no-headers'] ? null : ['CURRENT', 'NAME', 'CLUSTER', 'AUTHINFO', 'NAMESPACE'], items.map((x) => [x.name === curName ? '*' : '', x.name, (x.context || {}).cluster || '', (x.context || {}).user || '', (x.context || {}).namespace || ''])) + '\n');
           return 0;
         }
-        if (sub === 'get-clusters') {
-          out('NAME\nkubernetes\n');
+        if (sub === 'get-clusters' || sub === 'get-users') {
+          const list = sub === 'get-clusters' ? 'clusters' : 'users';
+          out('NAME\n' + (merged[list] || []).map((x) => x.name).sort().map((n) => n + '\n').join(''));
           return 0;
         }
-        if (sub === 'use-context') {
-          if (A.pos[1] !== ctxName) fail('error: no context exists with the name: "' + (A.pos[1] || '') + '"');
-          out('Switched to context "' + ctxName + '".\n');
+        if (sub === 'use-context' || sub === 'use') {
+          const name = A.pos[1];
+          if (!name) fail('error: Unexpected args: []\nSee \'kubectl config use-context -h\' for help and examples');
+          if (!kcFind(merged, 'contexts', name)) fail('error: no context exists with the name: "' + name + '"');
+          const f = files.find((x) => x.obj && x.obj['current-context']) || first;
+          if (!f.obj) f.obj = kcEmpty();
+          f.obj['current-context'] = name;
+          save(f);
+          out('Switched to context "' + name + '".\n');
           return 0;
         }
         if (sub === 'set-context') {
-          if (!F.current && A.pos[1] !== ctxName) fail('error: you must specify a non-empty context name or --current');
-          if (F.namespace !== undefined) {
-            session.ns = F.namespace || 'default';
-            if (fs && kcText) {
-              const txt = kcText.replace(/(\n {4}cluster: kubernetes\n)( {4}namespace: [^\n]*\n)?/, '$1' + (session.ns !== 'default' ? '    namespace: ' + session.ns + '\n' : ''));
-              fs.write(norm(kc), txt);
+          let name = A.pos[1];
+          if (F.current) {
+            if (name) fail('error: you cannot specify both a context name and --current');
+            if (!curName) fail('error: no current context is set');
+            name = curName;
+          }
+          if (!name) fail('error: you must specify a non-empty context name or --current');
+          const x = upsert('contexts', name);
+          if (F.cluster !== undefined) x.v.cluster = F.cluster || undefined;
+          if (F.user !== undefined) x.v.user = flagOne('user') || undefined;
+          if (F.namespace !== undefined) x.v.namespace = F.namespace || undefined;
+          save(x.f);
+          out('Context "' + name + '" ' + (x.created ? 'created' : 'modified') + '.\n');
+          return 0;
+        }
+        if (sub === 'set-cluster') {
+          const name = A.pos[1];
+          if (!name) fail('error: you must specify a non-empty cluster name');
+          const x = upsert('clusters', name);
+          if (F.server !== undefined) x.v.server = F.server;
+          if (F['tls-server-name'] !== undefined) x.v['tls-server-name'] = F['tls-server-name'];
+          if (F['insecure-skip-tls-verify']) {
+            x.v['insecure-skip-tls-verify'] = true;
+            delete x.v['certificate-authority'];
+            delete x.v['certificate-authority-data'];
+          }
+          if (F['certificate-authority'] !== undefined) {
+            const p = F['certificate-authority'];
+            const data = fs ? fs.read(norm(p)) : null;
+            if (F['embed-certs']) {
+              if (data === null) fail('error: could not read certificate-authority data from ' + p + ': open ' + p + ': no such file or directory');
+              x.v['certificate-authority-data'] = U.b64enc(data);
+              delete x.v['certificate-authority'];
+            } else {
+              if (data === null) fail('error: could not stat certificate-authority file ' + p + ': stat ' + p + ': no such file or directory');
+              x.v['certificate-authority'] = norm(p);
+              delete x.v['certificate-authority-data'];
+            }
+            delete x.v['insecure-skip-tls-verify'];
+          }
+          save(x.f);
+          out('Cluster "' + name + '" set.\n');
+          return 0;
+        }
+        if (sub === 'set-credentials') {
+          const name = A.pos[1];
+          if (!name) fail('error: you must specify a non-empty user name');
+          const x = upsert('users', name);
+          for (const k of ['client-certificate', 'client-key']) {
+            if (F[k] === undefined) continue;
+            const p = F[k];
+            const data = fs ? fs.read(norm(p)) : null;
+            if (F['embed-certs']) {
+              if (data === null) fail('error: error reading ' + k + ' data from ' + p + ': open ' + p + ': no such file or directory');
+              x.v[k + '-data'] = U.b64enc(data);
+              delete x.v[k];
+            } else {
+              if (data === null) fail('error: could not stat ' + k + ' file ' + p + ': stat ' + p + ': no such file or directory');
+              x.v[k] = norm(p);
+              delete x.v[k + '-data'];
             }
           }
-          out('Context "' + ctxName + '" modified.\n');
+          if (F.token !== undefined) x.v.token = F.token;
+          if (F.username !== undefined) x.v.username = F.username;
+          if (F.password !== undefined) x.v.password = F.password;
+          save(x.f);
+          out('User "' + name + '" set.\n');
+          return 0;
+        }
+        if (sub === 'delete-context' || sub === 'delete-cluster' || sub === 'delete-user') {
+          const what = sub.slice(7);
+          const list = what + (what === 'context' ? 's' : 's');
+          const name = A.pos[1];
+          if (!name) fail('error: Unexpected args: []\nSee \'kubectl config ' + sub + ' -h\' for help and examples');
+          const f = where(list, name);
+          if (!f) fail('error: cannot delete ' + what + ' ' + name + ', not in ' + pathOf(first));
+          f.obj[list] = f.obj[list].filter((x) => x.name !== name);
+          if (what === 'context' && curName === name) err('warning: this removed your active context, use "kubectl config use-context" to select a different one\n');
+          save(f);
+          out('deleted ' + what + ' ' + name + ' from ' + pathOf(f) + '\n');
+          return 0;
+        }
+        if (sub === 'rename-context') {
+          const [, from, to] = A.pos;
+          if (!from || !to) fail('error: Unexpected args: ' + JSON.stringify(A.pos.slice(1)).replace(/"/g, '').replace(/,/g, ' ') + '\nSee \'kubectl config rename-context -h\' for help and examples');
+          const f = where('contexts', from);
+          if (!f) fail('error: cannot rename the context "' + from + '", it\'s not in ' + pathOf(first));
+          if (kcFind(merged, 'contexts', to)) fail('error: cannot rename the context "' + from + '", the context "' + to + '" already exists in ' + pathOf(where('contexts', to) || first));
+          kcFind(f.obj, 'contexts', from).name = to;
+          if (f.obj['current-context'] === from) f.obj['current-context'] = to;
+          save(f);
+          out('Context "' + from + '" renamed to "' + to + '".\n');
+          return 0;
+        }
+        if (sub === 'set' || sub === 'unset') {
+          const prop = A.pos[1];
+          const val = A.pos[2];
+          if (!prop || (sub === 'set' && val === undefined)) fail('error: Unexpected args: ' + '[' + A.pos.slice(1).join(' ') + ']' + '\nSee \'kubectl config ' + sub + ' -h\' for help and examples');
+          const parts = prop.split('.');
+          const top = parts[0];
+          let f = first;
+          if (KC_LISTS[top] && parts[1]) f = where(top, parts[1]) || first;
+          if (!f.obj) f.obj = kcEmpty();
+          if (top === 'current-context' && parts.length === 1) {
+            f.obj['current-context'] = sub === 'set' ? val : '';
+          } else if (KC_LISTS[top]) {
+            if (parts.length < 2) fail('error: can\'t set a map to a value: ' + val);
+            const name = parts[1];
+            const key = KC_LISTS[top];
+            if (!f.obj[top]) f.obj[top] = [];
+            let it = kcFind(f.obj, top, name);
+            if (sub === 'unset') {
+              if (!it) fail('error: current map key `' + name + '` is invalid');
+              if (parts.length === 2) f.obj[top] = f.obj[top].filter((x) => x !== it);
+              else {
+                const field = parts.slice(3).length ? parts.slice(2).join('.') : parts[2];
+                if (!it[key] || it[key][field] === undefined) fail('error: current map key `' + field + '` is invalid');
+                delete it[key][field];
+              }
+            } else {
+              if (!it) f.obj[top].push((it = { name, [key]: {} }));
+              if (!it[key]) it[key] = {};
+              if (parts.length < 3) fail('error: can\'t set a map to a value: ' + val);
+              const field = parts.slice(2).join('.');
+              const allowed = { clusters: ['server', 'certificate-authority', 'certificate-authority-data', 'insecure-skip-tls-verify', 'tls-server-name', 'proxy-url'], contexts: ['cluster', 'user', 'namespace'], users: ['client-certificate', 'client-certificate-data', 'client-key', 'client-key-data', 'token', 'username', 'password'] }[top];
+              if (!allowed.includes(field)) fail('error: unable to locate path ' + field + ' under ' + top + '.' + name);
+              it[key][field] = field === 'insecure-skip-tls-verify' ? val === 'true' : /-data$/.test(field) && !F['set-raw-bytes'] ? (U.b64dec(val) === null || !/^[A-Za-z0-9+/]*={0,2}$/.test(val) ? fail('error: illegal base64 data at input byte ' + Math.max(0, val.search(/[^A-Za-z0-9+/=]/))) : val) : val;
+            }
+          } else fail('error: unable to locate path ' + top);
+          save(f);
+          out('Property "' + prop + '" ' + (sub === 'set' ? 'set' : 'unset') + '.\n');
           return 0;
         }
         if (sub === 'view') {
-          const t = (kcText || '').replace(/(certificate-authority-data|client-certificate-data|client-key-data): .*/g, F.raw ? '$&' : '$1: DATA+OMITTED');
-          out(t.replace(/(client-certificate-data|client-key-data): DATA\+OMITTED/g, '$1: DATA+OMITTED'));
+          let v = clone(merged);
+          if (files.length === 1 && first.obj) {
+            v = clone(first.obj);
+            for (const k of Object.keys(KC_LISTS)) if (!Array.isArray(v[k])) v[k] = null;
+          }
+          if (F.minify) {
+            const name = F.context || v['current-context'];
+            const cx = kcFind(v, 'contexts', name);
+            if (!cx) fail(name ? 'error: cannot locate context ' + name : 'error: current-context must exist in order to minify');
+            v.contexts = [cx];
+            v['current-context'] = name;
+            const cl = kcFind(v, 'clusters', (cx.context || {}).cluster);
+            const us = kcFind(v, 'users', (cx.context || {}).user);
+            v.clusters = cl ? [cl] : null;
+            v.users = us ? [us] : null;
+          }
+          if (F.flatten) {
+            const emb = (o, k) => {
+              if (o && o[k]) {
+                const d = fs ? fs.read(norm(o[k])) : null;
+                if (d !== null) {
+                  o[k + '-data'] = U.b64enc(d);
+                  delete o[k];
+                }
+              }
+            };
+            for (const x of v.clusters || []) emb(x.cluster, 'certificate-authority');
+            for (const x of v.users || []) {
+              emb(x.user, 'client-certificate');
+              emb(x.user, 'client-key');
+            }
+          }
+          if (!F.raw && !F.flatten) {
+            for (const x of v.clusters || []) if (x.cluster && x.cluster['certificate-authority-data']) x.cluster['certificate-authority-data'] = 'DATA+OMITTED';
+            for (const x of v.users || []) {
+              for (const k of ['client-certificate-data', 'client-key-data']) if (x.user && x.user[k]) x.user[k] = 'DATA+OMITTED';
+              if (x.user && x.user.token) x.user.token = 'REDACTED';
+              if (x.user && x.user.password) x.user.password = 'REDACTED';
+            }
+          }
+          for (const k of Object.keys(KC_LISTS)) if (Array.isArray(v[k]) && !v[k].length) v[k] = null;
+          if (v.preferences === undefined) delete v.preferences;
+          const fmt = F.output || 'yaml';
+          if (fmt === 'yaml') out(kcText(v));
+          else if (fmt === 'json') out(JSON.stringify(v, null, 4) + '\n');
+          else if (/^jsonpath/.test(fmt)) out(P.jsonpath(fmt.replace(/^jsonpath=/, ''), v));
+          else fail('error: unable to match a printer suitable for the output format "' + fmt + '", allowed formats are: json,jsonpath,jsonpath-as-json,jsonpath-file,name,template,go-template,go-template-file,templatefile,yaml');
           return 0;
         }
-        fail('error: unknown command "' + (sub || '') + '" for "kubectl config"');
+        if (!sub) {
+          out('Modify kubeconfig files using subcommands like "kubectl config set current-context my-context".\n\nAvailable Commands:\n  current-context   Display the current-context\n  delete-cluster    Delete the specified cluster from the kubeconfig\n  delete-context    Delete the specified context from the kubeconfig\n  delete-user       Delete the specified user from the kubeconfig\n  get-clusters      Display clusters defined in the kubeconfig\n  get-contexts      Describe one or many contexts\n  get-users         Display users defined in the kubeconfig\n  rename-context    Rename a context from the kubeconfig file\n  set               Set an individual value in a kubeconfig file\n  set-cluster       Set a cluster entry in kubeconfig\n  set-context       Set a context entry in kubeconfig\n  set-credentials   Set a user entry in kubeconfig\n  unset             Unset an individual value in a kubeconfig file\n  use-context       Set the current-context in a kubeconfig file\n  view              Display merged kubeconfig settings or a specified kubeconfig file\n\nUsage:\n  kubectl config SUBCOMMAND [options]\n\nUse "kubectl config <command> --help" for more information about a given command.\nUse "kubectl options" for a list of global command-line options (applies to all commands).\n');
+          return 0;
+        }
+        fail('error: unknown command "' + sub + '" for "kubectl config"');
         return 1;
       },
 
       /* ------------------------------ справочные ------------------------------ */
       version() {
-        apiCheck();
+        if (!F.client) apiCheck();
         if (F.output === 'yaml' || F.output === 'json') {
-          const v = { clientVersion: { gitVersion: K.K8S_VERSION, major: '1', minor: '37', platform: 'linux/amd64' }, kustomizeVersion: 'v5.7.1', serverVersion: { gitVersion: K.K8S_VERSION, major: '1', minor: '37', platform: 'linux/amd64' } };
+          const ver = () => ({ major: '1', minor: '37', gitVersion: K.K8S_VERSION, gitTreeState: 'clean', compiler: 'gc', platform: 'linux/amd64' });
+          const v = { clientVersion: ver(), kustomizeVersion: 'v5.7.1' };
+          if (!F.client) v.serverVersion = ver();
           out(F.output === 'yaml' ? DV.yaml.stringify(v) : JSON.stringify(v, null, 2) + '\n');
           return 0;
         }
-        out('Client Version: ' + K.K8S_VERSION + '\nKustomize Version: v5.7.1\nServer Version: ' + K.K8S_VERSION + '\n');
+        out('Client Version: ' + K.K8S_VERSION + '\nKustomize Version: v5.7.1\n' + (F.client ? '' : 'Server Version: ' + K.K8S_VERSION + '\n'));
         return 0;
       },
       'cluster-info'() {
         if (A.pos[0] === 'dump') {
           apiCheck();
-          out(JSON.stringify({ kind: 'NodeList', items: c.list('Node').map((n) => K.publicView(n)) }, null, 4).slice(0, 4000) + '\n...\n');
+          const dir = F['output-directory'];
+          const list = (kind, n) => ({ kind: kind + 'List', apiVersion: kind === 'Node' || kind === 'Pod' || kind === 'Service' || kind === 'Event' || kind === 'ReplicationController' ? 'v1' : 'apps/v1', metadata: { resourceVersion: String(c.rv) }, items: c.list(kind, n).map((o) => K.publicView(o)) });
+          const nsList = allNs ? c.list('Namespace').map((x) => x.metadata.name) : F.namespaces ? String(F.namespaces).split(',') : ['kube-system', ns];
+          const files = [['nodes.json', list('Node')]];
+          for (const n of [...new Set(nsList)]) {
+            for (const [f, k] of [['events.json', 'Event'], ['replication-controllers.json', 'ReplicationController'], ['services.json', 'Service'], ['daemonsets.json', 'DaemonSet'], ['deployments.json', 'Deployment'], ['replicasets.json', 'ReplicaSet'], ['pods.json', 'Pod']]) files.push([n + '/' + f, list(k, n)]);
+            for (const pod of c.list('Pod', n)) for (const ctr of pod.spec.containers) {
+              const sim = c.sim[pod.metadata.uid];
+              const cs = sim && sim.cs && sim.cs[ctr.name];
+              const text = cs && cs.prog ? c.logsOf(pod, ctr, cs) : '';
+              files.push([n + '/' + pod.metadata.name + '/logs.txt', { text: '==== START logs for container ' + ctr.name + ' of pod ' + n + '/' + pod.metadata.name + ' ====\n' + text + '==== END logs for container ' + ctr.name + ' of pod ' + n + '/' + pod.metadata.name + ' ====\n' }]);
+            }
+          }
+          if (!dir || dir === '-') {
+            for (const [f, d] of files) out(d.text !== undefined ? d.text : JSON.stringify(d, null, 4) + '\n');
+            return 0;
+          }
+          const base = norm(dir);
+          for (const [f, d] of files) {
+            const path = base + '/' + f;
+            fs.mkdir(path.replace(/\/[^/]+$/, ''));
+            fs.write(path, d.text !== undefined ? d.text : JSON.stringify(d, null, 4) + '\n');
+          }
+          out('Cluster info dumped to ' + dir + '\n');
           return 0;
         }
         apiCheck();
@@ -1756,7 +2487,7 @@
         }
         const wide = F.output === 'wide';
         const verbs = (r) => '[' + (r.kind === 'Event' ? 'create delete deletecollection get list patch update watch' : r.kind === 'Node' || r.kind === 'Namespace' ? 'create delete get list patch update watch' : 'create delete deletecollection get list patch update watch') + ']';
-        out(U.table(['NAME', 'SHORTNAMES', 'APIVERSION', 'NAMESPACED', 'KIND'].concat(wide ? ['VERBS'] : []), list.map((r) => [r.plural, r.short.join(','), K.apiVersionOf(r), r.namespaced ? 'true' : 'false', r.kind].concat(wide ? [verbs(r)] : []))) + '\n');
+        out(U.table(F['no-headers'] ? null : ['NAME', 'SHORTNAMES', 'APIVERSION', 'NAMESPACED', 'KIND'].concat(wide ? ['VERBS'] : []), list.map((r) => [r.plural, r.short.join(','), K.apiVersionOf(r), r.namespaced ? 'true' : 'false', r.kind].concat(wide ? [verbs(r)] : []))) + '\n');
         return 0;
       },
       'api-versions'() {
@@ -1781,8 +2512,15 @@
         }
         if (F.types) items = items.filter((e) => F.types.split(',').includes(e.type));
         items.sort((a, b) => (a._last || 0) - (b._last || 0));
+        if (F.output && F.output !== 'wide') {
+          if (F.output === 'yaml' || F.output === 'json') {
+            const data = { apiVersion: 'v1', items: items.map((o) => K.publicView(o)), kind: 'EventList', metadata: {} };
+            out(F.output === 'yaml' ? DV.yaml.stringify(data) : JSON.stringify(U.sortKeys(data), null, 4) + '\n');
+          } else printObjs(items, F.output);
+          return 0;
+        }
         if (!items.length) {
-          err('No events found in ' + ns + ' namespace.\n');
+          err(allNs ? 'No events found.\n' : 'No events found in ' + ns + ' namespace.\n');
           return 0;
         }
         const head = ['LAST SEEN', 'TYPE', 'REASON', 'OBJECT', 'MESSAGE'];
@@ -1794,24 +2532,511 @@
         out(U.table(head, rows) + '\n');
         return 0;
       },
-      'port-forward'() {
-        fail(RU('error: port-forward в эмуляторе не нужен: подключайтесь к сервису изнутри кластера (kubectl exec … -- wget -qO- http://имя-сервиса) или с узла (curl http://IP:порт)'));
-        return 1;
-      },
-      proxy() {
-        fail(RU('error: kubectl proxy в эмуляторе не поддерживается'));
-        return 1;
-      },
-      debug() {
-        fail(RU('error: kubectl debug в эмуляторе пока не поддерживается. Для узла используйте ssh node01, для пода — kubectl exec'));
-        return 1;
-      },
-      completion() {
+      /* ------------------------------ cp: файлы между узлом и контейнером (через tar в контейнере) ------------------------------ */
+      cp() {
+        const [src, dst] = A.pos;
+        if (!src || !dst || A.pos.length > 2) fail('error: source and destination are required');
+        const spec = (s) => {
+          const i = s.indexOf(':');
+          if (i <= 0 || s.slice(0, i).includes('/') && s.slice(0, i).split('/').length > 2) return { local: s };
+          const head = s.slice(0, i);
+          const parts = head.split('/');
+          return parts.length === 2 ? { ns: parts[0], pod: parts[1], path: s.slice(i + 1) } : { ns, pod: head, path: s.slice(i + 1) };
+        };
+        const S = spec(src);
+        const D = spec(dst);
+        if (S.local !== undefined && D.local !== undefined) fail('error: one of src or dest must be a local file specification');
+        if (S.local === undefined && D.local === undefined) fail('error: one of src or dest must be a local file specification');
+        const R = S.local === undefined ? S : D;
+        if (!R.path) fail('error: remote path cannot be empty');
+        apiCheck();
+        const pod = getObj(K.byKind.get('Pod'), R.pod, R.ns);
+        authz('create', K.byKind.get('Pod'), R.ns, pod.metadata.name, 'exec');
+        let cname = F.container;
+        if (!cname) {
+          cname = (pod.metadata.annotations || {})['kubectl.kubernetes.io/default-container'] || pod.spec.containers[0].name;
+          if (pod.spec.containers.length > 1) err('Defaulted container "' + cname + '" out of: ' + pod.spec.containers.map((x) => x.name).join(', ') + '\n');
+        } else if (!pod.spec.containers.some((x) => x.name === cname)) fail('Error from server (BadRequest): container ' + cname + ' is not valid for pod ' + pod.metadata.name);
+        const cs = (pod.status.containerStatuses || []).find((s) => s.name === cname);
+        if (!cs || !cs.state || !cs.state.running) fail('error: Internal error occurred: unable to upgrade connection: container not found ("' + cname + '")');
+        const ctr = pod.spec.containers.find((x) => x.name === cname);
+        const probe = c.execIn(pod, cname, ['tar', '--version'], {});
+        if (probe.noExec) fail('error: Internal error occurred: error executing command in container: failed to exec in container: failed to start exec "' + U.hashStr(pod.metadata.uid + c.time).toString(16) + '": ' + probe.err.trim());
+        const cfs = c.containerFs(pod, ctr);
+        const busy = (K.imageInfo(ctr.image).def || {}).kind === 'busybox';
+        const rpath = (p) => K.norm(p, '/');
+        if (S.local !== undefined) {
+          // узел → контейнер
+          const lp = norm(S.local);
+          const isDir = fs.isDir(lp);
+          if (!isDir && fs.read(lp) === null) fail('error: ' + S.local + ' doesn\'t exist in local filesystem');
+          let target = rpath(D.path);
+          if (cfs.isDir(target) && !/\/$/.test(D.path)) target = target.replace(/\/$/, '') + '/' + lp.split('/').pop();
+          else if (/\/$/.test(D.path)) target = target.replace(/\/$/, '') + '/' + lp.split('/').pop();
+          const files = [];
+          if (isDir) {
+            const walk = (d, rel) => {
+              for (const n of fs.list(d)) {
+                const full = d + '/' + n;
+                if (fs.isDir(full)) walk(full, rel + '/' + n);
+                else files.push([full, target + rel + '/' + n]);
+              }
+            };
+            walk(lp, '');
+          } else files.push([lp, target]);
+          for (const [from, to] of files) {
+            const e = cfs.write(to, fs.read(from));
+            if (e) {
+              err('tar: ' + to.replace(/^\//, '') + ': Cannot open: ' + (/Read-only/.test(e) ? 'Read-only file system' : 'Permission denied') + '\ntar: Exiting with failure status due to previous errors\ncommand terminated with exit code 2\n');
+              return 1;
+            }
+          }
+          return 0;
+        }
+        // контейнер → узел
+        const rp = rpath(S.path);
+        const isDir = cfs.isDir(rp);
+        if (!isDir && cfs.read(rp) === null) {
+          err((busy ? "tar: can't open '" + rp + "': No such file or directory\n" : "tar: Removing leading `/' from member names\ntar: " + rp + ': Cannot stat: No such file or directory\ntar: Exiting with failure status due to previous errors\n') + 'command terminated with exit code ' + (busy ? 1 : 2) + '\n');
+          return 1;
+        }
+        if (busy && /^\//.test(S.path)) err('tar: removing leading \'/\' from member names\n');
+        let target = norm(D.local);
+        if (!isDir) {
+          if (fs.isDir(target)) target = target.replace(/\/$/, '') + '/' + rp.split('/').pop();
+          fs.write(target, cfs.read(rp));
+          return 0;
+        }
+        fs.mkdir(target);
+        const walk = (d, rel) => {
+          for (const n of cfs.list(d)) {
+            const full = (d === '/' ? '' : d) + '/' + n;
+            if (cfs.isDir(full)) {
+              fs.mkdir(target + rel + '/' + n);
+              walk(full, rel + '/' + n);
+            } else {
+              const v = cfs.read(full);
+              if (v !== null) fs.write(target + rel + '/' + n, v);
+            }
+          }
+        };
+        walk(rp, '');
         return 0;
       },
-      certificate() {
-        fail(RU('error: CertificateSigningRequest в эмуляторе пока не поддерживается'));
+      /* ------------------------------ attach: к главному процессу контейнера ------------------------------ */
+      attach() {
+        const target = A.pos[0];
+        if (!target) fail('error: expected POD, TYPE/NAME, or TYPE NAME, (1) arguments\nSee \'kubectl attach -h\' for help and examples');
+        apiCheck();
+        let pod;
+        if (target.includes('/')) {
+          const [t, n] = target.split('/');
+          const r = res(t);
+          const o = getObj(r, n, ns);
+          if (r.kind === 'Pod') pod = o;
+          else {
+            const pods = c.list('Pod', ns, o.spec.selector && (o.spec.selector.matchLabels ? o.spec.selector : { matchLabels: o.spec.selector })).filter((p) => p.status.phase === 'Running');
+            if (!pods.length) fail('error: timed out waiting for the condition');
+            pod = pods[0];
+          }
+        } else pod = getObj(K.byKind.get('Pod'), target, ns);
+        authz('create', K.byKind.get('Pod'), ns, pod.metadata.name, 'attach');
+        let cname = F.container;
+        if (!cname) {
+          cname = (pod.metadata.annotations || {})['kubectl.kubernetes.io/default-container'] || pod.spec.containers[0].name;
+          if (pod.spec.containers.length > 1) err('Defaulted container "' + cname + '" out of: ' + pod.spec.containers.map((x) => x.name).join(', ') + '\n');
+        }
+        const ctr = pod.spec.containers.find((x) => x.name === cname);
+        if (!ctr) fail('error: container ' + cname + ' not found in pod ' + pod.metadata.name);
+        if (pod.status.phase === 'Succeeded' || pod.status.phase === 'Failed') fail('error: cannot attach a container in a completed pod; current phase is ' + pod.status.phase);
+        const cs = (pod.status.containerStatuses || []).find((s) => s.name === cname);
+        if (!cs || !cs.state || !cs.state.running) fail('error: pod ' + pod.metadata.name + ' does not have a running container ' + cname);
+        out('All commands and output from this session will be recorded in container logs, including credentials and sensitive information passed through the command prompt.\nIf you don\'t see a command prompt, try pressing enter.\n');
+        const argvC = [].concat(ctr.command || [], ctr.args || []);
+        const shell = argvC.length && ['sh', 'bash', 'ash'].includes(String(argvC[0]).split('/').pop()) && argvC.length === 1
+          || !argvC.length && ['debian', 'busybox'].includes((K.imageInfo(ctr.image).def || {}).kind) && ['sh', '/bin/sh', 'bash', '/bin/bash'].includes(String((K.imageInfo(ctr.image).def || {}).cmd && K.imageInfo(ctr.image).def.cmd[0]));
+        if (F.stdin && F.tty && ctx.interactive) {
+          if (!ctr.stdin || !ctr.tty) err('Unable to use a TTY - container ' + cname + ' did not allocate one\n');
+          else if (shell) {
+            ctx.interactive({ type: 'attach', ns, pod: pod.metadata.name, container: cname, shell: String(argvC[0] || 'sh').split('/').pop() });
+            return 0;
+          }
+        }
+        // без терминала: вывод главного процесса, пока ученик смотрит (в эмуляторе — 3 секунды модельного времени)
+        const st0 = (c.sim[pod.metadata.uid] || {}).cs || {};
+        const before = st0[cname] && st0[cname].prog ? c.logsOf(pod, ctr, st0[cname]) : '';
+        c.tick(3);
+        const p2 = c.get('Pod', pod.metadata.namespace, pod.metadata.name) || pod;
+        const st1 = (c.sim[p2.metadata.uid] || {}).cs || {};
+        const after = st1[cname] && st1[cname].prog ? c.logsOf(p2, ctr, st1[cname]) : '';
+        out(after.startsWith(before) ? after.slice(before.length) : after.split('\n').slice(-4).join('\n'));
+        err(RU('(эмулятор: attach показал вывод за 3 секунды; в настоящем терминале он идёт до Ctrl+C)\n'));
+        return 0;
+      },
+      'port-forward'() {
+        const target = A.pos[0];
+        const specs = A.pos.slice(1);
+        if (!target || !specs.length) fail('error: TYPE/NAME and list of ports are required for port-forward\nSee \'kubectl port-forward -h\' for help and examples');
+        apiCheck();
+        let pod;
+        let svc = null;
+        const tn = target.includes('/') ? target.split('/') : ['pod', target];
+        const r = res(tn[0]);
+        const o = getObj(r, tn[1], ns);
+        if (r.kind === 'Pod') pod = o;
+        else {
+          if (r.kind === 'Service') svc = o;
+          const sel = r.kind === 'Service' ? { matchLabels: o.spec.selector || {} } : o.spec.selector;
+          const pods = c.list('Pod', ns, sel).filter((p) => !p.metadata.deletionTimestamp).sort((a, b) => (a.status.phase === 'Running' ? 0 : 1) - (b.status.phase === 'Running' ? 0 : 1));
+          if (!pods.length) fail('error: no matching pods found');
+          pod = pods[0];
+        }
+        authz('create', K.byKind.get('Pod'), ns, pod.metadata.name, 'portforward');
+        if (pod.status.phase !== 'Running') fail('error: unable to forward port because pod is not running. Current status=' + pod.status.phase);
+        const addrs = String(F.address || 'localhost').split(',').map((a) => (a === 'localhost' ? '127.0.0.1' : a));
+        const pairs = specs.map((sp) => {
+          const m = /^(\d*):?(\S+)?$/.exec(sp);
+          let local = sp.includes(':') ? m[1] : m[1];
+          let remote = sp.includes(':') ? m[2] : m[1];
+          if (!remote) fail('error: Error parsing local port \'' + sp + '\'');
+          let rport = remote;
+          if (svc) {
+            const sp2 = (svc.spec.ports || []).find((p) => String(p.port) === String(remote) || p.name === remote);
+            if (!sp2) fail('error: Service ' + svc.metadata.name + ' does not have a service port ' + remote);
+            rport = sp2.targetPort !== undefined ? sp2.targetPort : sp2.port;
+          }
+          if (!/^\d+$/.test(String(rport))) {
+            const cp = pod.spec.containers.flatMap((x) => x.ports || []).find((p) => p.name === rport);
+            if (!cp) fail('error: Pod \'' + pod.metadata.name + '\' does not have a named port \'' + rport + '\'');
+            rport = cp.containerPort;
+          }
+          if (local === '') local = String(30000 + (U.hashStr(pod.metadata.name + c.time + sp) % 30000));
+          if (!svc && !sp.includes(':')) local = String(remote);
+          return { local: Number(local), remote: Number(rport) };
+        });
+        const node = ctx.host || 'controlplane';
+        const fw = (c.sim.forwards || (c.sim.forwards = [])).filter((x) => x.node === node);
+        for (const p of pairs) {
+          if (fw.some((x) => x.port === p.local)) {
+            err('Unable to listen on port ' + p.local + ': Listeners failed to create with the following errors: [unable to create listener: Error listen tcp4 ' + addrs[0] + ':' + p.local + ': bind: address already in use]\n');
+            fail('error: unable to listen on any of the requested ports: [{' + p.local + ' ' + p.remote + '}]');
+          }
+        }
+        for (const p of pairs) for (const a of addrs) out('Forwarding from ' + a + ':' + p.local + ' -> ' + p.remote + '\n');
+        if (!ctx.bg) {
+          err(RU('(эмулятор: port-forward занимает терминал до Ctrl+C, поэтому здесь он сразу завершается. Запустите его в фоне — добавьте « &» в конце команды — и обращайтесь к localhost:порт из этого терминала; остановить — kill %1)\n'));
+          return 0;
+        }
+        for (const p of pairs) c.sim.forwards.push({ node, port: p.local, kind: 'pf', ns, pod: pod.metadata.name, cport: p.remote, addrs, job: ctx.bg.id });
+        return 0;
+      },
+      proxy() {
+        apiCheck();
+        const node = ctx.host || 'controlplane';
+        const port = F.port !== undefined ? Number(F.port) : 8001;
+        const p = port === 0 ? 30000 + (U.hashStr('proxy' + c.time) % 30000) : port;
+        const addr = F.address || '127.0.0.1';
+        const prefix = ('/' + String(F['api-prefix'] || '/').replace(/^\/+|\/+$/g, '') + '/').replace(/^\/\/$/, '/');
+        if ((c.sim.forwards || []).some((x) => x.node === node && x.port === p)) fail('error: listen tcp ' + addr + ':' + p + ': bind: address already in use');
+        out('Starting to serve on ' + addr + ':' + p + '\n');
+        if (!ctx.bg) {
+          err(RU('(эмулятор: kubectl proxy занимает терминал до Ctrl+C, поэтому здесь он сразу завершается. Запустите его в фоне — добавьте « &» в конце команды — и обращайтесь к localhost:порт; остановить — kill %1)\n'));
+          return 0;
+        }
+        (c.sim.forwards || (c.sim.forwards = [])).push({ node, port: p, kind: 'proxy', prefix, user: user ? user.name : null, groups: user ? user.groups : null, job: ctx.bg.id });
+        return 0;
+      },
+      debug() {
+        const target = A.pos[0];
+        if (!target && !F.filename) fail('error: you must specify at least one pod or node');
+        apiCheck();
+        const image = F.image;
+        const it = !!(F.stdin && F.tty);
+        const cmdv = A.dash || [];
+        const sfx = () => c.suffix(5);
+        const waitRun = (nsx, name) => waitFor(() => {
+          const x = c.get('Pod', nsx, name);
+          return x && x.status.phase === 'Running' ? x : null;
+        }, 60);
+        const hdr = 'All commands and output from this session will be recorded in container logs, including credentials and sensitive information passed through the command prompt.\nIf you don\'t see a command prompt, try pressing enter.\n';
+        const profile = F.profile || 'legacy';
+        if (!['legacy', 'general', 'baseline', 'netadmin', 'restricted', 'sysadmin'].includes(profile)) fail('error: unknown profile: ' + profile);
+        // узел: под с корнем узла в /host, сеть и процессы узла
+        const nm = /^(node|nodes|no)\/(.+)$/.exec(target || '');
+        if (nm) {
+          if (!image) fail('error: --image is required for node debugging');
+          const node = getObj(K.byKind.get('Node'), nm[2], '');
+          const name = 'node-debugger-' + node.metadata.name + '-' + sfx();
+          const ctr = { name: 'debugger', image, imagePullPolicy: 'IfNotPresent', terminationMessagePolicy: 'File', volumeMounts: [{ name: 'host-root', mountPath: '/host' }] };
+          if (cmdv.length) ctr.command = cmdv;
+          if (F.stdin) ctr.stdin = true;
+          if (F.tty) ctr.tty = true;
+          if (profile === 'sysadmin') ctr.securityContext = { privileged: true };
+          if (profile === 'netadmin') ctr.securityContext = { capabilities: { add: ['NET_ADMIN', 'NET_RAW'] } };
+          const pod = { apiVersion: 'v1', kind: 'Pod', metadata: { name, namespace: ns, labels: { 'app.kubernetes.io/managed-by': 'kubectl-debug' } }, spec: { nodeName: node.metadata.name, restartPolicy: 'Never', hostNetwork: profile !== 'baseline' && profile !== 'restricted', hostPID: profile !== 'baseline' && profile !== 'restricted', hostIPC: profile !== 'baseline' && profile !== 'restricted', containers: [ctr], volumes: [{ name: 'host-root', hostPath: { path: '/', type: '' } }], tolerations: [{ operator: 'Exists' }] } };
+          c.create(pod, { namespace: ns });
+          out('Creating debugging pod ' + name + ' with container debugger on node ' + node.metadata.name + '.\n');
+          if (it && ctx.interactive) {
+            if (!waitRun(ns, name)) fail('error: timed out waiting for the condition');
+            out(hdr);
+            ctx.interactive({ type: 'attach', ns, pod: name, container: 'debugger', shell: 'sh' });
+          }
+          return 0;
+        }
+        const pname = (target || '').replace(/^(pod|pods|po)\//, '');
+        const pod = getObj(K.byKind.get('Pod'), pname, ns);
+        // копия пода (--copy-to): с другим образом, командой или с отладочным контейнером
+        if (F['copy-to']) {
+          const copy = { apiVersion: 'v1', kind: 'Pod', metadata: { name: F['copy-to'], namespace: ns, labels: F['same-node'] ? clone(pod.metadata.labels || {}) : undefined }, spec: clone(pod.spec) };
+          if (!F['keep-labels']) delete copy.metadata.labels;
+          delete copy.spec.nodeName;
+          if (F['same-node']) copy.spec.nodeName = pod.spec.nodeName;
+          delete copy.spec.ephemeralContainers;
+          copy.spec.containers = copy.spec.containers.map((x) => {
+            const y = clone(x);
+            delete y.livenessProbe;
+            delete y.readinessProbe;
+            delete y.startupProbe;
+            return y;
+          });
+          if (F['share-processes'] !== false) copy.spec.shareProcessNamespace = true;
+          for (const kv of [].concat(F['set-image'] || [])) for (const part of String(kv).split(',')) {
+            const [cn, img] = part.split('=');
+            for (const x of copy.spec.containers) if (cn === '*' || x.name === cn) x.image = img;
+            if (cn !== '*' && !copy.spec.containers.some((x) => x.name === cn)) fail('error: unable to find container named "' + cn + '"');
+          }
+          let dbg = null;
+          const existing = F.container && copy.spec.containers.find((x) => x.name === F.container);
+          if (existing && !image) {
+            if (cmdv.length) {
+              existing.command = cmdv;
+              delete existing.args;
+            }
+            if (F.stdin) existing.stdin = true;
+            if (F.tty) existing.tty = true;
+            dbg = existing.name;
+          } else if (image || cmdv.length) {
+            if (!image) fail('error: --image is required when the target container does not exist');
+            const name = F.container || 'debugger-' + sfx();
+            if (!F.container) out('Defaulting debug container name to ' + name + '.\n');
+            const x = { name, image, imagePullPolicy: 'IfNotPresent', terminationMessagePolicy: 'File' };
+            if (cmdv.length) x.command = cmdv;
+            if (F.stdin) x.stdin = true;
+            if (F.tty) x.tty = true;
+            copy.spec.containers.push(x);
+            dbg = name;
+          }
+          c.create(copy, { namespace: ns });
+          if (it && ctx.interactive && dbg) {
+            if (!waitRun(ns, copy.metadata.name)) fail('error: timed out waiting for the condition');
+            out(hdr);
+            ctx.interactive({ type: 'attach', ns, pod: copy.metadata.name, container: dbg, shell: 'sh' });
+          }
+          return 0;
+        }
+        // эфемерный контейнер в работающем поде
+        if (!image) fail('error: --image is required for ephemeral containers');
+        if (pod.status.phase !== 'Running') fail('error: ephemeral containers are disabled for this cluster or the pod is not running (phase ' + pod.status.phase + ')');
+        if (F.target && !pod.spec.containers.some((x) => x.name === F.target)) fail('error: container "' + F.target + '" not found in pod "' + pod.metadata.name + '"');
+        const name = F.container || 'debugger-' + sfx();
+        if ([...pod.spec.containers, ...(pod.spec.ephemeralContainers || [])].some((x) => x.name === name)) fail('Error from server: Pod "' + pod.metadata.name + '" is invalid: spec.ephemeralContainers[' + (pod.spec.ephemeralContainers || []).length + '].name: Duplicate value: "' + name + '"');
+        authz('patch', K.byKind.get('Pod'), ns, pod.metadata.name, 'ephemeralcontainers');
+        if (F.target) out('Targeting container "' + F.target + '". If you don\'t see processes from this container it may be because the container runtime doesn\'t support this feature.\n');
+        if (!F.container) out('Defaulting debug container name to ' + name + '.\n');
+        const ec = { name, image, imagePullPolicy: 'IfNotPresent', terminationMessagePolicy: 'File', resources: {} };
+        if (cmdv.length) ec.command = cmdv;
+        if (F.stdin) ec.stdin = true;
+        if (F.tty) ec.tty = true;
+        if (F.target) ec.targetContainerName = F.target;
+        const upd = clone(pod);
+        upd.spec.ephemeralContainers = (upd.spec.ephemeralContainers || []).concat([ec]);
+        upd.status.ephemeralContainerStatuses = (upd.status.ephemeralContainerStatuses || []).concat([{ name, image, imageID: '', containerID: 'containerd://' + U.hashStr(name + c.time).toString(16).padEnd(16, '0'), ready: false, restartCount: 0, state: cmdv.length && !it ? { terminated: { exitCode: 0, reason: 'Completed', startedAt: c.now(), finishedAt: c.now() } } : { running: { startedAt: c.now() } } }]);
+        c.put(upd);
+        if (cmdv.length && !it) {
+          // команда без терминала: вывод — в журнале эфемерного контейнера
+          const live = c.get('Pod', ns, pod.metadata.name);
+          const r = c.execIn(live, name, cmdv, {});
+          const sim = c.sim[live.metadata.uid] || (c.sim[live.metadata.uid] = {});
+          (sim.ephLogs || (sim.ephLogs = {}))[name] = (r.out || '') + (r.err || '');
+          return 0;
+        }
+        if (it && ctx.interactive) {
+          out(hdr);
+          ctx.interactive({ type: 'attach', ns, pod: pod.metadata.name, container: name, shell: 'sh', ephemeral: true });
+        }
+        return 0;
+      },
+      completion() {
+        const sh = A.pos[0];
+        if (!sh) fail('error: Shell not specified.\nSee \'kubectl completion -h\' for help and examples');
+        if (A.pos.length > 1) fail('error: Too many arguments. Expected only the shell type.\nSee \'kubectl completion -h\' for help and examples');
+        if (!KTEXT[sh] || sh === 'options') fail('error: Unsupported shell type "' + sh + '".\nSee \'kubectl completion -h\' for help and examples');
+        out(KTEXT[sh]);
+        return 0;
+      },
+      options() {
+        out(KTEXT.options);
+        return 0;
+      },
+      plugin() {
+        const sub = A.pos[0];
+        if (sub !== 'list') {
+          if (!sub) {
+            out('Provides utilities for interacting with plugins.\n\n Plugins provide extended functionality that is not part of the major command-line distribution. Please refer to the documentation and examples for more information about how write your own plugins.\n\n The easiest way to discover and install plugins is via the kubernetes sub-project krew: [krew.sigs.k8s.io]. To install krew, visit https://krew.sigs.k8s.io/docs/user-guide/setup/install\n\nAvailable Commands:\n  list          List all visible plugin executables on a user\'s PATH\n\nUsage:\n  kubectl plugin [flags] [options]\n\nUse "kubectl plugin <command> --help" for more information about a given command.\nUse "kubectl options" for a list of global command-line options (applies to all commands).\n');
+            return 0;
+          }
+          fail('error: unknown command "' + sub + '" for "kubectl plugin"');
+        }
+        const found = pluginsOnPath(c, fs, ctx);
+        if (!found.length) fail('error: unable to find any kubectl plugins in your PATH');
+        let warns = 0;
+        out('The following compatible plugins are available:\n\n');
+        for (const p of found) {
+          out((F['name-only'] ? p.name : p.path) + '\n');
+          const builtin = KNOWN_CMDS.includes(p.name.replace(/^kubectl-/, '').split('-')[0].replace(/_/g, '-')) && !p.name.replace(/^kubectl-/, '').includes('-');
+          if (builtin) {
+            out('  - warning: ' + p.name + ' overwrites existing command: "kubectl ' + p.name.replace(/^kubectl-/, '') + '"\n');
+            warns++;
+          }
+          if (!p.exec) {
+            out('  - warning: ' + p.path + ' identified as a kubectl plugin, but it is not executable\n');
+            warns++;
+          }
+          if (p.shadow) {
+            out('  - warning: ' + p.path + ' is overshadowed by a similarly named plugin: ' + p.shadow + '\n');
+            warns++;
+          }
+        }
+        if (warns) fail('error: ' + warns + ' plugin warning' + (warns > 1 ? 's were' : ' was') + ' found');
+        return 0;
+      },
+      kuberc() {
+        const sub = A.pos[0];
+        const path = (ctx.env && ctx.env.KUBERC) || F.kuberc || '/root/.kube/kuberc';
+        const p = norm(path);
+        const txt = fs ? fs.read(p) : null;
+        const load = () => {
+          let o = null;
+          try {
+            o = txt ? DV.yaml.parse(txt) : null;
+          } catch (e) {
+            fail('error: failed to parse kuberc file ' + path + ': ' + e.message);
+          }
+          return o || { apiVersion: 'kubectl.config.k8s.io/v1beta1', kind: 'Preference' };
+        };
+        const save = (o) => {
+          const w = clone(o);
+          if (w.aliases === undefined) w.aliases = null;
+          fs.write(p, DV.yaml.stringify(w));
+          out('Updated ' + path + '\n');
+        };
+        if (sub === 'view') {
+          if (txt === null) {
+            out('kuberc file not found at ' + path + '\nWould you like to generate a default kuberc file with recommended options? (y/N): ');
+            const ans = String(ctx.stdin || '').trim().toLowerCase();
+            if (ans === 'y' || ans === 'yes') {
+              save({ apiVersion: 'kubectl.config.k8s.io/v1beta1', kind: 'Preference', aliases: null, defaults: [{ command: 'apply', options: [{ name: 'server-side', default: 'true' }] }, { command: 'delete', options: [{ name: 'interactive', default: 'true' }] }] });
+              return 0;
+            }
+            out('\n');
+            err(RU('(в kubectl v1.37.4 ответ «n» здесь приводит к panic — ошибка самой версии; файл не создаётся)\n'));
+            return 2;
+          }
+          const o = load();
+          const fmt = F.output || 'yaml';
+          if (fmt === 'json') out(JSON.stringify(o, null, 4) + '\n');
+          else if (fmt === 'yaml') out(DV.yaml.stringify(o));
+          else fail('error: unable to match a printer suitable for the output format "' + fmt + '", allowed formats are: json,yaml');
+          return 0;
+        }
+        if (sub === 'set') {
+          const section = F.section;
+          if (!section) fail('error: --section is required');
+          const o = load();
+          const opts = [].concat(F.option || []).map((kv) => {
+            const i = String(kv).indexOf('=');
+            if (i < 0) fail('error: invalid option format "' + kv + '", expected flag=value');
+            return { name: kv.slice(0, i), default: kv.slice(i + 1) };
+          });
+          if (section === 'defaults') {
+            if (!F.command) fail('error: --command is required');
+            if (!opts.length) fail('error: at least one --option is required for defaults');
+            const list = o.defaults || (o.defaults = []);
+            const ex = list.find((d) => d.command === F.command);
+            if (ex && !F.overwrite) fail('error: defaults for command "' + F.command + '" already exist, use --overwrite to replace');
+            if (ex) ex.options = opts;
+            else list.push({ command: F.command, options: opts });
+          } else if (section === 'aliases') {
+            if (!F.name) fail('error: --name is required when --section=aliases');
+            if (!F.command) fail('error: --command is required');
+            const list = o.aliases || (o.aliases = []);
+            const ex = list.find((a) => a.name === F.name);
+            if (ex && !F.overwrite) fail('error: alias "' + F.name + '" already exists, use --overwrite to replace');
+            const a = { name: F.name, command: F.command };
+            if (opts.length) a.options = opts;
+            if (F.prependarg) a.prependArgs = [].concat(F.prependarg);
+            if (F.appendarg) a.appendArgs = [].concat(F.appendarg);
+            if (ex) Object.keys(ex).forEach((k) => delete ex[k]);
+            if (ex) Object.assign(ex, a);
+            else list.push(a);
+          } else if (section === 'credentialplugin') {
+            if (F.policy) o.credentialPluginPolicy = F.policy;
+            if (F['allowlist-entry']) o.credentialPluginAllowlist = (o.credentialPluginAllowlist || []).concat([].concat(F['allowlist-entry']).map((e) => Object.fromEntries(String(e).split(',').map((kv) => kv.split('=')))));
+          } else fail('error: invalid section "' + section + '", must be one of: defaults, aliases, credentialplugin');
+          save(o);
+          return 0;
+        }
+        if (!sub) {
+          out('Manage user preferences (kuberc) file.\n\n The kuberc file allows you to customize your kubectl experience.\n\nAvailable Commands:\n  set           Set values in the kuberc configuration\n  view          Display the current kuberc configuration\n\nUsage:\n  kubectl kuberc SUBCOMMAND [flags] [options]\n\nUse "kubectl kuberc <command> --help" for more information about a given command.\nUse "kubectl options" for a list of global command-line options (applies to all commands).\n');
+          return 0;
+        }
+        fail('error: unknown command "' + sub + '" for "kubectl kuberc"');
         return 1;
+      },
+
+      certificate() {
+        const sub = A.pos[0];
+        if (sub !== 'approve' && sub !== 'deny') {
+          if (!sub) {
+            out('Modify certificate resources.\n\nAvailable Commands:\n  approve       Approve a certificate signing request\n  deny          Deny a certificate signing request\n\nUsage:\n  kubectl certificate SUBCOMMAND [options]\n\nUse "kubectl certificate <command> --help" for more information about a given command.\nUse "kubectl options" for a list of global command-line options (applies to all commands).\n');
+            return 0;
+          }
+          fail('error: unknown command "' + sub + '" for "kubectl certificate"');
+        }
+        apiCheck();
+        const r = K.byKind.get('CertificateSigningRequest');
+        let names = A.pos.slice(1).map((n) => n.replace(/^(csr|certificatesigningrequests?(\.certificates\.k8s\.io)?)\//, ''));
+        if (F.filename) for (const f of readFiles()) for (const d of docsOf(f)) if (d && d.kind === 'CertificateSigningRequest') names.push(d.metadata.name);
+        if (!names.length) fail('error: one or more CSRs must be specified as <name> or -f <filename>');
+        const want = sub === 'approve' ? 'Approved' : 'Denied';
+        let code = 0;
+        for (const n of names) {
+          try {
+            authz('update', r, '', n, 'approval');
+            const o = getObj(r, n, '');
+            const conds = ((o.status || {}).conditions || []).slice();
+            const other = conds.find((x) => (x.type === 'Approved' || x.type === 'Denied') && x.type !== want);
+            if (other && !F.force) {
+              err('error: certificate signing request "' + n + '" is already ' + other.type + '\n');
+              code = 1;
+              continue;
+            }
+            if (!conds.some((x) => x.type === want)) {
+              const now = c.now();
+              conds.push({ type: want, status: 'True', reason: sub === 'approve' ? 'KubectlApprove' : 'KubectlDeny', message: 'This CSR was ' + (sub === 'approve' ? 'approved' : 'denied') + ' by kubectl certificate ' + sub + '.', lastUpdateTime: now, lastTransitionTime: now });
+              const upd = clone(o);
+              upd.status = Object.assign({}, upd.status, { conditions: conds });
+              c.put(upd);
+              c.reconcile();
+            }
+            out('certificatesigningrequest.certificates.k8s.io/' + n + ' ' + (sub === 'approve' ? 'approved' : 'denied') + '\n');
+          } catch (e) {
+            if (!(e instanceof K.ApiError)) throw e;
+            err(errorText(e) + '\n');
+            code = 1;
+          }
+        }
+        return code;
       },
     };
 
@@ -2053,7 +3278,7 @@
       const name = A.pos[0];
       if (!name && !F.selector) fail('error: USAGE: ' + (on ? 'cordon' : 'uncordon') + ' NODE [flags]\nSee \'kubectl ' + (on ? 'cordon' : 'uncordon') + ' -h\' for help and examples');
       apiCheck();
-      const nodes = name ? [getObj(K.byKind.get('Node'), name, '')] : listObj(K.byKind.get('Node'), '', F.selector);
+      const nodes = name ? A.pos.map((x) => getObj(K.byKind.get('Node'), x, '')) : listObj(K.byKind.get('Node'), '', F.selector);
       for (const node of nodes) {
         if (!!node.spec.unschedulable === on) {
           out('node/' + node.metadata.name + ' already ' + (on ? 'cordoned' : 'uncordoned') + '\n');
@@ -2071,6 +3296,11 @@
     function printLogs(pod, cname, prefix) {
       const all = [...(pod.spec.initContainers || []), ...pod.spec.containers];
       const ctr = all.find((x) => x.name === cname);
+      if (!ctr && (pod.spec.ephemeralContainers || []).some((x) => x.name === cname)) {
+        // эфемерный контейнер kubectl debug: журнал команды
+        emitLogs(((c.sim[pod.metadata.uid] || {}).ephLogs || {})[cname] || '', prefix ? '[pod/' + pod.metadata.name + '/' + cname + '] ' : '');
+        return 0;
+      }
       if (!ctr) throw new K.ApiError('BadRequest', 'container ' + cname + ' is not valid for pod ' + pod.metadata.name);
       const s = (c.sim[pod.metadata.uid] || {}).cs || {};
       const cs = s[cname];
@@ -2344,6 +3574,23 @@
 
   const HELP = 'kubectl controls the Kubernetes cluster manager.\n\n Find more information at: https://kubernetes.io/docs/reference/kubectl/\n\nBasic Commands (Beginner):\n  create          Create a resource from a file or from stdin\n  expose          Take a replication controller, service, deployment or pod and expose it as a new Kubernetes service\n  run             Run a particular image on the cluster\n  set             Set specific features on objects\n\nBasic Commands (Intermediate):\n  explain         Get documentation for a resource\n  get             Display one or many resources\n  edit            Edit a resource on the server\n  delete          Delete resources by file names, stdin, resources and names, or by resources and label selector\n\nDeploy Commands:\n  rollout         Manage the rollout of a resource\n  scale           Set a new size for a deployment, replica set, or replication controller\n  autoscale       Auto-scale a deployment, replica set, stateful set, or replication controller\n\nCluster Management Commands:\n  cluster-info    Display cluster information\n  top             Display resource (CPU/memory) usage\n  cordon          Mark node as unschedulable\n  uncordon        Mark node as schedulable\n  drain           Drain node in preparation for maintenance\n  taint           Update the taints on one or more nodes\n\nTroubleshooting and Debugging Commands:\n  describe        Show details of a specific resource or group of resources\n  logs            Print the logs for a container in a pod\n  exec            Execute a command in a container\n  auth            Inspect authorization\n  events          List events\n\nAdvanced Commands:\n  apply           Apply a configuration to a resource by file name or stdin\n  patch           Update fields of a resource\n  replace         Replace a resource by file name or stdin\n  wait            Experimental: Wait for a specific condition on one or many resources\n\nSettings Commands:\n  label           Update the labels on a resource\n  annotate        Update the annotations on a resource\n\nOther Commands:\n  api-resources   Print the supported API resources on the server\n  api-versions    Print the supported API versions on the server, in the form of "group/version"\n  config          Modify kubeconfig files\n  version         Print the client and server version information\n\nUsage:\n  kubectl [flags] [options]\n';
 
-  K.kubectl = kubectl;
+  /**
+   * Журнал вызовов kubectl в кластере (c.sim.kclog): команда, первые позиционные аргументы,
+   * имена флагов и код выхода. По нему тренажёры (drills.js) проверяют, что задача решена нужной командой.
+   */
+  function kubectlLogged(c, argv, ctx) {
+    let code = 1;
+    try {
+      code = kubectl(c, argv, ctx);
+      return code;
+    } finally {
+      if (ctx._log && c.sim) {
+        const log = c.sim.kclog || (c.sim.kclog = []);
+        log.push(Object.assign({ code, t: c.time }, ctx._log));
+        if (log.length > 300) log.splice(0, log.length - 300);
+      }
+    }
+  }
+  K.kubectl = kubectlLogged;
   K.kubectlMerge = merge3;
 })(typeof window !== 'undefined' ? window : globalThis);

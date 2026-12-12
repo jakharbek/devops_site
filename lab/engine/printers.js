@@ -272,6 +272,15 @@
     },
     IngressClass: { head: ['NAME', 'CONTROLLER', 'PARAMETERS', 'AGE'], row: (c, i) => [i.metadata.name, i.spec.controller, '<none>', ageOf(c, i)] },
     NetworkPolicy: { head: ['NAME', 'POD-SELECTOR', 'AGE'], row: (c, n) => [n.metadata.name, U.selectorString(n.spec.podSelector || {}) || '<none>', ageOf(c, n)] },
+    CertificateSigningRequest: {
+      head: ['NAME', 'AGE', 'SIGNERNAME', 'REQUESTOR', 'REQUESTEDDURATION', 'CONDITION'],
+      row: (c, o) => {
+        const conds = (o.status || {}).conditions || [];
+        const types = conds.filter((x) => x.status !== 'False').map((x) => x.type);
+        if ((o.status || {}).certificate) types.push('Issued');
+        return [o.metadata.name, ageOf(c, o), o.spec.signerName, o.spec.username || '', o.spec.expirationSeconds ? U.humanSec(o.spec.expirationSeconds) : '<none>', types.length ? types.join(',') : 'Pending'];
+      },
+    },
     Role: { head: ['NAME', 'CREATED AT'], row: (c, r) => [r.metadata.name, r.metadata.creationTimestamp] },
     ClusterRole: { head: ['NAME', 'CREATED AT'], row: (c, r) => [r.metadata.name, r.metadata.creationTimestamp] },
     RoleBinding: {

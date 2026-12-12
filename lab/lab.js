@@ -120,7 +120,7 @@
     for (const ch of r.chunks) write(ch.s, ch.err ? 'e' : '');
     const req = r.interactive;
     if (req) {
-      if (req.type === 'exec') {
+      if (req.type === 'exec' || req.type === 'attach') {
         term.enterPod(req);
         if (req.note) write(req.note + '\n');
       } else if (req.type === 'edit' || req.type === 'file') {

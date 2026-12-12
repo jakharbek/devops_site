@@ -17,7 +17,7 @@
   const RU = (s, v) => (K.RU ? K.RU(s, v) : s); // перевод: lab/engine/i18n.js
   const U = K.util;
 
-  const HOST_CMDS = ['kubectl', 'k', 'alias', 'unalias', 'history', 'clear', 'cd', 'pwd', 'export', 'source', '.', 'ssh', 'exit', 'logout', 'sudo', 'systemctl', 'service', 'journalctl', 'crictl', 'etcdctl', 'etcdutl', 'kubeadm', 'kubelet', 'ps', 'ss', 'netstat', 'ip', 'vim', 'vi', 'view', 'vimdiff', 'nano', 'watch', 'man', 'help', 'cat', 'ls', 'mkdir', 'rm', 'cp', 'mv', 'touch', 'echo', 'grep', 'head', 'tail', 'wc', 'sort', 'uniq', 'cut', 'tr', 'sed', 'awk', 'base64', 'curl', 'wget', 'nslookup', 'dig', 'ping', 'nc', 'date', 'sleep', 'hostname', 'whoami', 'id', 'uname', 'env', 'printenv', 'which', 'chmod', 'chown', 'df', 'free', 'tee', 'stat', 'find', 'diff', 'openssl', 'apt', 'apt-get', 'true', 'false', 'test', 'printf', 'seq', 'basename', 'dirname', 'yes', 'tree', 'less', 'more', 'jq', 'yq', 'helm', 'reboot'];
+  const HOST_CMDS = ['kubectl', 'k', 'alias', 'unalias', 'history', 'clear', 'cd', 'pwd', 'export', 'source', '.', 'ssh', 'exit', 'logout', 'sudo', 'systemctl', 'service', 'journalctl', 'crictl', 'etcdctl', 'etcdutl', 'kubeadm', 'kubelet', 'ps', 'ss', 'netstat', 'ip', 'vim', 'vi', 'view', 'vimdiff', 'nano', 'watch', 'man', 'help', 'cat', 'ls', 'mkdir', 'rm', 'cp', 'mv', 'touch', 'echo', 'grep', 'head', 'tail', 'wc', 'sort', 'uniq', 'cut', 'tr', 'sed', 'awk', 'base64', 'curl', 'wget', 'nslookup', 'dig', 'ping', 'nc', 'date', 'sleep', 'hostname', 'whoami', 'id', 'uname', 'env', 'printenv', 'which', 'chmod', 'chown', 'df', 'free', 'tee', 'stat', 'find', 'diff', 'openssl', 'apt', 'apt-get', 'true', 'false', 'test', 'printf', 'seq', 'basename', 'dirname', 'yes', 'tree', 'less', 'more', 'jq', 'yq', 'helm', 'reboot', 'jobs', 'kill', 'fg', 'bg', 'chmod', 'complete'];
   const KUBECTL_SUB = ['get', 'describe', 'create', 'apply', 'delete', 'edit', 'run', 'expose', 'scale', 'set', 'rollout', 'logs', 'exec', 'label', 'annotate', 'taint', 'cordon', 'uncordon', 'drain', 'auth', 'top', 'patch', 'replace', 'explain', 'api-resources', 'api-versions', 'config', 'version', 'cluster-info', 'autoscale', 'wait', 'events'];
 
   const MOTD = (host) => 'Welcome to Ubuntu 24.04.3 LTS (GNU/Linux 6.8.0-79-generic x86_64)\n\n * Documentation:  https://help.ubuntu.com\n\nLast login: Thu Dec 10 08:51:02 2026 from 172.30.1.2\n'.replace('172.30.1.2', host === 'controlplane' ? '10.0.0.1' : '172.30.1.2');
@@ -61,7 +61,7 @@
       }
       const pod = this.c.get('Pod', f.ns, f.pod);
       if (!pod) return '/ # ';
-      const ctr = pod.spec.containers.find((x) => x.name === f.container) || pod.spec.containers[0];
+      const ctr = pod.spec.containers.find((x) => x.name === f.container) || (pod.spec.ephemeralContainers || []).find((x) => x.name === f.container) || pod.spec.containers[0];
       const info = K.imageInfo(ctr.image);
       const uid = f.uid;
       const sign = uid === 0 || uid === undefined ? '#' : '$';
@@ -116,6 +116,8 @@
     }
 
     hostRun(src, res, out, err, stdin) {
+      // source <(команда) — подстановку процесса sh не разбирает; для «kubectl completion bash» это включение дополнения
+      src = src.replace(/(^|[;&|]\s*)(?:source|\.)\s+<\(\s*(kubectl|helm)\s+completion\s+(bash|zsh)\s*\)/g, '$1complete -F __start_$2 $2');
       const f = this.frame;
       const c = this.c;
       const fs = c.hostFs(f.host);
@@ -130,10 +132,7 @@
             const pp = P(p);
             if (fs.isDir(pp)) throw new Error('bash: ' + p + ': Is a directory');
             const dir = pp.slice(0, pp.lastIndexOf('/')) || '/';
-            if (!fs.isDir(dir)) {
-              err('bash: ' + p + ': No such file or directory\n');
-              return;
-            }
+            if (!fs.isDir(dir)) return p + ': No such file or directory';
             fs.write(pp, d, a);
           },
           isDir: (p) => fs.isDir(P(p)),
@@ -148,6 +147,24 @@
         maxLoop: 200,
         loopLimit: (io) => io.err('^C\n'),
         cmd: (argv, io, sh) => self.hostCmd(argv, io, sh, res),
+        // команда в фоне (… &): номер задания и PID, как у bash; port-forward и proxy остаются работать
+        background: (fn) => {
+          const jobs = c.sim.jobs || (c.sim.jobs = { seq: 0, list: [] });
+          const id = jobs.list.length ? Math.max(...jobs.list.map((j) => j.id)) + 1 : 1;
+          const pid = 40000 + (U.hashStr(src + c.time) % 20000);
+          const job = { id, pid, text: src.replace(/\s*&\s*$/, '').trim(), host: f.host };
+          out('[' + id + '] ' + pid + '\n');
+          self.bgJob = job;
+          let st = 0;
+          try {
+            st = fn();
+          } finally {
+            self.bgJob = null;
+          }
+          if ((c.sim.forwards || []).some((x) => x.job === id && x.node === f.host)) jobs.list.push(job);
+          else out('[' + id + ']+  ' + (st ? 'Exit ' + st : 'Done') + '                    ' + job.text + '\n');
+          return 0;
+        },
       });
       const code = shell.run(src, { stdin: stdin || '', out, err });
       // переменные, заданные export/присваиванием, сохраняются
@@ -229,7 +246,7 @@
 
     leave(out) {
       const f = this.stack.pop();
-      if (f.kind === 'host') out('logout\nConnection to ' + f.host + ' closed.\n');
+      if (f.kind === 'host' && !f.chroot) out('logout\nConnection to ' + f.host + ' closed.\n');
     }
 
     /** Одна простая команда оболочки узла. */
@@ -267,7 +284,8 @@
       switch (name) {
         case 'kubectl':
           return K.kubectl(c, argv.slice(1), {
-            out: io.out, err: io.err, stdin: io.stdin, fs: env.fs, cwd: f.cwd, env: sh.vars, session: this.session,
+            out: io.out, err: io.err, stdin: io.stdin, fs: env.fs, cwd: f.cwd, env: sh.vars, session: this.session, host: f.host, bg: this.bgJob || null,
+            runScript: (path, args) => this.runScript(path, args, io, sh),
             interactive: (req) => (res.interactive = req.editor ? req : Object.assign(req, { editor: this.editorFor(sh.vars), io: this.vimIo(req.path) })),
           });
         case 'cd': {
@@ -488,6 +506,61 @@
         case 'shutdown':
         case 'poweroff':
           io.err('Failed to ' + name + RU(': эмулятор не перезагружает узлы. Перезапустите службу: systemctl restart kubelet\n'));
+          return 1;
+        case 'chmod': {
+          // исполняемость файлов узла (нужна плагинам kubectl и ./сценариям)
+          const mode = argv[1] || '';
+          const files = argv.slice(2);
+          if (!files.length) {
+            io.err("chmod: missing operand after '" + mode + "'\n");
+            return 1;
+          }
+          const ex = c.sim.exec || (c.sim.exec = {});
+          const hx = ex[f.host] || (ex[f.host] = {});
+          let code = 0;
+          for (const fl of files) {
+            const p = P(fl);
+            if (fs.read(p) === null && !fs.isDir(p)) {
+              io.err("chmod: cannot access '" + fl + "': No such file or directory\n");
+              code = 1;
+              continue;
+            }
+            if (/^[ugoa]*\+[rwX]*x/.test(mode) || /^0?[0-7]?[1357][0-7]{2}$/.test(mode) || /^0?[0-7]{0,1}[0-7][1357][0-7]$/.test(mode) || /^0?[0-7]{0,1}[0-7]{2}[1357]$/.test(mode)) hx[p] = true;
+            else if (/^[ugoa]*-[rw]*x/.test(mode) || /^0?[0-7]?[0246][0246][0246]$/.test(mode)) delete hx[p];
+          }
+          return code;
+        }
+        case 'complete':
+          return 0;
+        case 'jobs': {
+          const jobs = (c.sim.jobs || { list: [] }).list.filter((j) => j.host === f.host);
+          jobs.forEach((j, i) => io.out('[' + j.id + ']' + (i === jobs.length - 1 ? '+' : i === jobs.length - 2 ? '-' : ' ') + '  Running                 ' + j.text + ' &\n'));
+          return 0;
+        }
+        case 'kill': {
+          const ids = argv.slice(1).filter((a) => !/^-\w+$/.test(a));
+          if (!ids.length) {
+            io.err('kill: usage: kill [-s sigspec | -n signum | -sigspec] pid | jobspec ... or kill -l [sigspec]\n');
+            return 2;
+          }
+          const jobs = c.sim.jobs || { list: [] };
+          let code = 0;
+          for (const a of ids) {
+            const j = jobs.list.find((x) => x.host === f.host && (a === '%' + x.id || a === String(x.pid) || (a === '%%' || a === '%+') && x === jobs.list[jobs.list.length - 1]));
+            if (!j) {
+              io.err('bash: kill: ' + a + ': ' + (a.startsWith('%') ? 'no such job' : '(' + a + ') - No such process') + '\n');
+              code = 1;
+              continue;
+            }
+            jobs.list = jobs.list.filter((x) => x !== j);
+            c.sim.forwards = (c.sim.forwards || []).filter((x) => !(x.job === j.id && x.node === f.host));
+            io.out('[' + j.id + ']+  Terminated              ' + j.text + '\n');
+          }
+          return code;
+        }
+        case 'fg':
+        case 'bg':
+          io.err(RU('эмулятор: задания в фоне нельзя вернуть на передний план — остановите их командой kill %N\n'));
           return 1;
         case 'openssl':
           return this.openssl(argv.slice(1), io);
@@ -1066,24 +1139,117 @@
       io.out('1: lo: <LOOPBACK,UP,LOWER_UP> mtu 65536 qdisc noqueue state UNKNOWN group default qlen 1000\n    inet 127.0.0.1/8 scope host lo\n2: enp1s0: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc fq_codel state UP group default qlen 1000\n    link/ether 52:54:00:' + (U.hashStr(h.name).toString(16) + '000000').slice(0, 6).replace(/(..)(..)(..)/, '$1:$2:$3') + ' brd ff:ff:ff:ff:ff:ff\n    inet ' + h.ip + '/16 metric 100 brd 172.30.255.255 scope global dynamic enp1s0\n3: tunl0@NONE: <NOARP,UP,LOWER_UP> mtu 1480 qdisc noqueue state UNKNOWN group default qlen 1000\n    inet ' + h.cidr + '.0/32 scope global tunl0\n');
       return 0;
     }
+    /** Исполняемый сценарий узла (#!/bin/bash или #!/bin/sh): плагины kubectl, ./script.sh. */
+    runScript(path, args, io, parentSh) {
+      const c = this.c;
+      const f = this.frame;
+      const text = c.hostFs(f.host).read(path);
+      if (text === null) {
+        io.err('bash: ' + path + ': No such file or directory\n');
+        return 127;
+      }
+      const body = text.replace(/^#![^\n]*\n/, '');
+      const vars = Object.assign({}, parentSh ? parentSh.vars : {}, { '0': path, '#': String(args.length), '@': args.join(' '), '*': args.join(' ') });
+      args.forEach((a, i) => (vars[String(i + 1)] = a));
+      const fs = c.hostFs(f.host);
+      const shell = new K.sh.Shell({
+        name: 'bash', vars,
+        fs: { read: (p) => fs.read(K.norm(p, f.cwd)), write: (p, d, a) => fs.write(K.norm(p, f.cwd), d, a), isDir: (p) => fs.isDir(K.norm(p, f.cwd)), glob: () => [] },
+        out: io.out, err: io.err, maxLoop: 200,
+        cmd: (argv, io2, sh2) => this.hostCmd(argv, io2, sh2, { chunks: [] }),
+      });
+      return shell.run(body, { stdin: io.stdin || '', out: io.out, err: io.err });
+    }
     openssl(args, io) {
       const fs = this.c.hostFs(this.frame.host);
-      const i = args.indexOf('-in');
-      const file = i >= 0 ? args[i + 1] : null;
-      if (args[0] !== 'x509' || !file) {
-        io.err(RU('openssl: в эмуляторе доступно openssl x509 -in файл.crt -noout -text | -subject | -enddate\n'));
+      const P = (p) => K.norm(p, this.frame.cwd);
+      const opt = (k) => {
+        const i = args.indexOf(k);
+        return i >= 0 ? args[i + 1] : null;
+      };
+      const sub = args[0];
+      const subjOf = (s) => (s || '').split('/').filter(Boolean).map((x) => x.replace(/\s*=\s*/, '=')).join(', ');
+      const show = (subj) => subj.map((x) => x[0] + ' = ' + x[1]).join(', ');
+      if (sub === 'genrsa' || (sub === 'genpkey' && /RSA/i.test(opt('-algorithm') || ''))) {
+        const out = opt('-out');
+        const key = U.pem('key', (out || '') + this.c.time, this.c.seq);
+        if (out) fs.write(P(out), key);
+        else io.out(key);
+        return 0;
+      }
+      if (sub === 'req') {
+        if (!args.includes('-new')) {
+          io.err(RU('openssl req: в эмуляторе поддерживается openssl req -new -key файл.key -subj "/CN=имя/O=группа" -out файл.csr\n'));
+          return 1;
+        }
+        const keyf = opt('-key');
+        if (keyf && fs.read(P(keyf)) === null) {
+          io.err('Could not open file or uri for loading private key from ' + keyf + '\n');
+          return 1;
+        }
+        const subj = opt('-subj');
+        if (!subj) {
+          io.err(RU('openssl req: укажите -subj "/CN=имя/O=группа" — в эмуляторе нет диалога ввода полей\n'));
+          return 1;
+        }
+        const csr = U.pem('csr', subjOf(subj), keyf);
+        const out = opt('-out');
+        if (out) fs.write(P(out), csr);
+        else io.out(csr);
+        return 0;
+      }
+      if (sub === 'x509' && args.includes('-req')) {
+        const inf = opt('-in');
+        const t = inf ? fs.read(P(inf)) : null;
+        if (t === null) {
+          io.err('Could not open file or uri for loading certificate request from ' + (inf || 'stdin') + '\n');
+          return 1;
+        }
+        const subj = U.pemSubject(t);
+        if (!subj || !/CERTIFICATE REQUEST/.test(t)) {
+          io.err('Unable to load certificate request input\n');
+          return 1;
+        }
+        for (const k of ['-CA', '-CAkey']) {
+          const f = opt(k);
+          if (f && fs.read(P(f)) === null) {
+            io.err('Could not open file or uri for loading ' + (k === '-CA' ? 'CA certificate' : 'CA private key') + ' from ' + f + '\n');
+            return 1;
+          }
+        }
+        if (!opt('-CA') && !opt('-signkey') && !opt('-key')) {
+          io.err(RU('openssl x509 -req: укажите -CA /etc/kubernetes/pki/ca.crt -CAkey /etc/kubernetes/pki/ca.key\n'));
+          return 1;
+        }
+        const crt = U.pem('crt', subj.map((x) => x[0] + '=' + x[1]).join(', '), inf + this.c.time);
+        io.err('Certificate request self-signature ok\nsubject=' + show(subj) + '\n');
+        const out = opt('-out');
+        if (out) fs.write(P(out), crt);
+        else io.out(crt);
+        return 0;
+      }
+      const file = opt('-in');
+      if ((sub !== 'x509' && sub !== 'req') || !file) {
+        io.err(RU('openssl: в эмуляторе доступно genrsa, req -new, x509 -req и x509 -in файл.crt -noout -text | -subject | -issuer | -enddate\n'));
         return 1;
       }
-      const t = fs.read(K.norm(file, this.frame.cwd));
+      const t = fs.read(P(file));
       if (t === null) {
-        io.err('Could not open file or uri for loading certificate from ' + file + '\n');
+        io.err('Could not open file or uri for loading ' + (sub === 'req' ? 'certificate request' : 'certificate') + ' from ' + file + '\n');
         return 1;
       }
-      const cn = (/CN=([^\n]+)/.exec(t) || [])[1] || 'kubernetes';
+      const subj = U.pemSubject(t) || [['CN', (/CN=([^\n,)]+)/.exec(t) || [])[1] || 'kubernetes']];
       const lines = [];
-      if (args.includes('-subject')) lines.push('subject=CN = ' + cn);
-      if (args.includes('-enddate')) lines.push('notAfter=Dec  7 08:00:00 2027 GMT');
-      if (args.includes('-text') || !lines.length) lines.push('Certificate:\n    Data:\n        Version: 3 (0x2)\n        Signature Algorithm: sha256WithRSAEncryption\n        Issuer: CN = ' + (/etcd/.test(file) ? 'etcd-ca' : 'kubernetes') + '\n        Validity\n            Not Before: Dec  7 07:55:00 2026 GMT\n            Not After : Dec  7 08:00:00 2027 GMT\n        Subject: CN = ' + cn);
+      if (args.includes('-subject')) lines.push('subject=' + show(subj));
+      if (sub === 'x509' && args.includes('-issuer')) lines.push('issuer=CN = ' + (/etcd/.test(file) ? 'etcd-ca' : 'kubernetes'));
+      if (sub === 'x509' && (args.includes('-enddate') || args.includes('-dates'))) {
+        if (args.includes('-dates')) lines.push('notBefore=Dec  7 07:55:00 2026 GMT');
+        lines.push('notAfter=Dec  7 08:00:00 2027 GMT');
+      }
+      if (args.includes('-text') || !lines.length) {
+        if (sub === 'req') lines.push('Certificate Request:\n    Data:\n        Version: 1 (0x0)\n        Subject: ' + show(subj));
+        else lines.push('Certificate:\n    Data:\n        Version: 3 (0x2)\n        Signature Algorithm: sha256WithRSAEncryption\n        Issuer: CN = ' + (/etcd/.test(file) ? 'etcd-ca' : 'kubernetes') + '\n        Validity\n            Not Before: Dec  7 07:55:00 2026 GMT\n            Not After : Dec  7 08:00:00 2027 GMT\n        Subject: ' + show(subj));
+      }
       io.out(lines.join('\n') + '\n');
       return 0;
     }
@@ -1115,10 +1281,10 @@
     /* ------------------------------ оболочка в контейнере ------------------------------ */
     enterPod(req) {
       const pod = this.c.get('Pod', req.ns, req.pod);
-      const ctr = pod && (pod.spec.containers.find((x) => x.name === req.container) || pod.spec.containers[0]);
+      const ctr = pod && (pod.spec.containers.find((x) => x.name === req.container) || (pod.spec.ephemeralContainers || []).find((x) => x.name === req.container) || pod.spec.containers[0]);
       const info = ctr ? K.imageInfo(ctr.image) : {};
       const uid = pod ? ((ctr.securityContext || {}).runAsUser !== undefined ? ctr.securityContext.runAsUser : ((pod.spec.securityContext || {}).runAsUser !== undefined ? pod.spec.securityContext.runAsUser : info.def ? info.def.user : 0)) : 0;
-      this.stack.push({ kind: 'pod', ns: req.ns, pod: req.pod, container: req.container, cwd: info.def && info.def.kind === 'debian' ? '/' : '/', uid, rm: req.rm, run: req.type === 'exec' && req.rm !== undefined, vi: !!(info.def && info.def.kind === 'busybox') });
+      this.stack.push({ kind: 'pod', ns: req.ns, pod: req.pod, container: req.container, cwd: info.def && info.def.kind === 'debian' ? '/' : '/', uid, rm: req.rm, run: req.type === 'exec' && req.rm !== undefined, attach: req.type === 'attach', ephemeral: !!req.ephemeral, vi: !!(info.def && info.def.kind === 'busybox') });
     }
     podLine(line, res, out, err) {
       const f = this.frame;
@@ -1131,6 +1297,8 @@
           if (c.get('Pod', f.ns, f.pod)) c.remove('Pod', f.ns, f.pod, { grace: 0 });
           out('pod "' + f.pod + '" deleted from ' + f.ns + ' namespace\n');
         } else if (f.run) out('Session ended, resume using \'kubectl attach ' + f.pod + ' -c ' + f.container + ' -i -t\' command when the pod is running\n');
+        else if (f.attach && f.ephemeral) out('Session ended, the ephemeral container will not be restarted but may be reattached using \'kubectl attach ' + f.pod + ' -c ' + f.container + ' -n ' + f.ns + ' -i -t\' if it is still running\n');
+        else if (f.attach) out('Session ended, resume using \'kubectl attach ' + f.pod + ' -c ' + f.container + ' -n ' + f.ns + ' -i -t\' command\n');
       };
       if (!pod || pod.metadata.deletionTimestamp) {
         leave('command terminated with exit code 137\n');
@@ -1139,6 +1307,25 @@
       const t = line.trim();
       if (t === 'clear') {
         res.clear = true;
+        return;
+      }
+      // chroot /host в отладочном поде узла (kubectl debug node/…): оболочка узла
+      const chm = /^chroot\s+\/host\/?(?:\s+(.*))?$/.exec(t);
+      if (chm && pod.spec.nodeName && (pod.spec.volumes || []).some((v) => v.hostPath && v.hostPath.path === '/')) {
+        const frame = { kind: 'host', host: pod.spec.nodeName, cwd: '/root', vars: {}, aliases: {}, chroot: true };
+        this.loadRc(frame);
+        let cmd = (chm[1] || '').trim();
+        const shc = /^(?:\/bin\/)?(?:ba)?sh\s+-c\s+(['"])([\s\S]*)\1$/.exec(cmd);
+        if (shc) cmd = shc[2];
+        else if (/^(?:\/bin\/)?(?:ba)?sh$/.test(cmd)) cmd = '';
+        this.stack.push(frame);
+        if (cmd) {
+          try {
+            this.hostRun(cmd, { chunks: [] }, out, err);
+          } finally {
+            this.stack.pop();
+          }
+        }
         return;
       }
       if (/^(kubectl|k|systemctl|crictl|journalctl|etcdctl|ssh)\b/.test(t)) {

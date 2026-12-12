@@ -367,6 +367,8 @@ status: {}
       fs.write('/etc/kubernetes/pki/ca.crt', cert('kubernetes'));
       fs.write('/etc/containerd/config.toml', 'version = 3\n\n[plugins."io.containerd.cri.v1.runtime".containerd.runtimes.runc]\n  runtime_type = "io.containerd.runc.v2"\n\n[plugins."io.containerd.cri.v1.runtime".containerd.runtimes.runsc]\n  runtime_type = "io.containerd.runsc.v1"\n');
       fs.mkdir('/etc/kubernetes/manifests');
+      fs.mkdir('/etc/bash_completion.d');
+      fs.mkdir('/usr/local/bin');
       fs.mkdir('/root');
       fs.mkdir('/tmp');
       fs.mkdir('/home');
@@ -1132,6 +1134,11 @@ status: {}
     // системные компоненты и готовые серверы
     if (def.kind === 'system' || def.kind === 'pause') {
       for (const s of def.srv || []) prog.servers.push(Object.assign({}, s));
+      // компоненты control plane слушают свои порты (/livez, /readyz, /health): kube-apiserver — --secure-port
+      const argv = [].concat(c.command || [], c.args || []);
+      const flag = (k) => ((argv.find((a) => a.startsWith('--' + k + '=')) || '').split('=')[1]);
+      const cpPort = { 'kube-apiserver': Number(flag('secure-port')) || 6443, etcd: 2381, 'kube-controller-manager': Number(flag('secure-port')) || 10257, 'kube-scheduler': Number(flag('secure-port')) || 10259 }[repo.split('/').pop()];
+      if (cpPort && !prog.servers.some((x) => x.port === cpPort)) prog.servers.push({ port: cpPort, kind: 'health' });
       if (repo.includes('coredns')) log('.:53\n[INFO] plugin/reload: Running configuration SHA512 = 591cf328cccc12bc490481273e738df59329c62c0b729d94e8b61db9961c2fa5f046dd37f1cf888b953814040d180f52594972691cd6ff41be96639138a43908\nCoreDNS-1.12.1\nlinux/amd64, go1.24.1, 707c7c1');
       if (repo.endsWith('nginx-gateway-fabric/nginx')) {
         for (const p of c.ports || []) prog.servers.push({ port: p.containerPort, kind: 'gateway' });
@@ -1152,6 +1159,18 @@ status: {}
       if (name === 'docker-entrypoint.sh' || name === 'entrypoint.sh' || name === '/docker-entrypoint.sh') {
         if (args.length > 1) return runProg(args.slice(1), io, background);
         return 0;
+      }
+      if (name === 'chroot') {
+        // kubectl debug node/…: корень узла смонтирован в /host
+        const root = norm(args[1] || '/');
+        const m = (fs.mounts || []).find((x) => x.at === root && x.host && (x.base === '/' || x.base === ''));
+        if (!m) {
+          io.err("chroot: can't change root directory to '" + (args[1] || '') + "': No such file or directory\n");
+          return 125;
+        }
+        if (args.length < 3) return 0;
+        const hfs = self.hostFs(m.host);
+        return self.coreutil(args.slice(2), io, { pod, c, fs: hfs, env, def: IMAGES.ubuntu, repo: 'ubuntu', uid: 0, cwd: '/', clock: () => self.time + t * 1000, sleep: (n) => (t += n), prog, inContainer: false, host: m.host });
       }
       if (name === 'nginx') {
         if (args.includes('-v')) {
@@ -1987,11 +2006,17 @@ status: {}
       // eslint-disable-next-line no-fallthrough
       case 'head': {
         let n = 10;
+        let from = 0;
         const files = [];
+        const setN = (v) => {
+          if (name === 'tail' && /^\+\d+$/.test(v)) from = parseInt(v.slice(1), 10) || 1;
+          else n = parseInt(v, 10);
+        };
         for (let i = 0; i < args.length; i++) {
-          if (args[i] === '-n') n = parseInt(args[++i], 10);
+          if (args[i] === '-n' || args[i] === '--lines') setN(args[++i]);
+          else if (/^--lines=/.test(args[i])) setN(args[i].slice(8));
           else if (/^-\d+$/.test(args[i])) n = parseInt(args[i].slice(1), 10);
-          else if (/^-n\d+$/.test(args[i])) n = parseInt(args[i].slice(2), 10);
+          else if (/^-n\+?\d+$/.test(args[i])) setN(args[i].slice(2));
           else if (args[i] === '-f' || args[i] === '-F') continue;
           else files.push(args[i]);
         }
@@ -2001,8 +2026,8 @@ status: {}
           if (text === null) return notFound(files[0]), 1;
         }
         const lines = text.replace(/\n$/, '').split('\n');
-        const sel = name === 'head' ? lines.slice(0, n) : lines.slice(Math.max(0, lines.length - n));
-        if (text) io.out(sel.join('\n') + '\n');
+        const sel = name === 'head' ? lines.slice(0, n) : from ? lines.slice(from - 1) : lines.slice(Math.max(0, lines.length - n));
+        if (text && sel.length) io.out(sel.join('\n') + '\n');
         return 0;
       }
       case 'cat': {
@@ -2177,19 +2202,29 @@ status: {}
       case 'grep':
       case 'egrep': {
         const ctxArgs = [];
-        for (let i = 0; i < args.length; i++) {
-          if (/^-[ABC]$/.test(args[i])) i++;
-          else if (!/^-[ABC]\d+$/.test(args[i]) && args[i] !== '--color=auto' && args[i] !== '--color=never' && args[i] !== '--color=always') ctxArgs.push(args[i]);
-        }
-        const { f, rest } = flagsOf(ctxArgs);
+        const after = [];
+        let maxCount = Infinity;
         let pat = null;
-        const files = [];
         for (let i = 0; i < args.length; i++) {
-          if (args[i] === '-e') {
-            pat = args[++i];
-            continue;
+          const a = args[i];
+          if (a === '--') {
+            after.push(...args.slice(i + 1));
+            break;
           }
+          if (/^-[ABC]$/.test(a)) i++;
+          else if (a === '-e') pat = args[++i];
+          else if (a === '-m' || a === '--max-count') maxCount = parseInt(args[++i], 10);
+          else if (/^-m\d+$/.test(a)) maxCount = parseInt(a.slice(2), 10);
+          else if (/^--max-count=\d+$/.test(a)) maxCount = parseInt(a.split('=')[1], 10);
+          else if (/^-[A-Za-z]*m\d+$/.test(a)) {
+            const k = a.indexOf('m');
+            ctxArgs.push(a.slice(0, k));
+            maxCount = parseInt(a.slice(k + 1), 10);
+          } else if (!/^-[ABC]\d+$/.test(a) && !/^--colou?r(=\w+)?$/.test(a)) ctxArgs.push(a);
         }
+        const { f, rest: rest0 } = flagsOf(ctxArgs);
+        const rest = rest0.concat(after);
+        const files = [];
         const r = rest.slice();
         if (pat === null) pat = r.shift();
         files.push(...r);
@@ -2218,15 +2253,18 @@ status: {}
           }
           const lines = text.replace(/\n$/, '').split('\n');
           const show = new Set();
+          let hits = 0;
           lines.forEach((l, i) => {
+            if (hits >= maxCount) return;
             const m = re.test(l) !== f.has('v');
             if (m) {
+              hits++;
               found++;
               for (let k = i - ctxB; k <= i + ctxA; k++) if (k >= 0 && k < lines.length) show.add(k);
             }
           });
           if (f.has('c')) {
-            io.out((filesClean.length > 1 ? fname + ':' : '') + lines.filter((l) => re.test(l) !== f.has('v')).length + '\n');
+            io.out((filesClean.length > 1 ? fname + ':' : '') + hits + '\n');
             continue;
           }
           if (f.has('q')) continue;
@@ -2264,14 +2302,47 @@ status: {}
       case 'cut': {
         let d = '\t';
         let fields = null;
+        let chars = null;
+        let files = [];
         for (let i = 0; i < args.length; i++) {
           if (args[i] === '-d') d = args[++i];
           else if (args[i].startsWith('-d')) d = args[i].slice(2);
           else if (args[i] === '-f') fields = args[++i];
           else if (args[i].startsWith('-f')) fields = args[i].slice(2);
+          else if (args[i] === '-c' || args[i] === '-b') chars = args[++i];
+          else if (/^-[cb]/.test(args[i])) chars = args[i].slice(2);
+          else if (!args[i].startsWith('-')) files.push(args[i]);
         }
-        const idx = (fields || '1').split(',').map((x) => parseInt(x, 10) - 1);
-        io.out((io.stdin || '').replace(/\n$/, '').split('\n').map((l) => idx.map((i) => l.split(d)[i] || '').join(d)).join('\n') + '\n');
+        // список N, N-M, N-, -M → проверка «входит ли позиция (с 1)»
+        const inList = (spec) => {
+          const parts = String(spec || '1').split(',').map((x) => {
+            const m = /^(\d*)(-?)(\d*)$/.exec(x.trim()) || [];
+            const a = m[1] ? +m[1] : 1;
+            const b = m[2] ? (m[3] ? +m[3] : Infinity) : a;
+            return [a, b];
+          });
+          return (k) => parts.some(([a, b]) => k >= a && k <= b);
+        };
+        let text = io.stdin || '';
+        if (files.length) {
+          text = '';
+          for (const f of files) {
+            const t = fs.read(P(f));
+            if (t === null) {
+              io.err('cut: ' + f + ': No such file or directory\n');
+              return 1;
+            }
+            text += t;
+          }
+        }
+        const lines = text.replace(/\n$/, '').split('\n');
+        if (chars !== null) {
+          const ok = inList(chars);
+          io.out(lines.map((l) => Array.from(l).filter((ch, i) => ok(i + 1)).join('')).join('\n') + '\n');
+          return 0;
+        }
+        const ok = inList(fields);
+        io.out(lines.map((l) => (l.includes(d) ? l.split(d).filter((x, i) => ok(i + 1)).join(d) : l)).join('\n') + '\n');
         return 0;
       }
       case 'tr': {
@@ -2289,33 +2360,45 @@ status: {}
         return 0;
       }
       case 'awk': {
-        const prog = args.find((a) => !a.startsWith('-')) || '';
         let fsep = null;
-        const fi = args.indexOf('-F');
-        if (fi >= 0) fsep = args[fi + 1];
-        else {
-          const f2 = args.find((a) => /^-F./.test(a));
-          if (f2) fsep = f2.slice(2);
+        const vars = {};
+        let prog = null;
+        const files = [];
+        for (let i = 0; i < args.length; i++) {
+          const a = args[i];
+          if (prog === null && a === '-F') fsep = args[++i];
+          else if (prog === null && /^-F./.test(a)) fsep = a.slice(2);
+          else if (prog === null && a === '-v') {
+            const m = /^([A-Za-z_]\w*)=(.*)$/.exec(args[++i] || '');
+            if (m) vars[m[1]] = m[2];
+          } else if (prog === null && /^-v./.test(a)) {
+            const m = /^([A-Za-z_]\w*)=(.*)$/.exec(a.slice(2));
+            if (m) vars[m[1]] = m[2];
+          } else if (prog === null) prog = a;
+          else files.push(a);
         }
-        const m = /^\s*(?:\/(.*)\/|NR\s*([=!<>]=?|>)\s*(\d+))?\s*\{\s*print\s+(.*?)\s*\}\s*$/.exec(prog);
-        if (!m) {
-          io.err("awk: emulator supports only '{print $N}', '/re/ {print $N}' and 'NR>1 {print $N}'\n");
+        if (prog === null) {
+          io.err('usage: awk [-F fs][-v var=value][prog | -f progfile][file ...]\n');
           return 2;
         }
-        const lines = (io.stdin || '').replace(/\n$/, '').split('\n');
-        lines.forEach((l, i) => {
-          if (m[1] && !new RegExp(m[1]).test(l)) return;
-          if (m[2]) {
-            const nr = i + 1;
-            const v = Number(m[3]);
-            const ok = { '==': nr === v, '!=': nr !== v, '>': nr > v, '>=': nr >= v, '<': nr < v, '<=': nr <= v }[m[2]];
-            if (!ok) return;
+        if (fsep === 't' || fsep === '\\t') fsep = '\t';
+        let text = io.stdin || '';
+        if (files.length) {
+          text = '';
+          for (const f of files) {
+            const t = fs.read(P(f));
+            if (t === null) {
+              io.err('awk: can\'t open file ' + f + '\n source line number 1\n');
+              return 2;
+            }
+            text += t;
           }
-          const f = fsep ? l.split(fsep) : l.trim().split(/\s+/);
-          const out = m[4].split(/\s*,\s*/).map((x) => (x === '$0' ? l : /^\$\d+$/.test(x) ? f[Number(x.slice(1)) - 1] || '' : x === '$NF' ? f[f.length - 1] : x.replace(/^"|"$/g, '')));
-          io.out(out.join(' ') + '\n');
-        });
-        return 0;
+        }
+        const r = U.awk(prog, text, { fs: fsep || ' ', vars });
+        io.out(r.out);
+        for (const [f, t] of Object.entries(r.files || {})) fs.write(P(f), t);
+        if (r.err) io.err(r.err);
+        return r.code;
       }
       case 'sed': {
         // s/a/b/g (любой разделитель, экранирование \/), /re/d, Nd; -i, -e, -n … p
@@ -2660,6 +2743,18 @@ status: {}
     const from = src.pod ? { pod: src.pod } : { ip: this.hosts[src.node].ip, node: src.node };
     let ip;
     let fqdn = host;
+    // kubectl port-forward / kubectl proxy, запущенные в фоне на этом узле
+    if (!src.pod && (this.sim.forwards || []).length) {
+      const local = host === 'localhost' || host === '127.0.0.1';
+      const fw = this.sim.forwards.find((x) => x.node === src.node && x.port === port && (local || (x.addrs && x.addrs.includes('0.0.0.0') && (host === this.hosts[src.node].ip || host === src.node))));
+      if (fw && fw.kind === 'proxy') return { ok: true, server: { kind: 'kproxy', port, prefix: fw.prefix, user: fw.user, groups: fw.groups }, ip: '127.0.0.1', port };
+      if (fw) {
+        const p = this.get('Pod', fw.ns, fw.pod);
+        const srv = p && this.podServers(p).find((x) => x.port === fw.cport);
+        if (srv) return { ok: true, pod: p, server: srv, ip: '127.0.0.1', port };
+        return { ok: true, server: { kind: 'pfdead', port }, ip: '127.0.0.1', port, fw };
+      }
+    }
     if (host === 'localhost' || host === '127.0.0.1') {
       if (src.pod) {
         const srv = this.podServers(src.pod).find((x) => x.port === port);
@@ -2721,6 +2816,47 @@ status: {}
   };
 
   /** HTTP-ответ сервера. */
+  /** kubectl proxy: REST API кластера на localhost без учётных данных (запросы идут от имени пользователя kubeconfig). */
+  C.kubeProxyServe = function (srv, path, src) {
+    const self = this;
+    const q = (path || '/').split('?')[0];
+    const pre = srv.prefix || '/';
+    if (!q.startsWith(pre) && q + '/' !== pre) return { status: 404, body: '404 page not found\n' };
+    const p = '/' + q.slice(pre.length).replace(/^\/+/, '');
+    const json = (o, st) => ({ status: st || 200, body: JSON.stringify(o, null, 2) + '\n' });
+    const status = (code, reason, msg) => json({ kind: 'Status', apiVersion: 'v1', metadata: {}, status: 'Failure', message: msg, reason, details: {}, code }, code);
+    if (/^\/(api\/v1\/namespaces\/[^/]+\/pods\/[^/]+\/(exec|attach|portforward))/.test(p)) return { status: 403, body: 'Forbidden' };
+    if (p === '/healthz' || p === '/livez' || p === '/readyz') return { status: 200, body: 'ok' };
+    const ver = K.K8S_VERSION.replace(/^v/, '').split('.');
+    if (p === '/version') return json({ major: ver[0], minor: ver[1], emulationMajor: ver[0], emulationMinor: ver[1], minCompatibilityMajor: ver[0], minCompatibilityMinor: String(Number(ver[1]) - 1), gitVersion: K.K8S_VERSION, gitCommit: 'emulator', gitTreeState: 'clean', buildDate: '2026-12-01T00:00:00Z', goVersion: 'go1.25.4', compiler: 'gc', platform: 'linux/amd64' });
+    if (p === '/api') return json({ kind: 'APIVersions', versions: ['v1'], serverAddressByClientCIDRs: [{ clientCIDR: '0.0.0.0/0', serverAddress: '172.30.1.2:6443' }] });
+    // прокси к сервису: /api/v1/namespaces/NS/services/NAME[:PORT]/proxy/PATH
+    const sp = /^\/api\/v1\/namespaces\/([^/]+)\/services\/([^/:]+)(?::([^/]+))?\/proxy(\/.*)?$/.exec(p);
+    if (sp) {
+      const svc = this.get('Service', sp[1], sp[2]);
+      if (!svc) return status(404, 'NotFound', 'services "' + sp[2] + '" not found');
+      const port = sp[3] ? (svc.spec.ports.find((x) => String(x.port) === sp[3] || x.name === sp[3]) || {}).port : (svc.spec.ports[0] || {}).port;
+      if (!port) return status(503, 'ServiceUnavailable', 'no endpoints available for service "' + sp[2] + '"');
+      const r = this.connect({ node: src.node }, svc.spec.clusterIP, port);
+      if (!r.ok) return status(503, 'ServiceUnavailable', 'error trying to reach service: dial tcp ' + svc.spec.clusterIP + ':' + port + ': connect: connection refused');
+      return r.pod ? this.serve(r.pod, r.server, sp[4] || '/', {}, this.hosts[src.node].ip) : { status: 502, body: 'Bad Gateway' };
+    }
+    const m = /^\/(?:api\/v1|apis\/([^/]+)\/([^/]+))(?:\/namespaces\/([^/]+))?\/([^/]+)(?:\/([^/]+))?$/.exec(p);
+    if (!m) return status(404, 'NotFound', 'the server could not find the requested resource');
+    const r = K.resource(m[4]);
+    if (!r || (m[1] || '') !== r.group) return status(404, 'NotFound', 'the server could not find the requested resource');
+    const user = srv.user ? K.Cluster.user(srv.user, (srv.groups || []).filter((g) => g !== 'system:authenticated')) : null;
+    const verb = m[5] ? 'get' : 'list';
+    if (user && !this.can(user, { verb, resource: r.plural, group: r.group, ns: r.namespaced ? m[3] || '' : '', name: m[5] }).allowed) return status(403, 'Forbidden', r.plural + ' is forbidden: User "' + user.name + '" cannot ' + verb + ' resource "' + r.plural + '"');
+    const apiVersion = (r.group ? r.group + '/' : '') + r.versions[0];
+    if (m[5]) {
+      const o = this.get(r.kind, r.namespaced ? m[3] : '', m[5]);
+      if (!o) return status(404, 'NotFound', K.qualified(r) + ' "' + m[5] + '" not found');
+      return json(K.publicView(o));
+    }
+    const items = this.list(r.kind, r.namespaced ? m[3] : undefined).map((o) => K.publicView(o));
+    return json({ kind: r.kind + 'List', apiVersion, metadata: { resourceVersion: String(self.rv || 1) }, items });
+  };
   C.serve = function (pod, srv, path, headers, src) {
     if (srv.kind === 'gateway' && this.gatewayRoute) return this.gatewayRoute(pod, srv.port, path, headers || {});
     path = (path || '/').split('?')[0];
@@ -2947,7 +3083,14 @@ status: {}
       return 60;
     }
     let resp;
+    if (r.server.kind === 'pfdead') {
+      // port-forward: в поде на этом порту никто не слушает — соединение рвётся, kubectl завершается
+      this.sim.forwards = (this.sim.forwards || []).filter((x) => x !== r.fw);
+      io.err(isCurl ? 'curl: (52) Empty reply from server\n' : 'wget: error getting response: Connection reset by peer\n');
+      return isCurl ? 52 : 1;
+    }
     if (r.server.kind === 'ssh') resp = { status: 0, tcp: true, banner: 'SSH-2.0-OpenSSH_9.6p1 Ubuntu-3ubuntu13.13\r\n' };
+    else if (r.server.kind === 'kproxy') resp = this.kubeProxyServe(r.server, path, src);
     else if (r.server.kind === 'kubelet') resp = { status: 401, body: 'Unauthorized', server: '' };
     else if (r.server.kind === 'etcd') resp = { status: 0, tcp: true };
     else resp = r.pod ? this.serve(r.pod, r.server, path, headers, src.pod ? src.pod.status.podIP : this.hosts[src.node].ip) : this.serve(null, r.server, path, headers);
@@ -3004,7 +3147,7 @@ status: {}
 
   /** Выполнить команду в контейнере (kubectl exec, exec-пробы). */
   C.execIn = function (pod, cname, argv, opt = {}) {
-    const c = pod.spec.containers.find((x) => x.name === cname) || pod.spec.containers[0];
+    const c = pod.spec.containers.find((x) => x.name === cname) || (pod.spec.ephemeralContainers || []).find((x) => x.name === cname) || pod.spec.containers[0];
     const info = imageInfo(c.image);
     const def = info.def || IMAGES.busybox;
     const envR = this.containerEnv(pod, c);
