@@ -74,6 +74,27 @@
 
     /* ------------------------------ выполнение строки ------------------------------ */
     exec(line) {
+      // сторож времени: команда дольше K.watch.ms прерывается (вложенные вызовы — в сроке внешнего)
+      const own = !K.watch.until;
+      if (own) Object.assign(K.watch, { until: Date.now() + K.watch.ms, fired: false });
+      let res;
+      try {
+        res = this.execLine(line);
+      } catch (e) {
+        if (!(e instanceof K.Overtime) || !own) throw e;
+        res = { chunks: [], clear: false, interactive: null };
+      } finally {
+        if (own) K.watch.until = 0;
+      }
+      if (own && K.watch.fired) {
+        K.watch.fired = false;
+        res.chunks = res.chunks.filter((ch) => !/внутренняя ошибка|internal error|ichki xato/.test(ch.s));
+        res.chunks.push({ s: RU('^C\nэмулятор: команда выполнялась дольше ') + Math.round(K.watch.ms / 1000) + RU(' с и прервана, чтобы не зависла страница. Если это ожидание или цикл, сократите его (например, --timeout=30s).\n'), err: true });
+        res.interactive = null;
+      }
+      return res;
+    }
+    execLine(line) {
       const res = { chunks: [], clear: false, interactive: null };
       const out = (s) => {
         if (s) res.chunks.push({ s: String(s), err: false });
@@ -110,7 +131,7 @@
         this.hostRun(src, res, out, err);
       } catch (e) {
         err(RU('эмулятор: внутренняя ошибка при выполнении команды (') + e.message + RU('). Сообщите автору сайта, какую команду вы ввели.\n'));
-        if (typeof console !== 'undefined') console.error(e);
+        if (typeof console !== 'undefined' && !(e instanceof K.Overtime)) console.error(e);
       }
       return res;
     }

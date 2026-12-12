@@ -1167,5 +1167,9 @@
     "openssl req: укажите -subj \"/CN=имя/O=группа\" — в эмуляторе нет диалога ввода полей\n": "openssl req: pass -subj \"/CN=name/O=group\" — the emulator has no interactive field prompt\n",
     "openssl x509 -req: укажите -CA /etc/kubernetes/pki/ca.crt -CAkey /etc/kubernetes/pki/ca.key\n": "openssl x509 -req: pass -CA /etc/kubernetes/pki/ca.crt -CAkey /etc/kubernetes/pki/ca.key\n",
     "openssl: в эмуляторе доступно genrsa, req -new, x509 -req и x509 -in файл.crt -noout -text | -subject | -issuer | -enddate\n": "openssl: the emulator supports genrsa, req -new, x509 -req and x509 -in file.crt -noout -text | -subject | -issuer | -enddate\n",
+    "^C\nэмулятор: команда выполнялась дольше ": "^C\nemulator: the command ran longer than ",
+    " с и прервана, чтобы не зависла страница. Если это ожидание или цикл, сократите его (например, --timeout=30s).\n": " s and was interrupted so the page does not freeze. If it is a wait or a loop, shorten it (for example, --timeout=30s).\n",
+    "(эмулятор: краткая справка kubectl ": "(emulator: short help of kubectl ",
+    " — описания флагов и примеры есть в справочнике «Команды kubectl» на сайте)": " — flag descriptions and examples are in the “kubectl commands” reference on the site)",
 });
 })();

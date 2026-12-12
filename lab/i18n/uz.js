@@ -1167,5 +1167,9 @@
     "openssl req: укажите -subj \"/CN=имя/O=группа\" — в эмуляторе нет диалога ввода полей\n": "openssl req: -subj \"/CN=nom/O=guruh\" ni ko‘rsating — emulyatorda maydonlarni kiritish dialogi yo‘q\n",
     "openssl x509 -req: укажите -CA /etc/kubernetes/pki/ca.crt -CAkey /etc/kubernetes/pki/ca.key\n": "openssl x509 -req: -CA /etc/kubernetes/pki/ca.crt -CAkey /etc/kubernetes/pki/ca.key ni ko‘rsating\n",
     "openssl: в эмуляторе доступно genrsa, req -new, x509 -req и x509 -in файл.crt -noout -text | -subject | -issuer | -enddate\n": "openssl: emulyatorda genrsa, req -new, x509 -req va x509 -in fayl.crt -noout -text | -subject | -issuer | -enddate mavjud\n",
+    "^C\nэмулятор: команда выполнялась дольше ": "^C\nemulyator: buyruq ",
+    " с и прервана, чтобы не зависла страница. Если это ожидание или цикл, сократите его (например, --timeout=30s).\n": " soniyadan uzoq bajarildi va sahifa qotib qolmasligi uchun to‘xtatildi. Agar bu kutish yoki sikl bo‘lsa, uni qisqartiring (masalan, --timeout=30s).\n",
+    "(эмулятор: краткая справка kubectl ": "(emulyator: kubectl ",
+    " — описания флагов и примеры есть в справочнике «Команды kubectl» на сайте)": " qisqa yordami — bayroqlar tavsifi va misollar saytdagi «kubectl buyruqlari» ma’lumotnomasida)",
 });
 })();

@@ -622,6 +622,7 @@
             const items = node.items ? node.items.flatMap((w) => this.word(w)) : (this.vars['@'] || '').split(' ').filter(Boolean);
             let st = 0;
             for (const it of items) {
+              if (K.watch && K.watch.until) K.watchCheck();
               this.vars[node.name] = it;
               try {
                 st = this.list(node.body, io2);
@@ -651,6 +652,7 @@
       let iter = 0;
       const max = this.ctx.maxLoop || 1000;
       for (;;) {
+        if (K.watch && K.watch.until) K.watchCheck();
         const c = this.list(node.cond, io);
         if (node.until ? c === 0 : c !== 0) break;
         iter++;
