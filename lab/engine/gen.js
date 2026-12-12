@@ -266,7 +266,8 @@
    * Прогнать задачу в чистом кластере: {ok, errors, log}.
    * Ошибки пишутся так, чтобы модель могла по ним исправить задачу.
    */
-  function validate(spec, seed) {
+  function validate(spec, seed, opts) {
+    opts = opts || {};
     const errors = [];
     const log = [];
     const task = compile(spec, { id: 'check' });
@@ -280,6 +281,7 @@
       c.tick(2);
     });
     c.tick(20);
+    if (opts.afterSetup) opts.afterSetup(c);
     const before = K.tasks.runChecks(c, task);
     if (before.every((r) => r.ok)) errors.push(RU('после setup все проверки уже проходят — поломки нет, задача решена сама; поломайте то, что проверяется'));
     spec.solution.forEach((line, i) => {
@@ -290,6 +292,7 @@
       c.tick(5);
     });
     c.tick(60);
+    if (opts.afterSolution) opts.afterSolution(c, errors);
     const after = K.tasks.runChecks(c, task);
     after.forEach((r, i) => {
       if (!r.ok) errors.push(RU('после решения не проходит проверка ') + (i + 1) + ' «' + clip(r.text, 80) + '» (' + spec.checks[i].cmd + ', ' + spec.checks[i].op + (spec.checks[i].value ? ' «' + clip(spec.checks[i].value, 60) + '»' : '') + '): ' + r.why);
@@ -690,5 +693,5 @@
     return out.join('\n').replace(/\n{3,}/g, '\n\n').trim() + '\n';
   }
 
-  K.gen = { STEP_SCHEMA, STEP_HIST, stepMessages, parseStep, dryRun, stepRecord, stepClean, stepTrim, stepPrev, stepFind, stepMarkdown, TRACKS, WEIGHTS, EXAM_SIZES, EXAM_MIX, examPlan, examRequestText, OPS, LIMIT, SCHEMA, CHECK_SCHEMA, EXAMPLE, richHtml, sanitize, compile, validate, probe, judge, systemPrompt, requestText, messages, fixMessages, parse, checkMessages, parseCheck, bank, plural };
+  K.gen = { emulatorText, STEP_SCHEMA, STEP_HIST, stepMessages, parseStep, dryRun, stepRecord, stepClean, stepTrim, stepPrev, stepFind, stepMarkdown, TRACKS, WEIGHTS, EXAM_SIZES, EXAM_MIX, examPlan, examRequestText, OPS, LIMIT, SCHEMA, CHECK_SCHEMA, EXAMPLE, richHtml, sanitize, compile, validate, probe, judge, systemPrompt, requestText, messages, fixMessages, parse, checkMessages, parseCheck, bank, plural };
 })(typeof window !== 'undefined' ? window : globalThis);

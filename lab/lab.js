@@ -786,7 +786,7 @@
   /** Строка задачи — одна и та же в списке, в заказах и в итоге заказа. */
   function taskRow(t, d, note) {
     const st = cur.task === t.id ? 'cur' : d[t.id] ? 'ok' : '';
-    const where = t.ai ? (t.topic ? clipText(t.topic, 48) : RU('от ИИ')) : t.drill ? 'kubectl ' + t.path : t.track === 'practice' ? RU('Практика') : TRACK[t.track] + RU(' · гл. ') + t.chapter;
+    const where = t.drill ? 'kubectl ' + t.path + (t.ai && t.topic ? ' · ' + clipText(t.topic, 40) : '') : t.ai ? (t.topic ? clipText(t.topic, 48) : RU('от ИИ')) : t.track === 'practice' ? RU('Практика') : TRACK[t.track] + RU(' · гл. ') + t.chapter;
     return H('li', null, H('button', { type: 'button', class: 'lab-task' + (st ? ' ' + st : ''), 'data-id': t.id, onclick: () => openTask(t.id) },
       H('span', { class: 'mark', 'aria-hidden': 'true' }, st === 'ok' ? DV.ui.icon('check') : null),
       H('span', { class: 'txt' }, H('b', null, t.title), H('small', null, where + ' · ~' + t.minutes + RU(' мин') + (st === 'cur' ? RU(' · идёт') : st === 'ok' ? RU(' · решена') : '') + (note ? ' · ' + note : ''))),
@@ -878,7 +878,7 @@
     const card = H('div', { class: 'lab-card' });
     card.append(...[
       back(),
-      H('div', { class: 'lab-meta' }, t.ai ? H('span', { class: 'kicker' }, RU('Задача от ИИ · ') + TRACK[t.track]) : t.drill ? H('a', { class: 'kicker lab-ch', href: '#drill:' + t.drill }, 'Тренажёр · kubectl ' + D.BY[t.drill].path) : chapterLink(t) || H('span', { class: 'kicker' }, RU('Практика')), H('span', null, '~' + t.minutes + RU(' мин')), stars(t.level)),
+      H('div', { class: 'lab-meta' }, t.drill ? H('a', { class: 'kicker lab-ch', href: '#drill:' + t.drill }, 'Тренажёр · kubectl ' + D.BY[t.drill].path + (t.ai ? ' · задание от ИИ' : '')) : t.ai ? H('span', { class: 'kicker' }, RU('Задача от ИИ · ') + TRACK[t.track]) : chapterLink(t) || H('span', { class: 'kicker' }, RU('Практика')), H('span', null, '~' + t.minutes + RU(' мин')), stars(t.level)),
       t.ai && t.topic ? H('p', { class: 'lab-topic' }, t.topic) : null,
       H('h1', null, t.title),
       H('div', { class: 'lab-story', html: t.story })
@@ -973,14 +973,20 @@
 
   function solvedBanner(t) {
     if (t.drill) {
+      const set = t.set && dsets.find((x) => x.id === t.set);
+      const dd = done();
+      const ids = set ? dsetIds(set) : [];
+      const at = ids.indexOf(t.id);
+      const nx = set ? ids.slice(at + 1).concat(ids.slice(0, at)).map(byId).find((x) => x && !dd[x.id]) : null;
       return H('div', { class: 'lab-win', role: 'status' },
         H('b', null, RU('Задача решена')),
         H('p', null, 'Все критерии выполнены за ' + fmtDur(cur.solvedAt - cur.started) + (cur.hints ? ', подсказок: ' + cur.hints : '') + (cur.solution ? ', с решением' : '') + '.'),
         H('div', { class: 'lab-actions' },
+          nx ? DV.ui.button('Следующее из набора ИИ: ' + nx.title, { small: true, icon: 'arrow', kind: 'primary', onclick: () => openTask(nx.id) }) : null,
           DV.ui.button('Ещё задание по kubectl ' + D.BY[t.drill].path, { small: true, icon: 'arrow', onclick: () => openTask(drillRandom(t.drill, t.id)) }),
           DV.ui.button('К тренажёру', { small: true, onclick: () => openTask('__drill:' + t.drill) })));
     }
-    const list = t.ai ? Array.from(AI.values()) : TASKS;
+    const list = t.ai ? Array.from(AI.values()).filter((x) => !x.drill) : TASKS;
     const i = list.indexOf(t);
     const d = done();
     const next = list.slice(i + 1).concat(list.slice(0, i)).find((x) => !d[x.id]);
@@ -1085,6 +1091,7 @@
         }
       }
     }
+    loadDrillAI();
   }
   function saveOrders() {
     if (!DV.storage.set(ORDERS_KEY, orders.slice(-MAX_ORDERS))) DV.ui.toast(RU('Не удалось сохранить заказ: хранилище браузера переполнено'));
@@ -2250,7 +2257,7 @@
     exam.states = {};
     DV.storage.set(EXAM_KEY, exam);
     if (exam.drill) {
-      const dh = (DV.storage.get(DRILLS_KEY, []) || []).concat([{ at: exam.finished.at, drill: exam.drill, score: sc.score, pass: exam.finished.pass, n: exam.ids.length, used, helped: Object.values(exam.helped || {}).reduce((a, b) => a + b, 0) }]).slice(-200);
+      const dh = (DV.storage.get(DRILLS_KEY, []) || []).concat([{ at: exam.finished.at, drill: exam.drill, set: exam.ai || undefined, score: sc.score, pass: exam.finished.pass, n: exam.ids.length, used, helped: Object.values(exam.helped || {}).reduce((a, b) => a + b, 0) }]).slice(-200);
       DV.storage.set(DRILLS_KEY, dh);
     } else {
     const hist = (DV.storage.get(EXAMS_KEY, []) || []).concat([{ at: exam.finished.at, track: exam.track, score: sc.score, pass: exam.finished.pass, n: exam.ids.length, used, ai: !!exam.ai, helped: Object.values(exam.helped || {}).reduce((a, b) => a + b, 0) }]).slice(-10);
@@ -2299,10 +2306,12 @@
     if (exam.drill) {
       const id = exam.drill;
       card.appendChild(H('div', { class: 'lab-actions' },
-        DV.ui.button('Пройти ещё раз', { kind: 'primary', icon: 'reset', onclick: () => {
+        DV.ui.button(exam.ai ? 'Пройти этот набор ещё раз' : 'Пройти ещё раз', { kind: 'primary', icon: 'reset', onclick: () => {
+          const set = exam.ai && dsets.find((x) => x.id === exam.ai);
           exam = null;
           DV.storage.set(EXAM_KEY, null);
-          drillStart(id);
+          if (set) dsetStart(set);
+          else drillStart(id);
         } }),
         DV.ui.button('К тренажёру', { onclick: () => {
           exam = null;
@@ -2324,7 +2333,7 @@
    * ================================================================================= */
   /** Подпись идущего экзамена или тренажёра. */
   function exLabel() {
-    if (exam && exam.drill && D) return 'Тренажёр · kubectl ' + D.BY[exam.drill].path;
+    if (exam && exam.drill && D) return 'Тренажёр · kubectl ' + D.BY[exam.drill].path + (exam.ai ? ' · задания от ИИ' : '');
     return RU('Пробный экзамен ') + TRACK[exam.track] + (exam.ai ? RU(' · от ИИ') : '');
   }
   /** #drills, #drill:<цель> → вид боковой панели. */
@@ -2358,11 +2367,12 @@
     const t = D.BY[id];
     const b = drillBest(id);
     const n = D.pool(id).length;
+    const ns = dsets.filter((s) => s.drill === id).length;
     const sub = t.subs.length ? t.subs.length + ' ' + G.plural(t.subs.length, 'подкоманда', 'подкоманды', 'подкоманд') + ' · ' : '';
     return H('li', null, H('button', { type: 'button', class: 'lab-task' + (b && b.pass ? ' ok' : '') + (small ? ' lab-dsub' : ''), 'data-drill': id, onclick: () => openTask('__drill:' + id) },
       H('span', { class: 'mark', 'aria-hidden': 'true' }, b && b.pass ? DV.ui.icon('check') : null),
       H('span', { class: 'txt' }, H('b', null, H('code', null, 'kubectl ' + t.path)),
-        H('small', null, (t.parent ? '' : (D.TITLES[id] || '') + ' · ') + sub + n + ' ' + G.plural(n, 'вид заданий', 'вида заданий', 'видов заданий') + (b ? ' · лучший результат ' + b.best + ' %, попыток ' + b.n : ''))),
+        H('small', null, (t.parent ? '' : (D.TITLES[id] || '') + ' · ') + sub + n + ' ' + G.plural(n, 'вид заданий', 'вида заданий', 'видов заданий') + (ns ? ' · наборов от ИИ: ' + ns : '') + (b ? ' · лучший результат ' + b.best + ' %, попыток ' + b.n : ''))),
       null));
   }
   function drillList() {
@@ -2370,7 +2380,7 @@
       H('div', { class: 'lab-intro' },
         H('span', { class: 'kicker' }, 'Команды kubectl · ' + D.TARGETS.length + ' тренажёров'),
         H('h1', null, 'Тренажёры по командам kubectl'),
-        H('p', null, 'Для каждой команды и подкоманды из справочника — тренажёр в формате пробного экзамена: несколько заданий, у каждого свой кластер, общий таймер и итог в процентах. Задание засчитывается, только если результат верный и он получен именно этой командой — эмулятор ведёт журнал вызовов kubectl. Проходной балл — 80 %.'),
+        H('p', null, 'Для каждой команды и подкоманды из справочника — тренажёр в формате пробного экзамена: несколько заданий, у каждого свой кластер, общий таймер и итог в процентах. Задание засчитывается, только если результат верный и он получен именно этой командой — эмулятор ведёт журнал вызовов kubectl. Проходной балл — 80 %. В карточке каждого тренажёра можно заказать новые задания у ИИ — эмулятор проверит каждое, прежде чем показать.'),
         H('p', null, H('a', { href: DV.page.rootPath() + 'kubectl/index.html' }, 'Справочник «Команды kubectl»'), ' — статья о каждой команде с флагами и примерами.')));
     const q = H('input', { type: 'search', class: 'sh-q lab-dq', placeholder: 'Найти команду: rollout, secret, taint…', 'aria-label': 'Поиск тренажёра' });
     const body = H('div');
@@ -2432,17 +2442,313 @@
       DV.ui.button('Одно задание без таймера', { onclick: () => openTask(drillRandom(id)) }),
       H('a', { class: 'lab-mini', href: DV.page.rootPath() + D.article(id) }, DV.ui.icon('file'), 'Статья о команде')));
     card.appendChild(H('p', { class: 'lab-note' }, cur.task || segments.length ? 'Текущий сеанс сохранится и вернётся после тренажёра.' : 'После тренажёра вернётся обычный режим.'));
+    card.appendChild(drillAIBox(id));
     const hist = drillHist().filter((h) => h.drill === id);
     if (hist.length) {
       const ul = H('ul', { class: 'lab-crit lab-exhist' });
       for (const h of hist.slice(-10).reverse()) {
         ul.appendChild(H('li', { class: h.pass ? 'ok' : 'bad' },
           H('span', { class: 'dot', 'aria-hidden': 'true' }, h.pass ? DV.ui.icon('check') : '×'),
-          H('span', null, h.score + ' %' + (h.pass ? ', пройден' : ', не пройден') + (h.helped ? ' · шагов ИИ: ' + h.helped : ''), H('small', { class: 'when' }, new Date(h.at).toLocaleString(K.i18n.locale, { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' }) + ' · ' + h.n + ' ' + G.plural(h.n, 'задание', 'задания', 'заданий') + ' · ' + fmtDur(h.used)))));
+          H('span', null, h.score + ' %' + (h.pass ? ', пройден' : ', не пройден') + (h.set ? ' · задания от ИИ' : '') + (h.helped ? ' · шагов ИИ: ' + h.helped : ''), H('small', { class: 'when' }, new Date(h.at).toLocaleString(K.i18n.locale, { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' }) + ' · ' + h.n + ' ' + G.plural(h.n, 'задание', 'задания', 'заданий') + ' · ' + fmtDur(h.used)))));
       }
       card.appendChild(H('section', { class: 'lab-sec' }, H('h2', null, 'Ваши попытки'), ul));
     }
     return card;
+  }
+
+  /* ---------------------------------------------------------------------------------
+   * Задания тренажёра от ИИ (D.ai*): набор новых заданий по выбранной команде. Каждое
+   * задание эмулятор прогоняет на двух зёрнах (поломка, решение, нужная команда в журнале
+   * kubectl); не прошедшие ИИ исправляет один раз, оставшиеся места занимают встроенные.
+   * Наборы — dv:lab:drillai (недоверенные данные: D.aiClean), форма — dv:lab:drillaiform.
+   * --------------------------------------------------------------------------------- */
+  const DAI_KEY = 'lab:drillai';
+  const DAI_FORM_KEY = 'lab:drillaiform';
+  let dsets = [];
+  const dform = (() => {
+    const f = DV.storage.get(DAI_FORM_KEY, {}) || {};
+    return {
+      count: D && D.AI_SIZES.includes(f.count) ? f.count : 5,
+      level: [0, 1, 2, 3].includes(f.level) ? f.level : 0,
+      note: typeof f.note === 'string' ? f.note.slice(0, 1500) : '',
+    };
+  })();
+  // prompt — текст запроса, который ученик переписал (по цели; не сохраняется между сеансами)
+  const dai = { busy: false, abort: null, t0: 0, step: '', msg: null, drill: null, prompt: {} };
+
+  function loadDrillAI() {
+    if (!D) return;
+    dsets = D.aiClean(DV.storage.get(DAI_KEY, []));
+    for (const s of dsets) {
+      for (const it of s.items) {
+        try {
+          AI.set(it.id, D.aiCompile(it.spec, { id: it.id, drill: s.drill, set: s.id }));
+        } catch (e) {
+          console.warn('[lab] задание тренажёра от ИИ не читается', it.id, e);
+        }
+      }
+    }
+  }
+  function saveDrillAI() {
+    if (!DV.storage.set(DAI_KEY, dsets.slice(-D.AI_MAX_SETS))) DV.ui.toast('Не удалось сохранить задания: хранилище браузера переполнено');
+  }
+  const dsetTitles = (id) => dsets.filter((s) => s.drill === id).flatMap((s) => s.items.map((it) => it.spec.title));
+  const dsetIds = (s) => s.items.map((it) => it.id).concat(s.fill || []);
+
+  /** Справка kubectl для промпта (lab/engine/kref.js) — подгружается один раз, по требованию. */
+  let krefWait = null;
+  function needKref() {
+    if (K.kref) return Promise.resolve(true);
+    if (!krefWait) {
+      krefWait = new Promise((resolve) => {
+        const s = doc.createElement('script');
+        s.src = DV.page.rootPath() + 'lab/engine/kref.js';
+        s.onload = () => resolve(!!K.kref);
+        s.onerror = () => {
+          krefWait = null;
+          resolve(false);
+        };
+        doc.head.appendChild(s);
+      });
+    }
+    return krefWait;
+  }
+
+  function drillAIBox(id) {
+    const t = D.BY[id];
+    const box = H('section', { class: 'lab-sec lab-xai lab-dai' },
+      H('h2', { class: 'lab-xh' }, 'Новые задания от ИИ'),
+      H('p', { class: 'lab-note' }, 'ИИ составит задания именно по команде kubectl ' + t.path + ': разные флаги и сценарии, по справке kubectl ' + ((K.kref && K.kref.version) || 'v1.37') + '. Прежде чем показать задание, эмулятор прогоняет его на двух кластерах: подготовка ломает, эталонное решение проходит все проверки и выполняет нужную команду. Не прошедшие ИИ исправляет один раз, а если не выйдет — место занимает встроенное задание.'));
+    const re = (patch) => {
+      Object.assign(dform, patch);
+      DV.storage.set(DAI_FORM_KEY, dform);
+      renderTask();
+    };
+    box.appendChild(seg('Сколько заданий', D.AI_SIZES.map((n) => [n, String(n)]), dform.count, (v) => re({ count: v })));
+    box.appendChild(seg('Сложность', D.AI_LEVELS, dform.level, (v) => re({ level: v })));
+    const note = H('textarea', { class: 'lab-input', rows: 2, maxlength: 1500, placeholder: 'Например: больше про -o jsonpath и --dry-run; с ловушкой в namespace; задания как на CKA', 'aria-label': 'Пожелания к заданиям' });
+    note.value = dform.note;
+    const prompt = H('textarea', { class: 'lab-input mono', rows: 6, maxlength: 4000, 'aria-label': 'Текст запроса для ИИ' });
+    const fresh = () => D.aiRequest(id, dform, dsetTitles(id));
+    prompt.value = dai.prompt[id] != null ? dai.prompt[id] : fresh();
+    note.addEventListener('input', () => {
+      dform.note = note.value;
+      DV.storage.set(DAI_FORM_KEY, dform);
+      if (dai.prompt[id] == null) prompt.value = fresh();
+    });
+    prompt.addEventListener('input', () => (dai.prompt[id] = prompt.value));
+    box.appendChild(H('label', { class: 'lab-field' }, H('span', { class: 'lab-flabel' }, 'Пожелания'), note));
+    box.appendChild(H('details', { class: 'lab-prompt', open: dai.prompt[id] != null || null },
+      H('summary', null, 'Текст запроса для ИИ'),
+      H('p', { class: 'lab-note' }, 'Его можно переписать своими словами. Справку kubectl, правила формата и возможности эмулятора ИИ получает отдельно.'),
+      prompt,
+      H('button', { type: 'button', class: 'lab-mini', onclick: () => {
+        delete dai.prompt[id];
+        prompt.value = fresh();
+      } }, DV.ui.icon('reset'), 'Собрать заново по форме')));
+    const other = dai.busy && dai.drill !== id;
+    const go = DV.ui.button(dai.busy && !other ? 'ИИ составляет задания…' : 'Составить задания', { kind: 'primary', icon: 'arrow', onclick: () => drillAI(id, prompt.value) });
+    go.disabled = dai.busy || examOn();
+    box.appendChild(H('div', { class: 'lab-actions' }, go));
+    if (other) box.appendChild(H('p', { class: 'lab-note' }, 'Сейчас ИИ составляет задания для kubectl ' + D.BY[dai.drill].path + ' — дождитесь или отмените их там.'));
+    E.daiMsg = H('div', { class: 'lab-omsg', 'aria-live': 'polite' });
+    E.daiFor = id;
+    renderDaiMsg();
+    box.appendChild(E.daiMsg);
+    // готовые наборы этой команды: свежий сверху
+    const mine = dsets.filter((s) => s.drill === id).reverse();
+    if (mine.length) {
+      const fresh0 = dai.msg && dai.msg.set;
+      box.appendChild(H('div', { class: 'lab-field' }, H('span', { class: 'lab-flabel' }, 'Наборы от ИИ', H('small', null, String(mine.length))),
+        H('div', { class: 'lab-dsets' }, mine.slice(0, 8).map((s) => dsetCard(s, s.id === fresh0)))));
+    }
+    return box;
+  }
+
+  function renderDaiMsg() {
+    const box = E.daiMsg;
+    if (!box) return;
+    box.textContent = '';
+    if (dai.busy && dai.drill === E.daiFor) {
+      E.daiClock = H('span', { class: 'lab-oclock' }, Math.round((Date.now() - dai.t0) / 1000) + ' с');
+      box.appendChild(H('div', { class: 'lab-obusy' },
+        H('span', { class: 'lab-spin', 'aria-hidden': 'true' }),
+        H('span', null, H('b', null, dai.step), E.daiClock),
+        H('button', { type: 'button', class: 'lab-mini', onclick: () => dai.abort && dai.abort.abort() }, 'Отменить')));
+      return;
+    }
+    const m = dai.msg;
+    if (!m || m.drill !== E.daiFor) return;
+    const kids = [H('b', null, m.title)];
+    if (m.text) kids.push(H('p', null, m.text));
+    if (m.list && m.list.length) kids.push(H('ul', { class: 'lab-olist' }, m.list.map((x) => H('li', null, H('span', null, x.title), x.note ? H('small', null, x.note) : null))));
+    if (m.offline) {
+      kids.push(H('div', { class: 'lab-actions' },
+        DV.ui.button('Как запустить ИИ-наставника', { small: true, onclick: () => DV.assistant && DV.assistant.open(null) }),
+        DV.ui.button('Тренажёр из встроенных заданий', { small: true, kind: 'primary', onclick: () => drillStart(m.drill) })));
+    }
+    box.appendChild(H('div', { class: 'lab-omsg-box ' + (m.kind || '') }, kids));
+  }
+  function daiStep(text) {
+    dai.step = text;
+    renderDaiMsg();
+  }
+
+  /** Набор: задания (решать по одному), «Начать тренажёр», удалить. */
+  function dsetCard(s, fresh) {
+    const d = done();
+    const ids = dsetIds(s);
+    const sess = D.aiSession(s, byId);
+    const ol = H('ul', { class: 'lab-tasks' });
+    ids.forEach((tid) => {
+      const t = byId(tid);
+      if (t) ol.appendChild(taskRow(t, d, /^kd:/.test(tid) ? 'встроенное на замену' : (s.items.find((x) => x.id === tid) || {}).fixed ? 'исправлено ИИ после прогона' : ''));
+    });
+    const hist = drillHist().filter((h) => h.set === s.id);
+    const best = hist.length ? Math.max(...hist.map((h) => h.score)) : null;
+    const del = H('button', { type: 'button', class: 'lab-mini', title: 'Удалить набор' }, 'Удалить');
+    let armed = 0;
+    del.addEventListener('click', () => {
+      if (Date.now() - armed < 4000) return dsetDelete(s);
+      armed = Date.now();
+      del.textContent = 'Ещё раз — удалить';
+      setTimeout(() => del.isConnected && (del.textContent = 'Удалить'), 4000);
+    });
+    const go = DV.ui.button('Начать тренажёр', { kind: fresh ? 'primary' : null, small: true, icon: 'clock', onclick: () => dsetStart(s) });
+    go.disabled = examOn();
+    const solo = DV.ui.button('Решать по одному', { small: true, onclick: () => openTask(ids.find((x) => !d[x] && byId(x)) || ids[0]) });
+    return H('div', { class: 'lab-obatch lab-dset' + (fresh ? ' lab-obatch-new' : ''), 'data-set': s.id },
+      H('div', { class: 'lab-ohead' },
+        H('span', null, H('span', { class: 'lab-otag' }, 'ИИ'), fmtWhen(s.at) + ' · ' + (s.level ? LEVEL[s.level] : 'смешанная сложность')), del),
+      H('p', { class: 'lab-dset-meta' }, s.items.length + ' ' + G.plural(s.items.length, 'задание', 'задания', 'заданий') + ' от ИИ' + (s.fill.length ? ' + ' + s.fill.length + ' встроенных на замену' : '') + ' · около ' + sess.minutes + ' мин · проходной ' + D.PASS + ' %' + (best != null ? ' · лучший результат ' + best + ' %, попыток ' + hist.length : '')),
+      s.note ? H('p', { class: 'lab-note' }, 'Пожелания: ' + clipText(s.note, 200)) : null,
+      ol,
+      H('div', { class: 'lab-actions' }, go, solo));
+  }
+  function dsetStart(s) {
+    if (examOn()) return;
+    if (!dsetIds(s).every(byId)) return DV.ui.toast('Задания этого набора больше недоступны');
+    examStart(null, D.aiSession(s, byId));
+  }
+  function dsetDelete(s) {
+    if (exam && exam.ai === s.id && examOn()) return DV.ui.toast('Этот набор сейчас решается — сначала завершите тренажёр');
+    dsets = dsets.filter((x) => x !== s);
+    for (const it of s.items) AI.delete(it.id);
+    saveDrillAI();
+    if (dai.msg && dai.msg.set === s.id) dai.msg = null;
+    DV.ui.toast('Набор удалён');
+    renderTask();
+  }
+
+  /** Заказ заданий по команде: части параллельно → прогон → исправление → замена встроенными. */
+  async function drillAI(id, request) {
+    if (dai.busy || examOn()) return;
+    const snap = Object.assign({}, dform);
+    request = String(request || '').trim() || D.aiRequest(id, snap, dsetTitles(id));
+    const done0 = (msg) => (dai.msg = Object.assign({ drill: id }, msg));
+    dai.msg = null;
+    if (!DV.assistant || !DV.assistant.complete) {
+      done0({ kind: 'bad', title: 'ИИ-наставник не загрузился', text: 'Обновите страницу или пройдите тренажёр из встроенных заданий.', offline: true });
+      return renderTask();
+    }
+    Object.assign(dai, { busy: true, drill: id, t0: Date.now(), abort: new AbortController(), step: 'Проверяю, запущен ли ИИ-наставник…' });
+    renderTask();
+    const signal = dai.abort.signal;
+    try {
+      const st = DV.assistant.ping ? await DV.assistant.ping() : { online: true };
+      if (!st.online) {
+        done0({ kind: 'off', title: 'ИИ-наставник не запущен', text: st.forbidden ? 'Сервер работает, но не разрешает этот сайт. Откройте панель наставника — там команда запуска с нужным адресом.' : 'Задания составляет ИИ через локальный claude-server. Запустите его (инструкция — в панели наставника) или пройдите тренажёр из встроенных заданий.', offline: true });
+        return;
+      }
+      await needKref();
+      const levels = D.aiLevels(snap.count, snap.level);
+      const parts = [];
+      for (let i = 0; i < levels.length; i += D.AI_PART) parts.push(levels.slice(i, i + D.AI_PART));
+      // не больше двух частей: 8 заданий — 4 + 4
+      while (parts.length > 2) parts[1] = parts[1].concat(parts.pop());
+      let n = 0;
+      let formatErr = null;
+      daiStep('ИИ составляет задания: 0 из ' + levels.length + '…');
+      const raws = await Promise.all(parts.map(async (lv, k) => {
+        let list = [];
+        try {
+          list = G.parse(await DV.assistant.complete(D.aiMessages(id, request, { levels: lv, k, of: parts.length }), { jsonSchema: G.SCHEMA, signal })).slice(0, lv.length);
+        } catch (e) {
+          if (e.name === 'AbortError' || e.kind === 'offline' || e.kind === 'forbidden') throw e;
+          formatErr = e;
+        }
+        n += list.length;
+        daiStep('ИИ составляет задания: получено ' + n + ' из ' + levels.length + '…');
+        return list.map((raw, j) => ({ raw, level: lv[j] }));
+      }));
+      const flat = raws.flat();
+      const results = [];
+      for (let i = 0; i < flat.length; i++) {
+        daiStep('Эмулятор прогоняет задание ' + (i + 1) + ' из ' + flat.length + '…');
+        await yieldUI();
+        results.push(Object.assign(D.aiCheck(flat[i].raw, id, flat[i].level, i), { i, level: flat[i].level }));
+      }
+      const bad = results.filter((r) => !r.ok);
+      if (bad.length) {
+        daiStep('ИИ исправляет ' + bad.length + ' ' + G.plural(bad.length, 'задание', 'задания', 'заданий') + ' по замечаниям эмулятора…');
+        for (let i = 0; i < bad.length; i += 3) {
+          await Promise.all(bad.slice(i, i + 3).map(async (r) => {
+            try {
+              const fixed = G.parse(await DV.assistant.complete(D.aiFixMessages(id, request, r.raw, r.errors), { jsonSchema: G.SCHEMA, signal }))[0];
+              if (!fixed) return;
+              await yieldUI();
+              const again = D.aiCheck(fixed, id, r.level, r.i);
+              if (again.ok) Object.assign(r, again, { fixed: true });
+              else r.errors = again.errors;
+            } catch (e) {
+              if (e.name === 'AbortError') throw e;
+              r.errors = r.errors.concat('исправление не удалось: ' + (e.message || e));
+            }
+          }));
+        }
+      }
+      // части идут параллельно — одинаковые задания (по названию или условию) оставляем один раз
+      const seen = new Set(dsetTitles(id).map((x) => x.toLowerCase()));
+      for (const r of results) {
+        if (!r.ok) continue;
+        const keys = [r.spec.title.toLowerCase(), r.spec.story.toLowerCase()];
+        if (keys.some((k) => seen.has(k))) Object.assign(r, { ok: false, errors: ['повторяет другое задание'] });
+        keys.forEach((k) => seen.add(k));
+      }
+      const good = results.filter((r) => r.ok);
+      const dropped = results.filter((r) => !r.ok);
+      if (!good.length) {
+        done0(formatErr && !results.length
+          ? { kind: 'bad', title: 'ИИ ответил не по формату', text: 'Попробуйте ещё раз. Если повторяется — обновите claude-server: нужна поддержка json_schema (свежий архив — в панели наставника). (' + (formatErr.message || formatErr) + ')' }
+          : { kind: 'bad', title: 'Ни одно задание не прошло проверку эмулятора', text: 'Попробуйте ещё раз, измените пожелания или пройдите тренажёр из встроенных заданий.', list: dropped.map((r) => ({ title: r.spec.title || 'Задание ' + (r.i + 1), note: r.errors[0] })), offline: false });
+        return;
+      }
+      const at = Date.now();
+      const sid = 'ds' + at.toString(36);
+      const items = good.map((r, k) => ({ id: 'kai-' + at.toString(36) + '-' + (k + 1), spec: r.spec, fixed: !!r.fixed }));
+      // недостающие места — встроенные задания близкой сложности
+      const missing = levels.slice(good.length);
+      const fill = missing.length ? D.aiFill(id, missing, at % 100003) : [];
+      const set = { id: sid, at, drill: id, level: snap.level, count: snap.count, note: snap.note, items, fill, dropped: dropped.length };
+      dsets.push(set);
+      saveDrillAI();
+      loadDrillAI();
+      done0({
+        kind: 'ok',
+        set: sid,
+        title: 'Готово: ' + items.length + ' ' + G.plural(items.length, 'задание', 'задания', 'заданий') + ' от ИИ, каждое проверено в эмуляторе',
+        text: [dropped.length ? 'Отброшено ' + dropped.length + ': эмулятор не смог их воспроизвести даже после исправления.' : '', fill.length ? 'Встроенных на замену: ' + fill.length + '.' : '', 'Пройдите набор как тренажёр с таймером или решайте задания по одному — с подсказками, решением и разбором.'].filter(Boolean).join(' '),
+      });
+    } catch (e) {
+      if (e.name === 'AbortError') done0({ kind: 'muted', title: 'Составление заданий отменено' });
+      else if (e.kind === 'offline' || e.kind === 'forbidden') done0({ kind: 'off', title: 'ИИ-наставник недоступен', text: e.message, offline: true });
+      else done0({ kind: 'bad', title: 'Не удалось составить задания', text: String(e.message || e) });
+    } finally {
+      dai.busy = false;
+      dai.abort = null;
+      if (side === 'task' && viewTask === '__drill:' + id && !examOn()) renderTask();
+      else if (dai.msg) DV.ui.toast('kubectl ' + D.BY[id].path + ': ' + dai.msg.title);
+    }
   }
 
   function examClose(again) {
@@ -2944,5 +3250,5 @@
     return { title: t ? t.title : RU('Эмулятор Kubernetes'), text: lines.join('\n'), exam: ex, key, summary };
   }
 
-  DV.app = { init, context, get cluster() { return c; }, get term() { return term; }, submit, start, openTask, check: () => cur.task && !examOn() && check(byId(cur.task)), examStart, examGo, examFinish: () => examFinish('done'), drillStart, get exam() { return exam; }, orderAI, orderBank, get orders() { return orders; }, examAI, startReady, get examReady() { return xready; } };
+  DV.app = { init, context, get cluster() { return c; }, get term() { return term; }, submit, start, openTask, check: () => cur.task && !examOn() && check(byId(cur.task)), examStart, examGo, examFinish: () => examFinish('done'), drillStart, drillAI, get drillSets() { return dsets; }, get exam() { return exam; }, orderAI, orderBank, get orders() { return orders; }, examAI, startReady, get examReady() { return xready; } };
 })(typeof window !== 'undefined' ? window : globalThis);

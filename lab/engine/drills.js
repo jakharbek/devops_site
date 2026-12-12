@@ -3867,6 +3867,202 @@
     return log;
   }
 
+  /* =================================================================================
+   * Задания тренажёра от ИИ: ученик заказывает новые задания по выбранной команде.
+   * ИИ присылает задачу декларативным JSON (как в «Заказать задачи у ИИ», gen.js): скрытые
+   * команды setup, проверки «команда + условие», подсказки и эталонное решение. Перед показом
+   * эмулятор прогоняет задание на двух зёрнах: после setup хотя бы одна проверка не проходит,
+   * после решения проходят все И в журнале kubectl есть успешный вызов нужной команды.
+   * ================================================================================= */
+  const AI_SIZES = [3, 5, 8];
+  const AI_LEVELS = [[0, 'Смешанная'], [1, '★ базовая'], [2, '★★ средняя'], [3, '★★★ сложная']];
+  const AI_MAX_SETS = 40; // наборов в истории (dv:lab:drillai)
+  const AI_PART = 4; // заданий в одном запросе к ИИ
+  const plain = (h) => String(h || '').replace(/<[^>]+>/g, '').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&amp;/g, '&').replace(/\s+/g, ' ').trim();
+  const isReadOnly = (path) => /^(get|describe|logs|top|explain|events|api-resources|api-versions|version|options|cluster-info|auth can-i|auth whoami|config view|config get-|config current-context|kuberc view|plugin list|apply view-last-applied|completion|diff|kustomize|proxy|port-forward|wait|rollout status|rollout history)/.test(path);
+
+  /** Сложности заданий набора: 0 — смешанная (≈40 % базовых, 40 % средних, 20 % сложных). */
+  function aiLevels(count, level) {
+    if (level) return new Array(count).fill(level);
+    const hard = Math.max(1, Math.round(count * 0.2));
+    const base = Math.max(1, Math.round(count * 0.4));
+    return new Array(count).fill(2).map((x, i) => (i < base ? 1 : i >= count - hard ? 3 : 2));
+  }
+
+  /** Справка настоящего kubectl по цели (lab/engine/kref.js, подгружается по требованию). */
+  function refText(id) {
+    const t = BY[id];
+    const ref = K.kref && K.kref.commands;
+    if (!ref || !ref[t.path]) return '';
+    const lines = ['СПРАВКА kubectl ' + K.kref.version + ' (настоящая, флаги — только отсюда):'];
+    const one = (p) => {
+      const r = ref[p];
+      if (!r) return;
+      lines.push('kubectl ' + p + (r.short ? ' — ' + r.short : ''));
+      for (const u of r.usage.slice(0, 3)) lines.push('  ' + u);
+      if (r.flags.length) lines.push('  флаги: ' + r.flags.join(' '));
+    };
+    one(t.path);
+    for (const s of t.subs) one(BY[s].path);
+    return lines.join('\n').slice(0, 6000);
+  }
+  /** Встроенные задания цели как образец формы и уровня (их не повторять). */
+  function examplesText(id) {
+    const seen = new Set();
+    const out = [];
+    for (const x of pool(id)) {
+      if (out.length >= 3 || seen.has(x.target)) continue;
+      seen.add(x.target);
+      const t = task('kd:' + x.target + ':' + x.k + ':1');
+      out.push('- «' + t.title + '» (сложность ' + t.level + '): ' + plain(t.story).slice(0, 400) + ' Решение: ' + t.solution.join(' ; ').slice(0, 300));
+    }
+    return out.join('\n');
+  }
+
+  function aiSystem(id) {
+    const t = BY[id];
+    const ro = isReadOnly(t.path);
+    return [
+      'Ты составляешь задания для тренажёра по одной команде kubectl на сайте «DevOps по косточкам». Тренажёр — как пробный экзамен CKA/CKS: каждое задание решается в терминале эмулятора Kubernetes, проверяет его программа. Цель — отработать команду `kubectl ' + t.path + '`: её флаги, формы записи и типичные сценарии. Пиши по-русски, термины при первом упоминании — с английским оригиналом.',
+      '',
+      ...K.gen.emulatorText(),
+      '',
+      refText(id),
+      '',
+      'ГЛАВНОЕ ПРАВИЛО. Каждое задание решается командой `kubectl ' + t.path + '`' + (t.subs.length ? ' (или её подкомандой)' : '') + ': эмулятор ведёт журнал вызовов kubectl и засчитывает задание, только если эта команда выполнена успешно (код выхода 0' + (/^(diff|auth can-i)/.test(t.path) ? '; для этой команды код 1 — тоже нормальный ответ' : '') + '). В solution обязательно есть строка с `kubectl ' + t.path + ' …`. Не делай задания, которые естественнее решить другой командой (например, kubectl apply или edit вместо нужной). Используй разные флаги из справки — каждое задание отрабатывает свою грань команды; флаги, которых нет в справке, не используй.',
+      ro
+        ? 'Команда в основном читает. Тогда задание — «узнайте и запишите»: ученик сохраняет ответ в файл каталога /opt/answers/ (он уже создан), например `kubectl ' + t.path + ' … > /opt/answers/<файл>` или значение через -o jsonpath. Проверка — `cat /opt/answers/<файл>` с equals (или contains/regex), ожидаемое значение должно однозначно следовать из setup: не зависеть от случайных суффиксов имён подов, времени, IP-адресов и порядка строк, если порядок не задан флагом.'
+        : 'Команда меняет кластер (или kubeconfig). Проверяй результат: поле объекта через kubectl get … -o jsonpath=\'{…}\' с equals, наличие объекта, доступ, файл. Если нужно, подготовь в setup то, что команда меняет.',
+      '',
+      'ФОРМАТ. Ответ — JSON по схеме, поле tasks — массив заданий. Поля задания:',
+      '- title — короткое название (не «Задание 1»); level 1–3; minutes — честная оценка (обычно 2–8); topic — какой флаг или сценарий отрабатывается, например «--dry-run=client -o yaml».',
+      '- story — условие, как на экзамене: точные имена (namespace, объекты, файлы), что должно получиться. Не пиши готовую команду целиком, но можно назвать команду `kubectl ' + t.path + '`. Абзацы через пустую строку, имена в `обратных кавычках`, **важное** выделяй.',
+      '- setup — скрытые команды controlplane, готовящие кластер (namespace, объекты, файлы). Только неинтерактивные (YAML — heredoc cat <<\'EOF\' | kubectl apply -f -), без ошибок. Может быть пустым массивом, если чистого кластера достаточно.',
+      '- checks — 1–4 проверки результата, а не способа: text (что проверяется), cmd — ОДНА строка терминала, op (equals, contains, not_contains, regex, exit0, exit_nonzero, gte, lte) и value. Хотя бы одна проверка не проходит после setup; все проходят после solution. Проверку «решено командой kubectl ' + t.path + '» эмулятор добавит сам — не пиши её.',
+      '- hints — 1–3 подсказки по нарастающей (последняя может назвать нужный флаг); solution — команды эталонного решения по порядку, только неинтерактивные (без vim, nano, kubectl edit, kubectl exec -it); explain — разбор: что делает команда и флаги, чем полезно на экзамене, типичная ошибка.',
+      'Сложность: 1 — одна команда с одним-двумя флагами; 2 — нужный флаг надо найти в справке или скомбинировать 2–3 флага, есть диагностика; 3 — нестандартный случай, несколько объектов или ловушка (namespace, селектор, формат вывода).',
+      '',
+      'ВСТРОЕННЫЕ ЗАДАНИЯ ЭТОЙ КОМАНДЫ (образец уровня; не повторяй их):',
+      examplesText(id),
+      '',
+      'ПРИМЕР ФОРМАТА (задача из другого раздела, только форма JSON):',
+      JSON.stringify(K.gen.EXAMPLE),
+    ].join('\n');
+  }
+
+  /** Текст заказа — его видит и может переписать ученик. order: {count, level, note}. */
+  function aiRequest(id, order, recent) {
+    const t = BY[id];
+    const lv = aiLevels(order.count, order.level);
+    const word = K.gen.plural(order.count, 'задание', 'задания', 'заданий');
+    const lines = [
+      'Составь ' + order.count + ' ' + word + ' для тренажёра по команде kubectl ' + t.path + (TITLES[id] ? ' («' + TITLES[id] + '»)' : '') + '.',
+      'Сложность: ' + (order.level ? order.level + ' (' + AI_LEVELS[order.level][1].replace(/^★+ /, '') + ')' : 'смешанная — по порядку ' + lv.join(', ')) + '.',
+      'Каждое задание — своя грань команды: разные флаги, формы записи и сценарии' + (t.subs.length ? '; охвати разные подкоманды (' + t.subs.map((s) => BY[s].path.split(' ').pop()).join(', ') + ')' : '') + '.',
+    ];
+    if (recent && recent.length) lines.push('Не повторяй уже заказанные задания: ' + recent.slice(-20).map((x) => '«' + x + '»').join(', ') + '.');
+    if (order.note && order.note.trim()) lines.push('', 'Пожелания ученика: ' + order.note.trim());
+    return lines.join('\n');
+  }
+  /**
+   * Сообщения для одной части заказа. part — {levels, k, of}: большой заказ делится на части
+   * по AI_PART заданий, они идут параллельно, поэтому каждой части — своя доля сценариев.
+   */
+  function aiMessages(id, request, part) {
+    let user = String(request || '').slice(0, 4000);
+    if (part && part.of > 1) {
+      user += '\n\nЗаказ большой и делится на части. Сейчас пришли только часть ' + (part.k + 1) + ' из ' + part.of + ': ' + part.levels.length + ' ' + K.gen.plural(part.levels.length, 'задание', 'задания', 'заданий') + ', сложность по порядку ' + part.levels.join(', ') + '. ' +
+        (part.k === 0 ? 'В этой части — основные сценарии и самые употребительные флаги.' : 'В этой части — более редкие флаги, другие формы записи и ловушки; не повторяй основные сценарии.');
+    } else if (part) user += '\n\nСложность заданий по порядку: ' + part.levels.join(', ') + '.';
+    return [{ role: 'system', content: aiSystem(id) }, { role: 'user', content: user }];
+  }
+  function aiFixMessages(id, request, raw, errors) {
+    return [
+      { role: 'system', content: aiSystem(id) },
+      { role: 'user', content: String(request || '').slice(0, 2500) + '\n\nТы прислал задание, но эмулятор его не принял:\n' + JSON.stringify(raw).slice(0, 7000) + '\n\nЧто не так (результат прогона в эмуляторе):\n- ' + errors.slice(0, 12).map((e) => String(e).slice(0, 400)).join('\n- ') + '\n\nИсправь задание (setup, проверки или решение) и пришли его одно в поле tasks.' },
+    ];
+  }
+
+  /** Привести ответ модели к заданию: {spec, errors}. Каталог ответов создаётся всегда. */
+  function aiSanitize(raw, level) {
+    const s = K.gen.sanitize(raw, { level: level || 2 });
+    if (!s.spec.setup.some((l) => /^mkdir -p \/opt\/answers$/.test(l))) s.spec.setup.unshift('mkdir -p /opt/answers');
+    if (s.spec.checks.length > 4) s.spec.checks.length = 4;
+    return s;
+  }
+  /** Прогнать задание в чистом кластере: {ok, errors}. Нужна успешная команда kubectl <path> в решении. */
+  function aiValidate(spec, id, seed) {
+    const path = BY[id].path;
+    return K.gen.validate(spec, seed, {
+      afterSetup(c) {
+        if (c.sim) c.sim.kclog = [];
+      },
+      afterSolution(c, errors) {
+        if (!used(c, path)) {
+          const calls = ((c.sim && c.sim.kclog) || []).map((e) => 'kubectl ' + [e.cmd].concat(e.pos.slice(0, 2)).join(' ') + ' (код ' + e.code + ')');
+          errors.push('решение не выполняет успешно команду kubectl ' + path + ' — задание тренажёра должно решаться именно ей' + (calls.length ? '; в журнале kubectl: ' + [...new Set(calls)].slice(0, 8).join(', ') : '; kubectl в решении не вызывался'));
+        }
+      },
+    });
+  }
+  /** Одна задача из ответа: форма + два прогона на разных зёрнах. {ok, spec, errors, raw}. */
+  function aiCheck(raw, id, level, i) {
+    const s = aiSanitize(raw, level);
+    if (s.errors.length) return { ok: false, spec: s.spec, errors: s.errors, raw };
+    let v = aiValidate(s.spec, id, 7 + (i || 0));
+    if (v.ok) v = aiValidate(s.spec, id, 1009 + (i || 0) * 31);
+    return { ok: v.ok, spec: s.spec, errors: v.errors, raw };
+  }
+  /** Задание тренажёра из описания ИИ: задача эмулятора + проверка «решено командой». */
+  function aiCompile(spec, meta) {
+    const t = K.gen.compile(spec, { id: meta.id, track: 'drill' });
+    const path = BY[meta.drill].path;
+    t.drill = meta.drill;
+    t.path = path;
+    t.set = meta.set || null;
+    t.checks = t.checks.concat([{ text: 'Решено командой kubectl ' + path, src: 'Решено командой kubectl ' + path, test: (c) => yes(used(c, path), 'команда kubectl ' + path + ' не выполнялась (или завершилась ошибкой)') }]);
+    t.hints = ['Нужная команда — <code>kubectl ' + path + '</code>. Справка: <code>kubectl ' + path + ' --help</code>.'].concat(t.hints);
+    return t;
+  }
+  /** Встроенные задания на замену не прошедшим проверку: близкая сложность, разные шаблоны. */
+  function aiFill(id, levels, seed, not) {
+    const p = picker(seed >>> 0 || 1);
+    const all = p.shuffle(pool(id));
+    const taken = new Set(not || []);
+    const lvl = new Map(all.map((x) => [x, task('kd:' + x.target + ':' + x.k + ':1').level]));
+    return levels.map((lv) => {
+      const best = all.filter((x) => !taken.has(x.target + ':' + x.k)).sort((a, b) => Math.abs(lvl.get(a) - lv) - Math.abs(lvl.get(b) - lv))[0] || all[0];
+      taken.add(best.target + ':' + best.k);
+      return 'kd:' + best.target + ':' + best.k + ':' + p.int(1, 99999);
+    });
+  }
+  /** Сеанс тренажёра из набора ИИ: задания набора и замены; время — сумма × 1,25. */
+  function aiSession(set, byId) {
+    const ids = set.items.map((x) => x.id).concat(set.fill || []);
+    const minutes = Math.max(5, Math.ceil((ids.reduce((s, x) => s + ((byId(x) || {}).minutes || 4), 0) * 1.25) / 5) * 5);
+    return { track: 'drill', drill: set.drill, ids, minutes, pass: PASS, order: set.id };
+  }
+  /** Наборы из хранилища — недоверенные данные: форма каждого поля проверяется заново. */
+  function aiClean(raw) {
+    if (!Array.isArray(raw)) return [];
+    const out = [];
+    for (const s of raw) {
+      if (!s || typeof s !== 'object' || !BY[s.drill] || typeof s.id !== 'string' || !/^ds[a-z0-9]+$/.test(s.id) || !Array.isArray(s.items)) continue;
+      const items = [];
+      for (const it of s.items) {
+        if (!it || typeof it.id !== 'string' || !/^kai-[a-z0-9]+-\d+$/.test(it.id) || !it.spec) continue;
+        const z = K.gen.sanitize(it.spec, { level: 2 });
+        if (z.errors.length) continue;
+        items.push({ id: it.id, spec: z.spec, fixed: !!it.fixed });
+      }
+      const fill = Array.isArray(s.fill) ? s.fill.filter((x) => typeof x === 'string' && task(x)) : [];
+      if (!items.length) continue;
+      out.push({ id: s.id, at: Number(s.at) || 0, drill: s.drill, level: [0, 1, 2, 3].includes(s.level) ? s.level : 0, count: Number(s.count) || items.length, note: typeof s.note === 'string' ? s.note.slice(0, 1500) : '', items, fill, dropped: Number(s.dropped) || 0 });
+    }
+    return out.slice(-AI_MAX_SETS);
+  }
+
+
   /** Адрес в справочнике kubectl/ (от корня сайта): статья команды, для подкоманды — её раздел #sub-…. */
   const article = (id) => {
     const t = BY[id];
@@ -3877,5 +4073,6 @@
   /** Подписи целей для интерфейса: «kubectl create deployment». */
   const label = (id) => (BY[id] ? 'kubectl ' + BY[id].path : id);
 
-  K.drills = { TARGETS, BY, TPL, GROUPS, TITLES, pool, task, session, prepare, solve, used, label, article, PASS };
+  K.drills = { TARGETS, BY, TPL, GROUPS, TITLES, pool, task, session, prepare, solve, used, label, article, PASS,
+    AI_SIZES, AI_LEVELS, AI_MAX_SETS, AI_PART, aiLevels, refText, aiSystem, aiRequest, aiMessages, aiFixMessages, aiSanitize, aiValidate, aiCheck, aiCompile, aiFill, aiSession, aiClean, isReadOnly };
 })(typeof window !== 'undefined' ? window : globalThis);
