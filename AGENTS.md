@@ -46,7 +46,7 @@
 │       └── analytics.js                      # GA4: GA_ID; только на devops.javharbek.uz, без рекламных cookie
 ├── sitemap.xml, robots.txt, site.webmanifest
 ├── tools/                                    # new_lesson.mjs, sitemap.mjs, images.mjs, qa.mjs, qa_assistant.mjs, serve.py, cert.mjs + cert/*.mjs, kubectl.mjs + kubectl/
-├── tests/js/                                 # node --test: программа, переводы, ссылки, карта сайта, аналитика, главная, справочник kubectl (kubectl.test.js), эмулятор (lab.test.js, lab-i18n.test.js, vim.test.js, busyvi.test.js), наставник
+├── tests/js/                                 # node --test: программа, переводы, ссылки, карта сайта, аналитика, главная, справочник kubectl (kubectl.test.js), эмулятор (lab.test.js, lab-i18n.test.js, vim.test.js, busyvi.test.js, drills.test.js), наставник
 └── .github/workflows/                        # pages.yml — публикация из main; ci.yml — проверка pull request
 ```
 
@@ -119,7 +119,7 @@ makefile…) плюс `dockerfile` и `nginx` (подключает `boot.js`). 
   (`kubectl kustomize`, `apply/get/delete -k`: базы и оверлеи, префиксы, метки, образы, генераторы с хешем, патчи SMP и
   JSON6902) → `helm` (Helm v4.2: учебный репозиторий `https://charts.lab.local` с чартами nginx и redis, релизы в
   Secret `sh.helm.release.v1.*`, install/upgrade/rollback/uninstall, template, pull, values) → `kubectl` (в том числе
-  `diff` с кодом выхода 1 при отличиях) → `vim` (модальный редактор `K.Vim`, ниже) → `busyvi` (BusyBox vi `K.BusyVi`, ниже) → `term` (оболочка узла, ssh, systemctl,
+  `diff` с кодом выхода 1 при отличиях; журнал вызовов `c.sim.kclog` — команда, первые позиционные аргументы, флаги, код выхода) → `vim` (модальный редактор `K.Vim`, ниже) → `busyvi` (BusyBox vi `K.BusyVi`, ниже) → `term` (оболочка узла, ssh, systemctl,
   journalctl, crictl, etcdctl, kubeadm с токенами, helm, jq/yq, diff, vim/nano, оболочка в контейнере, Tab) → `tasks` →
   `gen` (задачи от ИИ и проверка ИИ, ниже). Новый модуль — в этот порядок, в `lab/index.html`, `en/lab/`, `uz/lab/`,
   `tests/js/lab.test.js`, `tests/js/lab-i18n.test.js` и `tools/cert.mjs`.
@@ -232,6 +232,19 @@ makefile…) плюс `dockerfile` и `nginx` (подключает `boot.js`). 
   на en и uz. Текст запроса к ИИ, который ученик видит и правит (`requestText`, `examRequestText`), — на языке страницы;
   системные промпты — по-английски. `qa.mjs --only lab` проходит весь сценарий на трёх языках: подписи ищет через
   `DV.k8s.RU(…)`, на en и uz проверяет, что на экране нет русского текста (ответы подставного ИИ — без кириллицы).
+* **Тренажёры по командам kubectl** (`engine/drills.js` — `K.drills`, после `gen`; только на русском, как справочник
+  `kubectl/`): цель — команда или подкоманда справочника (`TARGETS`: id статьи или `статья/якорь`, как `#sub-…`;
+  `create/secret` и `create/service` — со своими подкомандами), к каждой — шаблоны `T(цель, (p) => ({title, story, setup,
+  checks: [[текст, fn]], sol, hint, lvl, use}))`; `p` — генератор параметров по зерну (имена, namespace, образы, числа).
+  Задача — `kd:<цель>:<шаблон>:<зерно>` (`D.task(id)` строит её заново), `track: 'drill'`; к проверкам добавляется
+  «Решено командой kubectl …» (`D.used` смотрит журнал `kclog`; у `diff` и `auth can-i` код 1 — нормальный ответ).
+  Ответы — в файлах `/opt/answers/…`, эталон для них — `ref(команда)` на копии кластера; строка решения `# vim: клавиши` —
+  ввод в открытый редактор. Сеанс — `D.session(цель, зерно)`: 8 заданий у команды с подкомандами, иначе 5, по кругу между
+  подкомандами; время — сумма × 1,25; проходной 80 %. В `lab.js` тренажёр — пробный экзамен с `exam.drill` (подпись
+  `exLabel`), список `#drills` с поиском, карточка `#drill:<цель>`, история — `dv:lab:drills`; кластер задания готовит
+  `D.prepare` (журнал пуст). `tools/kubectl.mjs` ставит ссылку «Тренажёр» в «Коротко» и под заголовок каждой подкоманды.
+  Проверка: `node --test tests/js/drills.test.js` (каждый шаблон на двух зёрнах: до решения не решено, после эталона —
+  решено, в том числе нужной командой; ссылки справочника), шаг тренажёра в `qa.mjs --only lab`.
 * **Проверка:** `node --test tests/js/lab.test.js`, затем `node tools/qa.mjs --only lab` (решает задачу через интерфейс,
   проверяет vim, Ctrl+R, пробный экзамен, заказ у подставного ИИ с отбраковкой, проверку ИИ / эмулятором, «Следующий шаг» и его историю).
 
@@ -252,6 +265,8 @@ makefile…) плюс `dockerfile` и `nginx` (подключает `boot.js`). 
   флаги таблиц есть в справке kubectl, внутренние ссылки и якоря целы, числа в карточках на главных. Новая версия kubectl:
   снимок справки → тест покажет новые команды, подкоманды и флаги → статьи → `CHECKED` → пересборка.
 * Пока только по-русски (как книги CKA/CKS); в `sitemap.xml` — оглавление и статьи.
+* У каждой статьи и подкоманды — тренажёр в эмуляторе (§3б «Тренажёры по командам kubectl»); новая команда или
+  подкоманда без шаблонов в `lab/engine/drills.js` — ошибка сборки `tools/kubectl.mjs`.
 
 ## 3г. ИИ-наставник (`assistant.js`, `markdown.js`, `css/assistant.css`)
 

@@ -24,6 +24,7 @@
         <tr><td>В справке kubectl</td><td><span lang="en">Manage the rollout of one or many resources.</span></td></tr>
         <tr><td>Группа</td><td><a href="../index.html#g-deploy">Развёртывание</a> <span class="kref-en" lang="en">Deploy Commands</span></td></tr>
         <tr><td>Подкоманды</td><td><span class="kref-subs"><a href="#sub-history"><code>history</code></a> <a href="#sub-pause"><code>pause</code></a> <a href="#sub-restart"><code>restart</code></a> <a href="#sub-resume"><code>resume</code></a> <a href="#sub-status"><code>status</code></a> <a href="#sub-undo"><code>undo</code></a></span></td></tr>
+        <tr><td>Тренажёр</td><td><a href="../../lab/index.html#drill:rollout">Тренажёр по <code>kubectl rollout</code></a> — 8 заданий в эмуляторе Kubernetes, как пробный экзамен: таймер, свой кластер у каждого задания, засчитывается только решение этой командой (18 видов заданий, включая подкоманды)</td></tr>
         <tr><td>Официальная справка</td><td><a href="https://kubernetes.io/docs/reference/kubectl/generated/kubectl_rollout/">kubernetes.io › kubectl rollout</a></td></tr>
         <tr><td>Проверено</td><td>kubectl v1.37.4 и настоящий кластер Kubernetes v1.37.0 (kind v0.33.0: lab-control-plane, lab-worker, lab-worker2; containerd 2.3, CNI kindnet, metrics-server v0.8.0), 12.12.2026</td></tr>
       </tbody>
@@ -46,30 +47,36 @@
     <h2>Подкоманды</h2>
 
     <h3 id="sub-status"><code>rollout status</code></h3>
+    <p class="kref-drill"><a href="../../lab/index.html#drill:rollout/status">Тренажёр: <code>kubectl rollout status</code></a> — 2 вида заданий в эмуляторе, как пробный экзамен</p>
     <p>Ждёт окончания выкладки и печатает ход. Код выхода 0 — выложено, иначе ошибка: так выкладку проверяют в скриптах и CI. <code>--timeout</code> — сколько ждать, <code>-w=false</code> — напечатать текущее состояние и выйти, <code>--revision</code> — следить за конкретной ревизией.</p>
     <pre><code class="language-bash">kubectl rollout status deployment/web --timeout=2m
 kubectl rollout status daemonset/kube-proxy -n kube-system</code></pre>
 
     <h3 id="sub-history"><code>rollout history</code></h3>
+    <p class="kref-drill"><a href="../../lab/index.html#drill:rollout/history">Тренажёр: <code>kubectl rollout history</code></a> — 2 вида заданий в эмуляторе, как пробный экзамен</p>
     <p>Ревизии и колонка <code>CHANGE-CAUSE</code> — значение аннотации <code>kubernetes.io/change-cause</code> шаблона в момент ревизии. <code>--revision=N</code> — шаблон пода этой ревизии.</p>
     <pre><code class="language-bash">kubectl rollout history deployment/web
 kubectl rollout history deployment/web --revision=2</code></pre>
 
     <h3 id="sub-undo"><code>rollout undo</code></h3>
+    <p class="kref-drill"><a href="../../lab/index.html#drill:rollout/undo">Тренажёр: <code>kubectl rollout undo</code></a> — 2 вида заданий в эмуляторе, как пробный экзамен</p>
     <p>Откат на предыдущую ревизию или на <code>--to-revision=N</code>. Поддерживает <code>--dry-run</code>.</p>
     <pre><code class="language-bash">kubectl rollout undo deployment/web
 kubectl rollout undo deployment/web --to-revision=1</code></pre>
 
     <h3 id="sub-restart"><code>rollout restart</code></h3>
+    <p class="kref-drill"><a href="../../lab/index.html#drill:rollout/restart">Тренажёр: <code>kubectl rollout restart</code></a> — 2 вида заданий в эмуляторе, как пробный экзамен</p>
     <p>Перезапуск всех подов по стратегии выкладки: kubectl пишет в шаблон аннотацию <code>kubectl.kubernetes.io/restartedAt</code> с текущим временем. Нужен, чтобы поды перечитали ConfigMap и Secret из переменных окружения или подтянули обновлённый образ с тем же тегом.</p>
     <pre><code class="language-bash">kubectl rollout restart deployment/web
 kubectl rollout restart deployment -n kube-system coredns</code></pre>
 
     <h3 id="sub-pause"><code>rollout pause</code></h3>
+    <p class="kref-drill"><a href="../../lab/index.html#drill:rollout/pause">Тренажёр: <code>kubectl rollout pause</code></a> — 2 вида заданий в эмуляторе, как пробный экзамен</p>
     <p>Только Deployment: изменения шаблона копятся, но новые поды не создаются. Удобно, чтобы собрать несколько правок в одну выкладку. <code>rollout undo</code> и <code>rollout restart</code> на паузе не работают.</p>
     <pre><code class="language-bash">kubectl rollout pause deployment/web</code></pre>
 
     <h3 id="sub-resume"><code>rollout resume</code></h3>
+    <p class="kref-drill"><a href="../../lab/index.html#drill:rollout/resume">Тренажёр: <code>kubectl rollout resume</code></a> — 2 вида заданий в эмуляторе, как пробный экзамен</p>
     <p>Снять паузу: все накопленные изменения выкладываются одной ревизией.</p>
     <pre><code class="language-bash">kubectl rollout resume deployment/web</code></pre>
   </section>

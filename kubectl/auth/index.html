@@ -24,6 +24,7 @@
         <tr><td>В справке kubectl</td><td><span lang="en">Inspect authorization.</span></td></tr>
         <tr><td>Группа</td><td><a href="../index.html#g-debug">Диагностика и отладка</a> <span class="kref-en" lang="en">Troubleshooting and Debugging Commands</span></td></tr>
         <tr><td>Подкоманды</td><td><span class="kref-subs"><a href="#sub-can-i"><code>can-i</code></a> <a href="#sub-reconcile"><code>reconcile</code></a> <a href="#sub-whoami"><code>whoami</code></a></span></td></tr>
+        <tr><td>Тренажёр</td><td><a href="../../lab/index.html#drill:auth">Тренажёр по <code>kubectl auth</code></a> — 8 заданий в эмуляторе Kubernetes, как пробный экзамен: таймер, свой кластер у каждого задания, засчитывается только решение этой командой (9 видов заданий, включая подкоманды)</td></tr>
         <tr><td>Официальная справка</td><td><a href="https://kubernetes.io/docs/reference/kubectl/generated/kubectl_auth/">kubernetes.io › kubectl auth</a></td></tr>
         <tr><td>Проверено</td><td>kubectl v1.37.4 и настоящий кластер Kubernetes v1.37.0 (kind v0.33.0: lab-control-plane, lab-worker, lab-worker2; containerd 2.3, CNI kindnet, metrics-server v0.8.0), 12.12.2026</td></tr>
       </tbody>
@@ -45,10 +46,13 @@
   <section id="subcommands">
     <h2>Подкоманды</h2>
     <h3 id="sub-can-i"><code>auth can-i</code></h3>
+    <p class="kref-drill"><a href="../../lab/index.html#drill:auth/can-i">Тренажёр: <code>kubectl auth can-i</code></a> — 2 вида заданий в эмуляторе, как пробный экзамен</p>
     <p><code>kubectl auth can-i ГЛАГОЛ РЕСУРС[/ИМЯ]</code> → <code>yes</code> или <code>no</code> (код выхода 0 или 1). Глаголы — как в RBAC: <code>get</code>, <code>list</code>, <code>watch</code>, <code>create</code>, <code>update</code>, <code>patch</code>, <code>delete</code>, <code>deletecollection</code>, а также <code>use</code>, <code>bind</code>, <code>escalate</code>, <code>impersonate</code>. Подресурсы — через <code>/</code> (<code>pods/exec</code>) или <code>--subresource</code>. Нересурсные адреса API — путём: <code>get /healthz</code>. <code>--list</code> перечисляет все права субъекта в namespace.</p>
     <h3 id="sub-reconcile"><code>auth reconcile</code></h3>
+    <p class="kref-drill"><a href="../../lab/index.html#drill:auth/reconcile">Тренажёр: <code>kubectl auth reconcile</code></a> — 2 вида заданий в эмуляторе, как пробный экзамен</p>
     <p>Применяет манифесты Role, ClusterRole, RoleBinding и ClusterRoleBinding <em>бережно</em>: создаёт недостающие объекты, добавляет недостающие правила и субъекты, но по умолчанию ничего не убирает. Удаление лишнего — только явно, флагами <code>--remove-extra-permissions</code> и <code>--remove-extra-subjects</code>. Так обновляют RBAC в системах, где роли дополняют разные команды.</p>
     <h3 id="sub-whoami"><code>auth whoami</code></h3>
+    <p class="kref-drill"><a href="../../lab/index.html#drill:auth/whoami">Тренажёр: <code>kubectl auth whoami</code></a> — 2 вида заданий в эмуляторе, как пробный экзамен</p>
     <p>Показывает, кем вас видит API-сервер: имя, группы и дополнительные атрибуты (объект <code>SelfSubjectReview</code>). Полезно, когда непонятно, какие учётные данные в kubeconfig реально используются.</p>
   </section>
 

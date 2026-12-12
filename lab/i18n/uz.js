@@ -353,7 +353,6 @@
     "Экзамен от ИИ готов — откройте «Пробный экзамен»": "AI imtihoni tayyor — «Sinov imtihoni»ni oching",
     "Экзамен от ИИ: готово": "AI imtihoni: tayyor",
     "Пробный экзамен ": "Sinov imtihoni ",
-    " от ИИ": " AI dan",
     " · вопрос ": " · savol ",
     " · свой кластер\n": " · o‘z klasteri\n",
     "Осталось времени": "Qolgan vaqt",

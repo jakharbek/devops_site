@@ -92,6 +92,10 @@
     }
   }
 
+  // группы — как в kubectl --help и в справочнике kubectl/; названия статей — tools/kubectl/inventory.mjs
+  const GROUPS = [["Основные: создание объектов", ["create", "expose", "run", "set"]], ["Основные: чтение и правка", ["explain", "get", "edit", "delete"]], ["Развёртывание", ["rollout", "scale", "autoscale"]], ["Управление кластером", ["certificate", "cluster-info", "top", "cordon", "uncordon", "drain", "taint"]], ["Диагностика и отладка", ["describe", "logs", "attach", "exec", "port-forward", "proxy", "cp", "auth", "debug", "events"]], ["Декларативная работа", ["diff", "apply", "patch", "replace", "wait", "kustomize"]], ["Метки, аннотации, оболочка", ["label", "annotate", "completion"]], ["Прочие: API, конфигурация, плагины", ["api-resources", "api-versions", "config", "kuberc", "plugin", "version"]], ["Глобальные флаги", ["options"]]];
+  const TITLES = {"create": "Создать объект из файла или одной командой", "expose": "Опубликовать под или Deployment как Service", "run": "Запустить под с образом", "set": "Изменить отдельные поля объекта", "explain": "Описание полей ресурса", "get": "Показать объекты", "edit": "Править объект в редакторе", "delete": "Удалить объекты", "rollout": "Управлять выкладкой", "scale": "Изменить число реплик", "autoscale": "Создать HorizontalPodAutoscaler", "certificate": "Одобрить или отклонить CSR", "cluster-info": "Адреса кластера и дамп состояния", "top": "Потребление CPU и памяти", "cordon": "Запретить размещение на узле", "uncordon": "Разрешить размещение на узле", "drain": "Освободить узел перед обслуживанием", "taint": "Taints узлов", "describe": "Подробно об объекте и его событиях", "logs": "Логи контейнера", "attach": "Подключиться к работающему контейнеру", "exec": "Выполнить команду в контейнере", "port-forward": "Пробросить порт к поду", "proxy": "Прокси к API-серверу", "cp": "Копировать файлы в контейнер и из него", "auth": "Проверить права", "debug": "Отладочные контейнеры и копии подов", "events": "События кластера", "diff": "Сравнить манифест с кластером", "apply": "Декларативно применить манифесты", "patch": "Точечно изменить поля", "replace": "Заменить объект целиком", "wait": "Дождаться состояния", "kustomize": "Собрать Kustomize", "label": "Метки объектов", "annotate": "Аннотации объектов", "completion": "Автодополнение в оболочке", "api-resources": "Типы ресурсов API", "api-versions": "Версии групп API", "config": "Kubeconfig: кластеры, пользователи, контексты", "kuberc": "Личные настройки kubectl (kuberc)", "plugin": "Плагины kubectl", "version": "Версии клиента и сервера", "options": "Глобальные флаги"};
+
   /* ------------------------------ журнал kubectl: «решено нужной командой» ------------------------------ */
   const ALIAS = { deploy: 'deployment', cj: 'cronjob', cm: 'configmap', ns: 'namespace', ing: 'ingress', resourcequota: 'quota', pc: 'priorityclass', pdb: 'poddisruptionbudget', sa: 'serviceaccount', svc: 'service', use: 'use-context', nodes: 'node', no: 'node', pods: 'pod', po: 'pod' };
   // команды, у которых ненулевой код — нормальный ответ (diff: есть отличия; can-i: «no»)
@@ -3761,13 +3765,10 @@
   function pool(id) {
     const t = BY[id];
     if (!t) return [];
-    const out = (TPL[id] || []).map((fn, k) => ({ target: id, k }));
-    for (const s of t.subs) {
-      const st = BY[s];
-      out.push(...(TPL[s] || []).map((fn, k) => ({ target: s, k })));
-      for (const s2 of st.subs) out.push(...(TPL[s2] || []).map((fn, k) => ({ target: s2, k })));
-    }
-    return out;
+    // сама цель, её подкоманды и их подкоманды (create → secret → secret-tls), каждая один раз
+    const ids = [id];
+    for (const s of t.subs) for (const x of [s, ...BY[s].subs]) if (!ids.includes(x)) ids.push(x);
+    return ids.flatMap((x) => (TPL[x] || []).map((fn, k) => ({ target: x, k })));
   }
   function task(id) {
     if (CACHE.has(id)) return CACHE.get(id);
@@ -3866,8 +3867,15 @@
     return log;
   }
 
+  /** Адрес в справочнике kubectl/ (от корня сайта): статья команды, для подкоманды — её раздел #sub-…. */
+  const article = (id) => {
+    const t = BY[id];
+    if (!t) return null;
+    const top = t.parent ? (BY[t.parent].parent || t.parent) : id;
+    return 'kubectl/' + top + '/index.html' + (t.parent ? '#sub-' + id.slice(top.length + 1) : '');
+  };
   /** Подписи целей для интерфейса: «kubectl create deployment». */
   const label = (id) => (BY[id] ? 'kubectl ' + BY[id].path : id);
 
-  K.drills = { TARGETS, BY, TPL, pool, task, session, prepare, solve, used, label, PASS };
+  K.drills = { TARGETS, BY, TPL, GROUPS, TITLES, pool, task, session, prepare, solve, used, label, article, PASS };
 })(typeof window !== 'undefined' ? window : globalThis);

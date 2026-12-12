@@ -24,6 +24,7 @@
         <tr><td>В справке kubectl</td><td><span lang="en">Modify certificate resources.</span></td></tr>
         <tr><td>Группа</td><td><a href="../index.html#g-cluster">Управление кластером</a> <span class="kref-en" lang="en">Cluster Management Commands</span></td></tr>
         <tr><td>Подкоманды</td><td><span class="kref-subs"><a href="#sub-approve"><code>approve</code></a> <a href="#sub-deny"><code>deny</code></a></span></td></tr>
+        <tr><td>Тренажёр</td><td><a href="../../lab/index.html#drill:certificate">Тренажёр по <code>kubectl certificate</code></a> — 8 заданий в эмуляторе Kubernetes, как пробный экзамен: таймер, свой кластер у каждого задания, засчитывается только решение этой командой (6 видов заданий, включая подкоманды)</td></tr>
         <tr><td>Официальная справка</td><td><a href="https://kubernetes.io/docs/reference/kubectl/generated/kubectl_certificate/">kubernetes.io › kubectl certificate</a></td></tr>
         <tr><td>Проверено</td><td>kubectl v1.37.4 и настоящий кластер Kubernetes v1.37.0 (kind v0.33.0: lab-control-plane, lab-worker, lab-worker2; containerd 2.3, CNI kindnet, metrics-server v0.8.0), 12.12.2026</td></tr>
       </tbody>
@@ -50,10 +51,12 @@
   <section id="subcommands">
     <h2>Подкоманды</h2>
     <h3 id="sub-approve"><code>certificate approve</code></h3>
+    <p class="kref-drill"><a href="../../lab/index.html#drill:certificate/approve">Тренажёр: <code>kubectl certificate approve</code></a> — 2 вида заданий в эмуляторе, как пробный экзамен</p>
     <p>Одобрить один или несколько CSR (по имени, из файла <code>-f</code>). <code>--force</code> — обновить даже уже решённый запрос.</p>
     <pre><code class="language-bash">kubectl certificate approve jane
 kubectl get csr -o name | xargs kubectl certificate approve   # одобрить все — только если вы понимаете, что одобряете</code></pre>
     <h3 id="sub-deny"><code>certificate deny</code></h3>
+    <p class="kref-drill"><a href="../../lab/index.html#drill:certificate/deny">Тренажёр: <code>kubectl certificate deny</code></a> — 2 вида заданий в эмуляторе, как пробный экзамен</p>
     <p>Отклонить запрос: сертификат выпущен не будет. Решение окончательное — уже одобренный CSR без <code>--force</code> отклонить нельзя, и наоборот.</p>
     <pre><code class="language-bash">kubectl certificate deny bob</code></pre>
   </section>
