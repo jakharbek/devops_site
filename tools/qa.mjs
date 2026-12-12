@@ -311,7 +311,54 @@ for (const pg of pages) {
             await page.click('.lab-card > .lab-actions button:nth-child(2)'); // «К тренажёру» закрывает итог
             if (!/kubectl scale/.test(await page.textContent('.lab-card h1'))) report(pg, theme, width, 'эмулятор: «К тренажёру» не открыл карточку тренажёра');
             if (!(await page.$('.lab-exhist li'))) report(pg, theme, width, 'эмулятор: в карточке тренажёра нет попытки');
-            await page.evaluate(() => { localStorage.removeItem('dv:lab:drills'); DV.app.openTask(null); });
+            // задания тренажёра от ИИ (подставной наставник): одно верное, одно решается не той командой →
+            // отбраковка после исправления, пустые места — встроенные; набор проходится как тренажёр
+            await page.evaluate(() => {
+              localStorage.removeItem('dv:lab:drillai');
+              window.__qaDrillMsgs = [];
+              const good = { title: 'QA: четыре реплики', level: 1, minutes: 3, topic: '--replicas', story: 'В namespace `web` есть Deployment `api`. Сделайте **4** реплики.', setup: ['kubectl create namespace web', 'kubectl -n web create deployment api --image=nginx:1.27'], checks: [{ text: '4 реплики', cmd: "kubectl -n web get deploy api -o jsonpath='{.spec.replicas}'", op: 'equals', value: '4' }], hints: ['Флаг `--replicas`.'], solution: ['kubectl -n web scale deployment api --replicas=4'], explain: '`kubectl scale` меняет `spec.replicas`.' };
+              const wrong = Object.assign({}, good, { title: 'QA: не той командой', solution: ['kubectl -n web patch deployment api -p \'{"spec":{"replicas":4}}\''] });
+              DV.assistant.ping = async () => ({ online: true });
+              DV.assistant.complete = async (msgs) => {
+                window.__qaDrillMsgs.push(msgs);
+                return JSON.stringify({ tasks: /эмулятор его не принял/.test(msgs[1].content) ? [wrong] : [good, wrong] });
+              };
+              DV.app.openTask('__drill:scale');
+            });
+            if (mobile) await page.click('.lab-switch [data-v="task"]');
+            if (!(await page.$('.lab-dai'))) report(pg, theme, width, 'эмулятор: в карточке тренажёра нет заказа заданий у ИИ');
+            await page.locator('.lab-dai .lab-seg').nth(0).locator('button', { hasText: /^3$/ }).click();
+            await page.locator('.lab-dai .lab-seg').nth(1).locator('button').first().click();
+            await page.click('.lab-dai > .lab-actions .b1');
+            if (!(await page.waitForSelector('.lab-dset', { timeout: 15000 }).catch(() => null))) report(pg, theme, width, 'эмулятор: набор заданий от ИИ не появился: ' + (await page.textContent('.lab-dai .lab-omsg').catch(() => '')));
+            else {
+              const info = await page.evaluate(() => ({ rows: document.querySelectorAll('.lab-dset .lab-task').length, calls: window.__qaDrillMsgs.length, ref: /СПРАВКА kubectl v1\.\d+/.test(window.__qaDrillMsgs[0][0].content), ok: !!document.querySelector('.lab-dai .lab-omsg-box.ok'), set: JSON.parse(localStorage.getItem('dv:lab:drillai') || '[]')[0] }));
+              if (info.rows !== 3) report(pg, theme, width, 'эмулятор: в наборе от ИИ ' + info.rows + ' заданий вместо 3 (1 от ИИ + 2 встроенных)');
+              if (info.calls !== 2) report(pg, theme, width, 'эмулятор: запросов к ИИ ' + info.calls + ' вместо 2 (заказ и исправление)');
+              if (!info.ref) report(pg, theme, width, 'эмулятор: в промпте нет справки kubectl (kref.js не подгрузился)');
+              if (!info.ok || !info.set || info.set.items.length !== 1 || info.set.fill.length !== 2) report(pg, theme, width, 'эмулятор: набор от ИИ сохранён неверно');
+              await cyr('набор от ИИ');
+              if (shots) await page.screenshot({ path: path.join(shots, pg.id + '-drillai-' + theme + '-' + width + '.png'), fullPage: !mobile });
+              await page.click('.lab-dset .lab-actions .b1');
+              if ((await page.locator('.lab-exnav button').count()) !== 3) report(pg, theme, width, 'эмулятор: в тренажёре из набора ИИ не 3 задания');
+              if (!/задания от ИИ/.test(await page.textContent('.lab-exam .kicker'))) report(pg, theme, width, 'эмулятор: нет подписи «задания от ИИ»');
+              for (const line of ['kubectl -n web scale deployment api --replicas=4']) {
+                await page.fill('.term-in', line);
+                await page.press('.term-in', 'Enter');
+              }
+              await page.evaluate(() => DV.app.examFinish());
+              if (mobile) await page.click('.lab-switch [data-v="task"]');
+              const res = await page.evaluate(() => DV.app.exam.finished.per[DV.app.exam.ids[0]]);
+              if (res !== 100) report(pg, theme, width, 'эмулятор: задание от ИИ, решённое командой scale, получило ' + res + ' %');
+              const h = await page.evaluate(() => JSON.parse(localStorage.getItem('dv:lab:drills') || '[]').pop());
+              if (!h || !h.set) report(pg, theme, width, 'эмулятор: попытка набора от ИИ не отмечена в истории');
+              await page.click('.lab-card > .lab-actions button:nth-child(2)');
+              if (!(await page.$('.lab-dset'))) report(pg, theme, width, 'эмулятор: после тренажёра в карточке нет набора от ИИ');
+              // задание набора по одному: подсказки, решение и «Проверить», как у обычной задачи
+              await page.evaluate(() => DV.app.openTask(JSON.parse(localStorage.getItem('dv:lab:drillai'))[0].items[0].id));
+              if (!/задание от ИИ/.test(await page.textContent('.lab-card .lab-meta'))) report(pg, theme, width, 'эмулятор: задание от ИИ открылось без подписи тренажёра');
+            }
+            await page.evaluate(() => { localStorage.removeItem('dv:lab:drills'); localStorage.removeItem('dv:lab:drillai'); localStorage.removeItem('dv:lab:exam'); DV.app.openTask(null); });
           } else if (await page.evaluate(() => !!document.querySelector('[data-drill]'))) report(pg, theme, width, 'эмулятор: тренажёры kubectl показаны не на русском');
           // заказ задач у ИИ (подставной наставник): прогон в эмуляторе, отбраковка, проверка решения ИИ
           await page.evaluate(() => {

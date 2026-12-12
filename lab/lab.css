@@ -533,3 +533,9 @@
 .lab-task.lab-dsub b code { font-size: 13px; color: var(--fg2, var(--fg)); }
 .lab-card h1 code { font-family: var(--mono, 'JetBrains Mono', monospace); font-size: .82em; background: none; padding: 0; }
 .lab-card > .lab-meta + .lab-story { margin-top: 12px; }
+
+/* Задания тренажёра от ИИ (карточка тренажёра по команде kubectl) */
+.lab-dsets { display: grid; gap: 4px; }
+.lab-dset .lab-dset-meta { margin: 6px 0 0; font-size: 13px; color: var(--fg2); }
+.lab-dset .lab-tasks { margin-top: 8px; }
+.lab-dset .lab-actions { margin-top: 10px; }

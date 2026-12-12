@@ -243,8 +243,25 @@ ${sections}`;
 }
 
 /* ------------------------------------ сборка ------------------------------------- */
+/**
+ * lab/engine/kref.js — справка kubectl для заказа тренажёров у ИИ: по каждой цели тренажёра
+ * (команда или подкоманда) — описание, синтаксис и флаги из снимка справки. Эмулятор
+ * подгружает файл по требованию, когда ученик заказывает задания у ИИ.
+ */
+export function kref() {
+  const node = (p) => p.split(' ').reduce((n, w, i) => (i ? n && n.subs && n.subs[w] : HELP.commands[w]), null);
+  const data = {};
+  for (const t of DRILLS.TARGETS) {
+    const n = node(t.path);
+    if (!n) throw new Error('нет справки для kubectl ' + t.path);
+    data[t.path] = { short: n.short || '', usage: n.usage || [], flags: n.flags || [] };
+  }
+  return '/* Создаётся tools/kubectl.mjs из tools/kubectl/help.json (kubectl ' + HELP.kubectl + '). Не править руками. */\n' +
+    "(function (root) {\n  'use strict';\n  const K = (root.DV = root.DV || {}).k8s || (root.DV.k8s = {});\n  K.kref = { version: " + JSON.stringify(HELP.kubectl) + ', commands: ' + JSON.stringify(data) + " };\n})(typeof window !== 'undefined' ? window : globalThis);\n";
+}
+
 export function pages() {
-  const out = { 'kubectl/index.html': index() };
+  const out = { 'kubectl/index.html': index(), 'lab/engine/kref.js': kref() };
   ARTICLES.forEach((a, i) => (out['kubectl/' + a.id + '/index.html'] = article(a, i)));
   return out;
 }
