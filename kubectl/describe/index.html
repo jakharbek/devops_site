@@ -1,0 +1,202 @@
+<!doctype html>
+<!-- Страницу собирает tools/kubectl.mjs из tools/kubectl/ — не правьте её руками. -->
+<html lang="ru" data-kubectl="describe">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>kubectl describe · Команды kubectl — DevOps по косточкам</title>
+  <meta name="description" content="kubectl describe: Первая команда диагностики: состояние, условия, события и связанные объекты в одном выводе. Синтаксис, флаги, примеры с настоящим выводом, частые ошибки.">
+  <link rel="icon" href="../../assets/img/favicon.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600&family=STIX+Two+Text:ital,wght@0,400;0,500;1,400&family=JetBrains+Mono:wght@400&display=swap">
+  <link rel="stylesheet" href="../../assets/css/site.css">
+  <script src="../../assets/js/boot.js" data-root="../../" data-page="doc"></script>
+  <script type="application/json" id="dv-doc">{"up":{"href":"kubectl/index.html","text":"Команды kubectl"},"kicker":"Статья 20 из 45 · Диагностика и отладка","title":"kubectl describe","subtitle":"Первая команда диагностики: состояние, условия, события и связанные объекты в одном выводе","nav":{"prev":{"href":"kubectl/taint/index.html","n":"19","title":"kubectl taint"},"next":{"href":"kubectl/logs/index.html","n":"21","title":"kubectl logs"},"label":"Соседние статьи"}}</script>
+</head>
+<body>
+<main class="lesson kref">
+  <section class="unnumbered" id="about">
+    <h2>Коротко</h2>
+    <div class="table-wrap"><table class="data kref-facts">
+      <tbody>
+        <tr><td>Что делает</td><td>Подробно об объекте и его событиях</td></tr>
+        <tr><td>В справке kubectl</td><td><span lang="en">Show details of a specific resource or group of resources.</span></td></tr>
+        <tr><td>Группа</td><td><a href="../index.html#g-debug">Диагностика и отладка</a> <span class="kref-en" lang="en">Troubleshooting and Debugging Commands</span></td></tr>
+        <tr><td>Официальная справка</td><td><a href="https://kubernetes.io/docs/reference/kubectl/generated/kubectl_describe/">kubernetes.io › kubectl describe</a></td></tr>
+        <tr><td>Проверено</td><td>kubectl v1.37.4 и настоящий кластер Kubernetes v1.37.0 (kind v0.33.0: lab-control-plane, lab-worker, lab-worker2; containerd 2.3, CNI kindnet, metrics-server v0.8.0), 12.12.2026</td></tr>
+      </tbody>
+    </table></div>
+    <pre data-title="Синтаксис"><code class="language-plaintext">kubectl describe (-f FILENAME | TYPE [NAME_PREFIX | -l label] | TYPE/NAME) [options]</code></pre>
+  </section>
+
+<section id="why">
+    <h2>Зачем</h2>
+    <p class="lead"><code>kubectl describe</code> показывает объект глазами человека: важные поля, состояние, связанные объекты и — главное — последние события. Если под не запускается, первой командой почти всегда идёт <code>describe pod</code>: причина обычно написана в разделе <code>Events</code>.</p>
+  </section>
+
+  <section id="how">
+    <h2>Как работает</h2>
+    <p>Для каждого известного типа в kubectl есть свой «описатель»: он читает объект, подтягивает связанное (для Deployment — ReplicaSet, для узла — поды на нём и сумму их requests, для сервиса — Endpoints) и события, где этот объект указан в <code>involvedObject</code>. Для типов без своего описателя (например, ресурсов CRD) печатаются все поля в общем виде.</p>
+    <p>В отличие от <a href="../get/index.html"><code>get -o yaml</code></a>, describe не годится для обработки скриптом и для правки: формат может меняться между версиями. Для машин — <code>get -o json</code> или <code>jsonpath</code>.</p>
+  </section>
+
+  <section id="flags">
+    <h2>Флаги</h2>
+    <div class="table-wrap"><table class="data flags">
+      <thead><tr><th>Флаг</th><th>Что делает</th></tr></thead>
+      <tbody>
+        <tr><td><code>-l</code>, <code>--selector</code></td><td>Описать все объекты с метками.</td></tr>
+        <tr><td><code>-A</code>, <code>--all-namespaces</code></td><td>Во всех namespace.</td></tr>
+        <tr><td><code>--show-events</code></td><td>Показывать события (по умолчанию <code>true</code>).</td></tr>
+        <tr><td><code>-f</code>, <code>-k</code>, <code>-R</code></td><td>Описать объекты из файлов или Kustomize.</td></tr>
+        <tr><td><code>--chunk-size</code></td><td>Получать списки порциями (по умолчанию 500).</td></tr>
+      </tbody>
+    </table></div>
+    <p>Имя можно не дописывать: <code>kubectl describe pod web</code> опишет все поды, чьи имена начинаются с <code>web</code>.</p>
+  </section>
+
+  <section id="examples">
+    <h2>Примеры</h2>
+    <p>Под не стартует — образа с таким тегом нет. Разделы сверху вниз: где и когда запущен, контейнеры и их состояние, условия, тома, QoS, допуски и события. Самое длинное сообщение события сокращено:</p>
+    <pre class="console"><code>$ kubectl describe pod broken
+Name:             broken
+Namespace:        default
+Priority:         0
+Service Account:  default
+Node:             lab-worker/172.18.0.2
+Start Time:       Sat, 12 Dec 2026 10:12:13 +0000
+Labels:           run=broken
+Annotations:      &lt;none&gt;
+Status:           Pending
+IP:               10.244.1.65
+IPs:
+  IP:  10.244.1.65
+Containers:
+  broken:
+    Container ID:   
+    Image:          nginx:1.99-nope
+    Image ID:       
+    Port:           &lt;none&gt;
+    Host Port:      &lt;none&gt;
+    State:          Waiting
+      Reason:       ImagePullBackOff
+    Ready:          False
+    Restart Count:  0
+    Environment:    &lt;none&gt;
+    Mounts:
+      /var/run/secrets/kubernetes.io/serviceaccount from kube-api-access-zd69w (ro)
+Conditions:
+  Type                        Status
+  PodReadyToStartContainers   True 
+  Initialized                 True 
+  Ready                       False 
+  ContainersReady             False 
+  PodScheduled                True 
+Volumes:
+  kube-api-access-zd69w:
+    Type:                    Projected (a volume that contains injected data from multiple sources)
+    TokenExpirationSeconds:  3607
+    ConfigMapName:           kube-root-ca.crt
+    Optional:                false
+    DownwardAPI:             true
+QoS Class:                   BestEffort
+Node-Selectors:              &lt;none&gt;
+Tolerations:                 node.kubernetes.io/not-ready:NoExecute op=Exists for 300s
+                             node.kubernetes.io/unreachable:NoExecute op=Exists for 300s
+Events:
+  Type     Reason     Age                From               Message
+  ----     ------     ----               ----               -------
+  Normal   Scheduled  42s                default-scheduler  Successfully assigned default/broken to lab-worker
+  Normal   BackOff    18s (x2 over 41s)  kubelet            spec.containers{broken}: Back-off pulling image "nginx:1.99-nope"
+  Warning  Failed     18s (x2 over 41s)  kubelet            spec.containers{broken}: Error: ImagePullBackOff
+  Normal   Pulling    7s (x3 over 41s)   kubelet            spec.containers{broken}: Pulling image "nginx:1.99-nope"
+  Warning  Failed     6s (x3 over 41s)   kubelet            spec.containers{broken}: Failed to pull image "nginx:1.99-nope": failed to pull and unpack image "docker.io/library/nginx:1.99-nope": …
+  Warning  Failed     6s (x3 over 41s)   kubelet            spec.containers{broken}: Error: ErrImagePull</code></pre>
+    <p>Контейнер падает: <code>State</code> — текущий запуск, <code>Last State</code> — предыдущий, код выхода и число перезапусков. Что именно он написал перед падением — в <a href="../logs/index.html"><code>logs</code></a>:</p>
+    <pre class="console"><code>$ kubectl describe pod crash | sed -n '/State:/,/Restart Count/p'
+    State:          Terminated
+      Reason:       Error
+      Exit Code:    1
+      Started:      Sat, 12 Dec 2026 10:12:54 +0000
+      Finished:     Sat, 12 Dec 2026 10:12:54 +0000
+    Last State:     Terminated
+      Reason:       Error
+      Exit Code:    1
+      Started:      Sat, 12 Dec 2026 10:12:28 +0000
+      Finished:     Sat, 12 Dec 2026 10:12:28 +0000
+    Ready:          False
+    Restart Count:  3</code></pre>
+    <p>Deployment: реплики, стратегия, шаблон пода; ниже (здесь не показано) — условия и ReplicaSet:</p>
+    <pre class="console"><code>$ kubectl describe deploy web | head -25
+Name:                   web
+Namespace:              default
+CreationTimestamp:      Sat, 12 Dec 2026 10:12:13 +0000
+Labels:                 app=web
+Annotations:            deployment.kubernetes.io/revision: 1
+Selector:               app=web
+Replicas:               2 desired | 2 updated | 2 total | 2 available | 0 unavailable
+StrategyType:           RollingUpdate
+MinReadySeconds:        0
+RollingUpdateStrategy:  25% max unavailable, 25% max surge
+Pod Template:
+  Labels:  app=web
+  Containers:
+   nginx:
+    Image:         nginx:1.27
+    Port:          &lt;none&gt;
+    Host Port:     &lt;none&gt;
+    Environment:   &lt;none&gt;
+    Mounts:        &lt;none&gt;
+  Volumes:         &lt;none&gt;
+  Node-Selectors:  &lt;none&gt;
+  Tolerations:     &lt;none&gt;
+Conditions:
+  Type           Status  Reason
+  ----           ------  ------</code></pre>
+    <p>Узел: сколько ресурсов уже заказано подами — то, на что смотрит планировщик:</p>
+    <pre class="console"><code>$ kubectl describe node lab-worker | sed -n '/Allocated resources/,/Events/p'
+Allocated resources:
+  (Total limits may be over 100 percent, i.e., overcommitted.)
+  Resource           Requests   Limits
+  --------           --------   ------
+  cpu                100m (2%)  0 (0%)
+  memory             50Mi (0%)  0 (0%)
+  ephemeral-storage  0 (0%)     0 (0%)
+  hugepages-1Gi      0 (0%)     0 (0%)
+  hugepages-2Mi      0 (0%)     0 (0%)
+Events:</code></pre>
+    <p>По меткам и без событий:</p>
+    <pre class="console"><code>$ kubectl describe pods -l app=demo --show-events=false | head -5
+Name:             app
+Namespace:        default
+Priority:         0
+Service Account:  default
+Node:             lab-worker/172.18.0.2</code></pre>
+  </section>
+
+  <section id="pitfalls">
+    <h2>Частые ошибки</h2>
+    <div class="env warn" data-label="События живут час"><p>По умолчанию API-сервер хранит события 1 час (<code>--event-ttl</code>). Если под упал вчера, <code>Events: &lt;none&gt;</code> не значит, что всё в порядке, — смотрите <code>Last State</code>, журналы и мониторинг.</p></div>
+    <div class="env note" data-label="Pending без событий kubelet"><p>Если в событиях есть только <code>FailedScheduling</code>, под ещё не попал на узел: причина в планировании (ресурсы, taints, affinity, PVC). Если есть <code>Scheduled</code>, но дальше ошибки kubelet — проблема на узле: образ, тома, секреты, пробы.</p></div>
+    <div class="env note" data-label="describe не для скриптов"><p>Вытаскивать значения из describe через <code>grep</code> удобно глазами, но ненадёжно в скриптах. Для них — <code>kubectl get … -o jsonpath='{…}'</code>.</p></div>
+  </section>
+
+  <section id="exam">
+    <h2>На экзамене</h2>
+    <div class="env tip"><p>Порядок разбора сломанного пода: <code>k get pod</code> (статус) → <code>k describe pod</code> (Events, State, Last State) → <a href="../logs/index.html"><code>k logs</code></a> (и <code>--previous</code>) → <a href="../events/index.html"><code>k events</code></a> по namespace. Почти каждая задача «почини» в CKA решается после этих четырёх шагов.</p></div>
+  </section>
+
+  <section class="unnumbered" id="related">
+    <h2>Связанные команды</h2>
+    <ul class="kref-rel">
+      <li><a href="../get/index.html"><code>kubectl get</code></a> — показать объекты</li>
+      <li><a href="../events/index.html"><code>kubectl events</code></a> — события кластера</li>
+      <li><a href="../logs/index.html"><code>kubectl logs</code></a> — логи контейнера</li>
+      <li><a href="../debug/index.html"><code>kubectl debug</code></a> — отладочные контейнеры и копии подов</li>
+    </ul>
+    <p class="kref-back"><a href="../index.html">Все команды kubectl</a> · <a href="../cheatsheet/index.html">Шпаргалка</a></p>
+  </section>
+</main>
+</body>
+</html>

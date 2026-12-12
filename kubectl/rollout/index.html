@@ -1,0 +1,228 @@
+<!doctype html>
+<!-- Страницу собирает tools/kubectl.mjs из tools/kubectl/ — не правьте её руками. -->
+<html lang="ru" data-kubectl="rollout">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>kubectl rollout · Команды kubectl — DevOps по косточкам</title>
+  <meta name="description" content="kubectl rollout: Статус, история, откат, перезапуск, пауза и продолжение выкладки Deployment, DaemonSet и StatefulSet. Синтаксис, флаги, примеры с настоящим выводом, частые ошибки.">
+  <link rel="icon" href="../../assets/img/favicon.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600&family=STIX+Two+Text:ital,wght@0,400;0,500;1,400&family=JetBrains+Mono:wght@400&display=swap">
+  <link rel="stylesheet" href="../../assets/css/site.css">
+  <script src="../../assets/js/boot.js" data-root="../../" data-page="doc"></script>
+  <script type="application/json" id="dv-doc">{"up":{"href":"kubectl/index.html","text":"Команды kubectl"},"kicker":"Статья 10 из 45 · Развёртывание","title":"kubectl rollout","subtitle":"Статус, история, откат, перезапуск, пауза и продолжение выкладки Deployment, DaemonSet и StatefulSet","nav":{"prev":{"href":"kubectl/delete/index.html","n":"9","title":"kubectl delete"},"next":{"href":"kubectl/scale/index.html","n":"11","title":"kubectl scale"},"label":"Соседние статьи"}}</script>
+</head>
+<body>
+<main class="lesson kref">
+  <section class="unnumbered" id="about">
+    <h2>Коротко</h2>
+    <div class="table-wrap"><table class="data kref-facts">
+      <tbody>
+        <tr><td>Что делает</td><td>Управлять выкладкой</td></tr>
+        <tr><td>В справке kubectl</td><td><span lang="en">Manage the rollout of one or many resources.</span></td></tr>
+        <tr><td>Группа</td><td><a href="../index.html#g-deploy">Развёртывание</a> <span class="kref-en" lang="en">Deploy Commands</span></td></tr>
+        <tr><td>Подкоманды</td><td><span class="kref-subs"><a href="#sub-history"><code>history</code></a> <a href="#sub-pause"><code>pause</code></a> <a href="#sub-restart"><code>restart</code></a> <a href="#sub-resume"><code>resume</code></a> <a href="#sub-status"><code>status</code></a> <a href="#sub-undo"><code>undo</code></a></span></td></tr>
+        <tr><td>Официальная справка</td><td><a href="https://kubernetes.io/docs/reference/kubectl/generated/kubectl_rollout/">kubernetes.io › kubectl rollout</a></td></tr>
+        <tr><td>Проверено</td><td>kubectl v1.37.4 и настоящий кластер Kubernetes v1.37.0 (kind v0.33.0: lab-control-plane, lab-worker, lab-worker2; containerd 2.3, CNI kindnet, metrics-server v0.8.0), 12.12.2026</td></tr>
+      </tbody>
+    </table></div>
+    <pre data-title="Синтаксис"><code class="language-plaintext">kubectl rollout SUBCOMMAND [options]</code></pre>
+  </section>
+
+<section id="why">
+    <h2>Зачем</h2>
+    <p class="lead"><code>kubectl rollout</code> управляет выкладкой (rollout) — заменой подов при изменении шаблона у Deployment, DaemonSet и StatefulSet: дождаться окончания, посмотреть историю, откатить, перезапустить поды без изменений в манифесте, приостановить и продолжить.</p>
+  </section>
+
+  <section id="how">
+    <h2>Как работает</h2>
+    <p>Выкладку запускает любое изменение <code>spec.template</code>. Deployment создаёт новый ReplicaSet (его имя — имя Deployment и хеш шаблона, метка <code>pod-template-hash</code>) и по стратегии <code>RollingUpdate</code> постепенно увеличивает его, уменьшая старый: не больше <code>maxSurge</code> лишних подов и не больше <code>maxUnavailable</code> недоступных (по умолчанию 25&nbsp;% и 25&nbsp;%). Старые ReplicaSet с нулём реплик остаются — это и есть история, их число ограничено <code>revisionHistoryLimit</code> (по умолчанию 10).</p>
+    <p>Номер ревизии хранится в аннотации <code>deployment.kubernetes.io/revision</code> у ReplicaSet. Откат копирует шаблон старого ReplicaSet в Deployment — поэтому откат сам становится новой ревизией, а старый номер исчезает из истории. У DaemonSet и StatefulSet история хранится в объектах ControllerRevision.</p>
+  </section>
+
+  <section id="subcommands">
+    <h2>Подкоманды</h2>
+
+    <h3 id="sub-status"><code>rollout status</code></h3>
+    <p>Ждёт окончания выкладки и печатает ход. Код выхода 0 — выложено, иначе ошибка: так выкладку проверяют в скриптах и CI. <code>--timeout</code> — сколько ждать, <code>-w=false</code> — напечатать текущее состояние и выйти, <code>--revision</code> — следить за конкретной ревизией.</p>
+    <pre><code class="language-bash">kubectl rollout status deployment/web --timeout=2m
+kubectl rollout status daemonset/kube-proxy -n kube-system</code></pre>
+
+    <h3 id="sub-history"><code>rollout history</code></h3>
+    <p>Ревизии и колонка <code>CHANGE-CAUSE</code> — значение аннотации <code>kubernetes.io/change-cause</code> шаблона в момент ревизии. <code>--revision=N</code> — шаблон пода этой ревизии.</p>
+    <pre><code class="language-bash">kubectl rollout history deployment/web
+kubectl rollout history deployment/web --revision=2</code></pre>
+
+    <h3 id="sub-undo"><code>rollout undo</code></h3>
+    <p>Откат на предыдущую ревизию или на <code>--to-revision=N</code>. Поддерживает <code>--dry-run</code>.</p>
+    <pre><code class="language-bash">kubectl rollout undo deployment/web
+kubectl rollout undo deployment/web --to-revision=1</code></pre>
+
+    <h3 id="sub-restart"><code>rollout restart</code></h3>
+    <p>Перезапуск всех подов по стратегии выкладки: kubectl пишет в шаблон аннотацию <code>kubectl.kubernetes.io/restartedAt</code> с текущим временем. Нужен, чтобы поды перечитали ConfigMap и Secret из переменных окружения или подтянули обновлённый образ с тем же тегом.</p>
+    <pre><code class="language-bash">kubectl rollout restart deployment/web
+kubectl rollout restart deployment -n kube-system coredns</code></pre>
+
+    <h3 id="sub-pause"><code>rollout pause</code></h3>
+    <p>Только Deployment: изменения шаблона копятся, но новые поды не создаются. Удобно, чтобы собрать несколько правок в одну выкладку. <code>rollout undo</code> и <code>rollout restart</code> на паузе не работают.</p>
+    <pre><code class="language-bash">kubectl rollout pause deployment/web</code></pre>
+
+    <h3 id="sub-resume"><code>rollout resume</code></h3>
+    <p>Снять паузу: все накопленные изменения выкладываются одной ревизией.</p>
+    <pre><code class="language-bash">kubectl rollout resume deployment/web</code></pre>
+  </section>
+
+  <section id="flags">
+    <h2>Флаги</h2>
+    <div class="table-wrap"><table class="data flags">
+      <thead><tr><th>Флаг</th><th>Что делает</th></tr></thead>
+      <tbody>
+        <tr><td><code>--timeout</code></td><td><code>status</code>: сколько ждать до ошибки (по умолчанию бесконечно).</td></tr>
+        <tr><td><code>-w</code>, <code>--watch</code></td><td><code>status</code>: ждать окончания (по умолчанию <code>true</code>).</td></tr>
+        <tr><td><code>--revision</code></td><td><code>status</code>: следить за ревизией N; <code>history</code>: показать шаблон ревизии N.</td></tr>
+        <tr><td><code>--to-revision</code></td><td><code>undo</code>: на какую ревизию откатить (0 — на предыдущую).</td></tr>
+        <tr><td><code>-l</code>, <code>--selector</code></td><td>Все объекты с метками: <code>kubectl rollout restart deploy -l tier=front</code>.</td></tr>
+        <tr><td><code>-f</code>, <code>-k</code>, <code>-R</code></td><td>Объекты из файлов или Kustomize.</td></tr>
+        <tr><td><code>--dry-run</code></td><td><code>undo</code>: проверить откат, не выполняя.</td></tr>
+        <tr><td><code>-o</code>, <code>--output</code></td><td>Напечатать изменённый объект.</td></tr>
+      </tbody>
+    </table></div>
+  </section>
+
+  <section id="examples">
+    <h2>Примеры</h2>
+    <p>Выкладка с причиной в истории. 3 реплики заменяются по одной:</p>
+    <pre class="console"><code>$ kubectl set image deployment/web nginx=nginx:1.28
+deployment.apps/web image updated
+$ kubectl annotate deployment/web kubernetes.io/change-cause='nginx 1.28'
+deployment.apps/web annotated
+$ kubectl rollout status deployment/web
+Waiting for deployment "web" rollout to finish: 1 out of 3 new replicas have been updated...
+Waiting for deployment "web" rollout to finish: 1 out of 3 new replicas have been updated...
+Waiting for deployment "web" rollout to finish: 1 out of 3 new replicas have been updated...
+Waiting for deployment "web" rollout to finish: 2 out of 3 new replicas have been updated...
+Waiting for deployment "web" rollout to finish: 2 out of 3 new replicas have been updated...
+Waiting for deployment "web" rollout to finish: 2 out of 3 new replicas have been updated...
+Waiting for deployment "web" rollout to finish: 2 out of 3 new replicas have been updated...
+Waiting for deployment "web" rollout to finish: 1 old replicas are pending termination...
+Waiting for deployment "web" rollout to finish: 1 old replicas are pending termination...
+Waiting for deployment "web" rollout to finish: 1 old replicas are pending termination...
+deployment "web" successfully rolled out
+$ kubectl rollout history deployment/web
+deployment.apps/web 
+REVISION  CHANGE-CAUSE
+1         &lt;none&gt;
+2         nginx 1.28
+
+$ kubectl rollout history deployment/web --revision=2
+deployment.apps/web with revision #2
+Pod Template:
+  Labels:	app=web
+	pod-template-hash=6f9bcdc979
+  Annotations:	kubernetes.io/change-cause: nginx 1.28
+  Containers:
+   nginx:
+    Image:	nginx:1.28
+    Port:	&lt;none&gt;
+    Host Port:	&lt;none&gt;
+    Environment:	&lt;none&gt;
+    Mounts:	&lt;none&gt;
+  Volumes:	&lt;none&gt;
+  Node-Selectors:	&lt;none&gt;
+  Tolerations:	&lt;none&gt;
+</code></pre>
+    <p>Неудачная выкладка: образа нет. RollingUpdate не трогает старые поды, пока новый не готов, — сервис продолжает работать на трёх старых подах. <code>status</code> с таймаутом возвращает ошибку, откат всё чинит:</p>
+    <pre class="console"><code>$ kubectl set image deployment/web nginx=nginx:1.29-oops
+deployment.apps/web image updated
+$ kubectl rollout status deployment/web --timeout=20s
+Waiting for deployment "web" rollout to finish: 1 out of 3 new replicas have been updated...
+error: timed out waiting for the condition
+$ kubectl get pods -l app=web
+NAME                   READY   STATUS             RESTARTS   AGE
+web-56574b9f4d-zkz8f   0/1     ImagePullBackOff   0          21s
+web-6f9bcdc979-6hhmx   1/1     Running            0          22s
+web-6f9bcdc979-mvg67   1/1     Running            0          21s
+web-6f9bcdc979-p6kgp   1/1     Running            0          22s
+$ kubectl rollout undo deployment/web
+deployment.apps/web rolled back
+$ kubectl rollout status deployment/web
+deployment "web" successfully rolled out</code></pre>
+    <p>История после отката: ревизия 2 стала ревизией 4, а неудачная ревизия 3 тоже записана как «nginx 1.28» — аннотация <code>change-cause</code> осталась на Deployment со времени прошлой выкладки:</p>
+    <pre class="console"><code>$ kubectl rollout history deployment/web
+deployment.apps/web 
+REVISION  CHANGE-CAUSE
+1         &lt;none&gt;
+3         nginx 1.28
+4         nginx 1.28
+</code></pre>
+    <p>Перезапуск, затем две правки на паузе. Пока пауза, <code>status</code> не дождётся выкладки — её нет; после <code>resume</code> обе правки уходят одной ревизией (6), а перезапуск — это ревизия 5:</p>
+    <pre class="console"><code>$ kubectl rollout undo deployment/web --to-revision=1 --dry-run=server
+deployment.apps/web rolled back (server dry run)
+$ kubectl rollout restart deployment/web
+deployment.apps/web restarted
+$ kubectl rollout pause deployment/web
+deployment.apps/web paused
+$ kubectl set resources deployment/web --requests=cpu=50m
+deployment.apps/web resource requirements updated
+$ kubectl set env deployment/web MODE=prod
+deployment.apps/web env updated
+$ kubectl rollout status deployment/web --timeout=5s
+Waiting for deployment "web" rollout to finish: 0 out of 3 new replicas have been updated...
+Waiting for deployment "web" rollout to finish: 0 out of 3 new replicas have been updated...
+Waiting for deployment "web" rollout to finish: 0 out of 3 new replicas have been updated...
+error: timed out waiting for the condition
+$ kubectl rollout resume deployment/web
+deployment.apps/web resumed
+$ kubectl rollout status deployment/web
+Waiting for deployment "web" rollout to finish: 0 out of 3 new replicas have been updated...
+Waiting for deployment "web" rollout to finish: 1 out of 3 new replicas have been updated...
+Waiting for deployment "web" rollout to finish: 1 out of 3 new replicas have been updated...
+Waiting for deployment "web" rollout to finish: 1 out of 3 new replicas have been updated...
+Waiting for deployment "web" rollout to finish: 1 out of 3 new replicas have been updated...
+Waiting for deployment "web" rollout to finish: 2 out of 3 new replicas have been updated...
+Waiting for deployment "web" rollout to finish: 2 out of 3 new replicas have been updated...
+Waiting for deployment "web" rollout to finish: 2 out of 3 new replicas have been updated...
+Waiting for deployment "web" rollout to finish: 2 out of 3 new replicas have been updated...
+Waiting for deployment "web" rollout to finish: 1 old replicas are pending termination...
+Waiting for deployment "web" rollout to finish: 1 old replicas are pending termination...
+Waiting for deployment "web" rollout to finish: 1 old replicas are pending termination...
+deployment "web" successfully rolled out
+$ kubectl rollout history deployment/web
+deployment.apps/web 
+REVISION  CHANGE-CAUSE
+1         &lt;none&gt;
+3         nginx 1.28
+4         nginx 1.28
+5         nginx 1.28
+6         nginx 1.28</code></pre>
+  </section>
+
+  <section id="pitfalls">
+    <h2>Частые ошибки</h2>
+    <div class="env warn" data-label="change-cause «прилипает»"><p>Аннотация <code>kubernetes.io/change-cause</code> остаётся на объекте и попадает в каждую следующую ревизию, как в примере выше. Обновляйте её при каждой выкладке, сразу после изменения.</p></div>
+    <div class="env warn" data-label="Откат не возвращает ConfigMap"><p><code>undo</code> откатывает только шаблон пода. Изменённые ConfigMap, Secret, Service и тома он не трогает.</p></div>
+    <div class="env warn" data-label="Нет ревизий — нет отката"><p>Ревизии старше <code>revisionHistoryLimit</code> удаляются; при <code>revisionHistoryLimit: 0</code> откатывать некуда. Масштабирование (<code>scale</code>) ревизий не создаёт — только изменение шаблона.</p></div>
+    <div class="env note" data-label="Ошибки в status"><p>«error: deployment "web" exceeded its progress deadline» — новые поды не стали готовыми за <code>progressDeadlineSeconds</code> (по умолчанию 600 секунд). Причину ищите в <a href="../describe/index.html"><code>describe</code></a> новых подов и в <a href="../events/index.html">событиях</a>.</p></div>
+  </section>
+
+  <section id="exam">
+    <h2>На экзамене</h2>
+    <div class="env tip"><p>Типовая задача: обновить образ, проверить, откатить и записать номер ревизии или образ в файл. Цепочка: <code>k set image …</code> → <code>k rollout status …</code> → <code>k rollout history …</code> → <code>k rollout undo … --to-revision=N</code> → <code>k get deploy web -o jsonpath='{.spec.template.spec.containers[0].image}'</code>.</p></div>
+  </section>
+
+  <section class="unnumbered" id="related">
+    <h2>Связанные команды</h2>
+    <ul class="kref-rel">
+      <li><a href="../set/index.html"><code>kubectl set</code></a> — изменить отдельные поля объекта</li>
+      <li><a href="../scale/index.html"><code>kubectl scale</code></a> — изменить число реплик</li>
+      <li><a href="../annotate/index.html"><code>kubectl annotate</code></a> — аннотации объектов</li>
+      <li><a href="../apply/index.html"><code>kubectl apply</code></a> — декларативно применить манифесты</li>
+      <li><a href="../wait/index.html"><code>kubectl wait</code></a> — дождаться состояния</li>
+    </ul>
+    <p class="kref-back"><a href="../index.html">Все команды kubectl</a> · <a href="../cheatsheet/index.html">Шпаргалка</a></p>
+  </section>
+</main>
+</body>
+</html>

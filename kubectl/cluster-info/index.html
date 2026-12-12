@@ -1,0 +1,134 @@
+<!doctype html>
+<!-- Страницу собирает tools/kubectl.mjs из tools/kubectl/ — не правьте её руками. -->
+<html lang="ru" data-kubectl="cluster-info">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>kubectl cluster-info · Команды kubectl — DevOps по косточкам</title>
+  <meta name="description" content="kubectl cluster-info: Где API-сервер и CoreDNS; cluster-info dump для разбора аварий и отчётов. Синтаксис, флаги, примеры с настоящим выводом, частые ошибки.">
+  <link rel="icon" href="../../assets/img/favicon.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600&family=STIX+Two+Text:ital,wght@0,400;0,500;1,400&family=JetBrains+Mono:wght@400&display=swap">
+  <link rel="stylesheet" href="../../assets/css/site.css">
+  <script src="../../assets/js/boot.js" data-root="../../" data-page="doc"></script>
+  <script type="application/json" id="dv-doc">{"up":{"href":"kubectl/index.html","text":"Команды kubectl"},"kicker":"Статья 14 из 45 · Управление кластером","title":"kubectl cluster-info","subtitle":"Где API-сервер и CoreDNS; cluster-info dump для разбора аварий и отчётов","nav":{"prev":{"href":"kubectl/certificate/index.html","n":"13","title":"kubectl certificate"},"next":{"href":"kubectl/top/index.html","n":"15","title":"kubectl top"},"label":"Соседние статьи"}}</script>
+</head>
+<body>
+<main class="lesson kref">
+  <section class="unnumbered" id="about">
+    <h2>Коротко</h2>
+    <div class="table-wrap"><table class="data kref-facts">
+      <tbody>
+        <tr><td>Что делает</td><td>Адреса кластера и дамп состояния</td></tr>
+        <tr><td>В справке kubectl</td><td><span lang="en">Display addresses of the control plane and services with label kubernetes.io/cluster-service=true. To further debug and diagnose cluster problems, use 'kubectl cluster-info dump'.</span></td></tr>
+        <tr><td>Группа</td><td><a href="../index.html#g-cluster">Управление кластером</a> <span class="kref-en" lang="en">Cluster Management Commands</span></td></tr>
+        <tr><td>Подкоманды</td><td><span class="kref-subs"><a href="#sub-dump"><code>dump</code></a></span></td></tr>
+        <tr><td>Официальная справка</td><td><a href="https://kubernetes.io/docs/reference/kubectl/generated/kubectl_cluster-info/">kubernetes.io › kubectl cluster-info</a></td></tr>
+        <tr><td>Проверено</td><td>kubectl v1.37.4 и настоящий кластер Kubernetes v1.37.0 (kind v0.33.0: lab-control-plane, lab-worker, lab-worker2; containerd 2.3, CNI kindnet, metrics-server v0.8.0), 12.12.2026</td></tr>
+      </tbody>
+    </table></div>
+    <pre data-title="Синтаксис"><code class="language-plaintext">kubectl cluster-info [flags] [options]</code></pre>
+  </section>
+
+<section id="why">
+    <h2>Зачем</h2>
+    <p class="lead"><code>kubectl cluster-info</code> отвечает на первый вопрос любой диагностики: к какому кластеру я подключён и отвечает ли он. Подкоманда <code>dump</code> выгружает состояние кластера и журналы подов одним архивом — для разбора проблемы или для отправки коллегам.</p>
+  </section>
+
+  <section id="how">
+    <h2>Как работает</h2>
+    <p>Без подкоманды kubectl берёт адрес API-сервера из текущего контекста kubeconfig и ищет в namespace <code>kube-system</code> сервисы с меткой <code>kubernetes.io/cluster-service=true</code> (в современных кластерах обычно только CoreDNS). Для каждого печатается адрес прокси API-сервера, через который к нему можно обратиться.</p>
+    <p>Если сервер не отвечает, команда сообщает об ошибке подключения — это быстрый способ отличить «нет кластера» от «нет прав» или «нет объекта».</p>
+  </section>
+
+  <section id="subcommands">
+    <h2>Подкоманды</h2>
+    <h3 id="sub-dump"><code>cluster-info dump</code></h3>
+    <p>Выгружает узлы, события, Deployment, ReplicaSet, DaemonSet, ReplicationController, поды, сервисы и журналы всех контейнеров. По умолчанию — только <code>kube-system</code> и текущий namespace, в стандартный вывод в JSON. С <code>--output-directory</code> раскладывает по файлам: <code>nodes.json</code> в корне, по папке на namespace, в ней <code>pods.json</code>, <code>events.json</code>… и папка на каждый под с <code>logs.txt</code>.</p>
+  </section>
+
+  <section id="flags">
+    <h2>Флаги</h2>
+    <p>У самой <code>cluster-info</code> собственных флагов нет — только глобальные (<code>--context</code>, <code>--kubeconfig</code>, <code>-n</code>). Флаги <code>dump</code>:</p>
+    <div class="table-wrap"><table class="data flags">
+      <thead><tr><th>Флаг</th><th>Что делает</th></tr></thead>
+      <tbody>
+        <tr><td><code>--output-directory</code></td><td>Записать в папку по файлам вместо стандартного вывода.</td></tr>
+        <tr><td><code>--namespaces</code></td><td>Список namespace через запятую.</td></tr>
+        <tr><td><code>-A</code>, <code>--all-namespaces</code></td><td>Все namespace.</td></tr>
+        <tr><td><code>-o</code>, <code>--output</code></td><td>Формат: по умолчанию <code>json</code>, можно <code>yaml</code>.</td></tr>
+        <tr><td><code>--pod-running-timeout</code></td><td>Сколько ждать запуска пода при сборе журналов (по умолчанию 20 с).</td></tr>
+        <tr><td><code>--show-managed-fields</code></td><td>Не вырезать <code>managedFields</code>.</td></tr>
+      </tbody>
+    </table></div>
+  </section>
+
+  <section id="examples">
+    <h2>Примеры</h2>
+    <p>Кластер kind на этой машине: API-сервер проброшен на локальный порт. В учебных средах экзамена адрес выглядит как <code>https://172.30.1.2:6443</code>.</p>
+    <pre class="console"><code>$ kubectl cluster-info
+Kubernetes control plane is running at https://127.0.0.1:44527
+CoreDNS is running at https://127.0.0.1:44527/api/v1/namespaces/kube-system/services/kube-dns:dns/proxy
+
+To further debug and diagnose cluster problems, use 'kubectl cluster-info dump'.</code></pre>
+    <p>Другой контекст — флаг <code>--context</code>; несуществующий kubectl отвергнет до обращения к серверу:</p>
+    <pre class="console"><code>$ kubectl cluster-info --context nope
+error: context "nope" does not exist</code></pre>
+    <p>Выгрузка двух namespace в папку:</p>
+    <pre class="console"><code>$ kubectl cluster-info dump --output-directory=/tmp/work/dump --namespaces default,kube-system | tail -3
+Cluster info dumped to /tmp/work/dump
+$ ls /tmp/work/dump; ls /tmp/work/dump/kube-system | head
+default
+kube-system
+nodes.json
+coredns-559f6c778d-5jwvr
+coredns-559f6c778d-pgfpx
+daemonsets.json
+deployments.json
+etcd-lab-control-plane
+events.json
+kindnet-9dt6d
+kindnet-g5bz5
+kindnet-rhct8
+kube-apiserver-lab-control-plane
+$ ls /tmp/work/dump/kube-system/etcd-lab-control-plane
+logs.txt</code></pre>
+    <p>Без <code>--output-directory</code> всё идёт одним потоком JSON — его удобно искать <code>grep</code>:</p>
+    <pre class="console"><code>$ kubectl cluster-info dump | head -c 300
+{
+    "kind": "NodeList",
+    "apiVersion": "v1",
+    "metadata": {
+        "resourceVersion": "6121"
+    },
+    "items": [
+        {
+            "metadata": {
+                "name": "lab-control-plane",</code></pre>
+  </section>
+
+  <section id="pitfalls">
+    <h2>Частые ошибки</h2>
+    <div class="env warn" data-label="Выгрузка содержит лишнее"><p>В <code>dump</code> попадают журналы всех контейнеров и полные описания подов, в том числе переменные окружения. Прежде чем отправлять архив за пределы команды, проверьте его на токены и пароли. Секреты (Secret) сами по себе не выгружаются.</p></div>
+    <div class="env note" data-label="«The connection to the server … was refused»"><p>Это не ошибка <code>cluster-info</code>: API-сервер недоступен. Проверьте адрес в <a href="../config/index.html#sub-view"><code>config view</code></a>, затем на узле управления — <code>crictl ps</code> и манифест <code>/etc/kubernetes/manifests/kube-apiserver.yaml</code>.</p></div>
+  </section>
+
+  <section id="exam">
+    <h2>На экзамене</h2>
+    <div class="env tip"><p>В начале каждой задачи выполните команду переключения контекста из условия и убедитесь, что вы в нужном кластере: <code>k config current-context</code> или <code>k cluster-info</code>. Задача, решённая в чужом кластере, не засчитывается.</p></div>
+  </section>
+
+  <section class="unnumbered" id="related">
+    <h2>Связанные команды</h2>
+    <ul class="kref-rel">
+      <li><a href="../version/index.html"><code>kubectl version</code></a> — версии клиента и сервера</li>
+      <li><a href="../get/index.html"><code>kubectl get</code></a> — показать объекты</li>
+      <li><a href="../events/index.html"><code>kubectl events</code></a> — события кластера</li>
+      <li><a href="../config/index.html"><code>kubectl config</code></a> — kubeconfig: кластеры, пользователи, контексты</li>
+    </ul>
+    <p class="kref-back"><a href="../index.html">Все команды kubectl</a> · <a href="../cheatsheet/index.html">Шпаргалка</a></p>
+  </section>
+</main>
+</body>
+</html>

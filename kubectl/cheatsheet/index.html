@@ -1,0 +1,613 @@
+<!doctype html>
+<!-- Страницу собирает tools/kubectl.mjs из tools/kubectl/ — не правьте её руками. -->
+<html lang="ru" data-kubectl="cheatsheet">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Шпаргалка kubectl для CKA · Команды kubectl — DevOps по косточкам</title>
+  <meta name="description" content="Топ-25 команд, настройка терминала и команды по каждой теме экзамена CKA на одной странице.">
+  <link rel="icon" href="../../assets/img/favicon.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600&family=STIX+Two+Text:ital,wght@0,400;0,500;1,400&family=JetBrains+Mono:wght@400&display=swap">
+  <link rel="stylesheet" href="../../assets/css/site.css">
+  <script src="../../assets/js/boot.js" data-root="../../" data-page="doc"></script>
+  <script type="application/json" id="dv-doc">{"up":{"href":"kubectl/index.html","text":"Команды kubectl"},"kicker":"Статья 1 из 45","title":"Шпаргалка kubectl для CKA","subtitle":"Команды kubectl и сопутствующих утилит (kubeadm, etcdctl, crictl, helm) по темам программы CKA — со ссылками на подробные статьи","nav":{"next":{"href":"kubectl/create/index.html","n":"2","title":"kubectl create"},"label":"Соседние статьи"}}</script>
+</head>
+<body>
+<main class="lesson kref">
+<section class="unnumbered" id="about">
+    <h2>О шпаргалке</h2>
+    <p class="lead">Команды kubectl и сопутствующих утилит (kubeadm, etcdctl, crictl, helm), сгруппированные по темам программы CKA. Экзамен длится 2 часа и идёт на Kubernetes v1.37; веса доменов: Troubleshooting 30%, Cluster Architecture, Installation &amp; Configuration 25%, Services &amp; Networking 20%, Workloads &amp; Scheduling 15%, Storage 10% (<a href="https://training.linuxfoundation.org/certification/certified-kubernetes-administrator-cka/">страница экзамена</a>). Подробный план подготовки — в книге <a href="../../cka/index.html">CKA по косточкам</a>.</p>
+    <p>Каждая строка с <code>kubectl</code> проверена на kubectl v1.37.4 и кластере Kubernetes v1.37.0: команды чтения — запуском, команды изменения — с <code>--dry-run=server</code> (API-сервер полностью проверяет запрос, но ничего не сохраняет). Под каждым разделом — ссылки на подробные статьи о командах. Имена <code>web</code>, <code>dev</code>, <code>node01</code>, <code>jane</code> — условные: подставьте свои из условия задачи.</p>
+    <div class="env tip" data-label="Как читать"><p>Строки, которые начинаются не с <code>kubectl</code>, выполняются на узле (<code>ssh</code> на нужный хост): <code>kubeadm</code>, <code>systemctl</code>, <code>journalctl</code>, <code>crictl</code>, <code>etcdctl</code>, <code>apt-get</code>. Образы в примерах — с версией (<code>nginx:1.27</code>, <code>busybox:1.37</code>): на экзамене берите образ и тег из условия.</p></div>
+  </section>
+
+  <section id="top25">
+    <h2>Топ-25 команд</h2>
+    <p>Эти 25 команд закрывают большую часть задач экзамена; разделы ниже раскрывают каждую тему полностью.</p>
+    <div class="table-wrap"><table class="data">
+      <thead><tr><th>№</th><th>Команда</th><th>Что делает</th></tr></thead>
+      <tbody>
+        <tr><td>1</td><td><a href="../get/index.html"><code>kubectl get pods -A -o wide</code></a></td><td>Поды во всех namespace с узлами и IP</td></tr>
+        <tr><td>2</td><td><a href="../get/index.html"><code>kubectl get deploy web -o yaml</code></a></td><td>Полный манифест объекта</td></tr>
+        <tr><td>3</td><td><a href="../describe/index.html"><code>kubectl describe pod web</code></a></td><td>Состояние и события: первая команда при диагностике</td></tr>
+        <tr><td>4</td><td><a href="../logs/index.html"><code>kubectl logs web -c app --previous</code></a></td><td>Логи контейнера, в том числе упавшего</td></tr>
+        <tr><td>5</td><td><a href="../exec/index.html"><code>kubectl exec -it web -- sh</code></a></td><td>Оболочка внутри контейнера</td></tr>
+        <tr><td>6</td><td><a href="../get/index.html"><code>kubectl get events -A --sort-by=.metadata.creationTimestamp</code></a></td><td>События кластера по времени</td></tr>
+        <tr><td>7</td><td><a href="../explain/index.html"><code>kubectl explain pod.spec --recursive</code></a></td><td>Дерево полей без похода в документацию</td></tr>
+        <tr><td>8</td><td><a href="../api-resources/index.html"><code>kubectl api-resources</code></a></td><td>Все типы ресурсов, короткие имена, apiVersion</td></tr>
+        <tr><td>9</td><td><a href="../run/index.html"><code>kubectl run web --image=nginx:1.27 --dry-run=client -o yaml</code></a></td><td>Заготовка манифеста пода</td></tr>
+        <tr><td>10</td><td><a href="../create/index.html"><code>kubectl create deployment web --image=nginx:1.27 --replicas=3</code></a></td><td>Deployment одной командой</td></tr>
+        <tr><td>11</td><td><a href="../expose/index.html"><code>kubectl expose deployment web --port=80 --target-port=8080</code></a></td><td>Service для Deployment</td></tr>
+        <tr><td>12</td><td><a href="../apply/index.html"><code>kubectl apply -f app.yaml</code></a></td><td>Создать или обновить из манифеста</td></tr>
+        <tr><td>13</td><td><a href="../edit/index.html"><code>kubectl edit deployment web</code></a></td><td>Править объект на месте</td></tr>
+        <tr><td>14</td><td><a href="../replace/index.html"><code>kubectl replace --force -f pod.yaml</code></a></td><td>Удалить и создать заново (неизменяемые поля пода)</td></tr>
+        <tr><td>15</td><td><a href="../delete/index.html"><code>kubectl delete pod web --force --grace-period=0</code></a></td><td>Удалить сразу, без ожидания 30 секунд</td></tr>
+        <tr><td>16</td><td><a href="../scale/index.html"><code>kubectl scale deployment web --replicas=5</code></a></td><td>Изменить число реплик</td></tr>
+        <tr><td>17</td><td><a href="../set/index.html"><code>kubectl set image deployment/web nginx=nginx:1.27</code></a></td><td>Обновить образ, запустить rollout</td></tr>
+        <tr><td>18</td><td><a href="../rollout/index.html"><code>kubectl rollout undo deployment/web</code></a></td><td>Откатить на предыдущую ревизию</td></tr>
+        <tr><td>19</td><td><a href="../config/index.html"><code>kubectl config set-context --current --namespace=dev</code></a></td><td>Namespace по умолчанию для текущего контекста</td></tr>
+        <tr><td>20</td><td><a href="../create/index.html"><code>kubectl create configmap app-cfg --from-literal=MODE=prod</code></a></td><td>ConfigMap из пары ключ-значение</td></tr>
+        <tr><td>21</td><td><a href="../create/index.html"><code>kubectl create role pod-reader --verb=get,list --resource=pods</code></a></td><td>Role для RBAC</td></tr>
+        <tr><td>22</td><td><a href="../auth/index.html"><code>kubectl auth can-i create pods --as=jane -n dev</code></a></td><td>Проверить права пользователя</td></tr>
+        <tr><td>23</td><td><a href="../taint/index.html"><code>kubectl taint nodes node01 key=value:NoSchedule</code></a></td><td>Taint на узел</td></tr>
+        <tr><td>24</td><td><a href="../drain/index.html"><code>kubectl drain node01 --ignore-daemonsets --delete-emptydir-data</code></a></td><td>Освободить узел перед обслуживанием</td></tr>
+        <tr><td>25</td><td><a href="../top/index.html"><code>kubectl top pods -A --sort-by=memory</code></a></td><td>Потребление ресурсов подами</td></tr>
+      </tbody>
+    </table></div>
+  </section>
+
+  <section id="setup">
+    <h2>Настройка терминала</h2>
+    <p>Alias <code>k</code> и автодополнение bash в экзаменационной среде обычно уже есть; переменные и vim настраиваются за минуту в начале.</p>
+    <pre><code class="language-bash">alias k=kubectl
+source &lt;(kubectl completion bash)
+complete -o default -F __start_kubectl k   # автодополнение для alias k
+export do="--dry-run=client -o yaml"       # k run web --image=nginx:1.27 $do &gt; pod.yaml
+export now="--force --grace-period=0"      # k delete pod web $now
+export KUBE_EDITOR=vim                     # редактор для kubectl edit</code></pre>
+    <p>Файл <code>~/.vimrc</code> для YAML:</p>
+    <pre><code class="language-plaintext">set expandtab tabstop=2 shiftwidth=2 autoindent</code></pre>
+    <p>В vim: <code>:set paste</code> перед вставкой YAML, <code>V</code> и <code>&gt;</code> или <code>&lt;</code> для сдвига блока, <code>:set nu</code> для номеров строк.</p>
+    <p class="kref-more">Подробно: <a href="../completion/index.html"><code>kubectl completion</code></a>, <a href="../kuberc/index.html"><code>kubectl kuberc</code></a>, <a href="../options/index.html"><code>kubectl options</code></a>, <a href="../edit/index.html"><code>kubectl edit</code></a>.</p>
+  </section>
+
+  <section id="contexts">
+    <h2>Контексты и namespace</h2>
+    <p>Каждая задача начинается с команды из условия: <code>ssh</code> на нужный хост или <code>kubectl config use-context</code>. Пропуск этого шага означает работу не в том кластере.</p>
+    <pre><code class="language-bash">kubectl config get-contexts                            # список контекстов
+kubectl config current-context
+kubectl config use-context k8s-c1                      # переключить кластер
+kubectl config set-context --current --namespace=dev   # namespace по умолчанию
+kubectl config view --minify                           # настройки текущего контекста
+kubectl config view --raw                              # kubeconfig целиком, с сертификатами
+kubectl --kubeconfig=/root/other.conf get nodes        # другой kubeconfig разово
+
+kubectl get ns
+kubectl create ns dev
+kubectl get pods -n dev
+kubectl get pods -A                                    # все namespace
+
+kubectl cluster-info
+kubectl version
+kubectl get nodes -o wide</code></pre>
+    <p class="kref-more">Подробно: <a href="../config/index.html"><code>kubectl config</code></a>, <a href="../options/index.html"><code>kubectl options</code></a>, <a href="../cluster-info/index.html"><code>kubectl cluster-info</code></a>, <a href="../version/index.html"><code>kubectl version</code></a>.</p>
+  </section>
+
+  <section id="view">
+    <h2>Просмотр ресурсов</h2>
+    <p><code>get</code> показывает список, <code>describe</code> даёт события, <code>explain</code> заменяет документацию по полям.</p>
+    <pre><code class="language-bash">kubectl get all -n dev                           # основные ресурсы в namespace
+kubectl get pods -o wide                         # плюс узел и IP
+kubectl get pods --show-labels
+kubectl get pods -l app=web                      # селектор по метке
+kubectl get pods -l 'env in (prod,stage)'
+kubectl get pods --field-selector=status.phase=Running
+kubectl get pods -A --field-selector=spec.nodeName=node01
+kubectl get pods -w                              # следить за изменениями
+kubectl get pod web -o yaml                      # полный манифест
+kubectl get deploy,rs,pods                       # несколько типов сразу
+kubectl get pods --sort-by=.metadata.creationTimestamp
+
+kubectl describe pod web
+kubectl describe node node01
+
+kubectl api-resources                            # все типы, короткие имена, apiVersion
+kubectl api-resources --namespaced=false         # только кластерные ресурсы
+kubectl api-versions
+kubectl explain pod.spec.containers              # описание полей
+kubectl explain deployment.spec --recursive      # дерево полей
+kubectl diff -f app.yaml                         # что изменит apply</code></pre>
+    <p>Короткие имена: <code>po</code>, <code>deploy</code>, <code>rs</code>, <code>ds</code>, <code>sts</code>, <code>svc</code>, <code>ep</code>, <code>ns</code>, <code>no</code>, <code>cm</code>, <code>sa</code>, <code>pv</code>, <code>pvc</code>, <code>sc</code>, <code>ing</code>, <code>netpol</code>, <code>cj</code>, <code>hpa</code>, <code>pc</code>, <code>crd</code>, <code>csr</code>, <code>quota</code>, <code>limits</code>, <code>ev</code>.</p>
+    <p class="kref-more">Подробно: <a href="../get/index.html"><code>kubectl get</code></a>, <a href="../describe/index.html"><code>kubectl describe</code></a>, <a href="../api-resources/index.html"><code>kubectl api-resources</code></a>, <a href="../api-versions/index.html"><code>kubectl api-versions</code></a>, <a href="../explain/index.html"><code>kubectl explain</code></a>, <a href="../diff/index.html"><code>kubectl diff</code></a>.</p>
+  </section>
+
+  <section id="imperative">
+    <h2>Императивное создание и генерация YAML</h2>
+    <p>Быстрее всего создать объект командой или получить заготовку через <code>--dry-run=client -o yaml</code> и дописать её в редакторе.</p>
+    <pre><code class="language-bash"># Pod
+kubectl run web --image=nginx:1.27
+kubectl run web --image=nginx:1.27 --port=80 --labels=app=web,tier=front
+kubectl run web --image=nginx:1.27 --env=MODE=prod --restart=Never
+kubectl run web --image=nginx:1.27 --dry-run=client -o yaml &gt; pod.yaml
+kubectl run web --image=nginx:1.27 --port=80 --expose                 # под и ClusterIP Service
+kubectl run sleeper --image=busybox:1.37 --command -- sleep 3600      # своя команда
+kubectl run tmp --image=busybox:1.37 --rm -it --restart=Never -- sh   # временный под
+
+# Deployment
+kubectl create deployment web --image=nginx:1.27 --replicas=3 --port=80
+kubectl create deployment web --image=nginx:1.27 --dry-run=client -o yaml &gt; deploy.yaml
+
+# Job и CronJob
+kubectl create job hello --image=busybox:1.37 -- echo hello
+kubectl create cronjob backup --image=busybox:1.37 --schedule="*/5 * * * *" -- date
+kubectl create job manual-1 --from=cronjob/backup                # запустить CronJob вручную
+
+# Service
+kubectl expose deployment web --port=80 --target-port=8080 --name=web-svc
+kubectl expose deployment web --type=NodePort --port=80
+kubectl expose pod web --port=80 --name=web-svc
+kubectl create service clusterip web --tcp=80:8080
+kubectl create service nodeport web --tcp=80:8080 --node-port=30080
+
+# Остальные объекты
+kubectl create namespace dev
+kubectl create configmap app-cfg --from-literal=MODE=prod
+kubectl create secret generic db --from-literal=password=s3cret
+kubectl create serviceaccount app-sa
+kubectl create token app-sa                                      # токен для ServiceAccount
+kubectl create ingress web --class=nginx --rule="app.example.com/*=web-svc:80"
+kubectl create priorityclass high --value=100000 --description="critical workloads"
+kubectl create quota dev-quota --hard=pods=10,requests.cpu=4,requests.memory=8Gi -n dev
+kubectl create pdb web-pdb --selector=app=web --min-available=2</code></pre>
+    <p>Команд <code>create</code> нет для PV, PVC, StorageClass, NetworkPolicy, DaemonSet, StatefulSet, LimitRange, Gateway и HTTPRoute: YAML берётся из документации kubernetes.io. DaemonSet быстрее получить из заготовки Deployment: поменять <code>kind</code>, убрать <code>replicas</code> и <code>strategy</code>.</p>
+    <p class="kref-more">Подробно: <a href="../run/index.html"><code>kubectl run</code></a>, <a href="../create/index.html"><code>kubectl create</code></a>, <a href="../expose/index.html"><code>kubectl expose</code></a>.</p>
+  </section>
+
+  <section id="modify">
+    <h2>Изменение ресурсов</h2>
+    <p><code>apply</code> и <code>edit</code> покрывают большинство правок; <code>replace --force</code> нужен там, где поле нельзя изменить на живом объекте.</p>
+    <pre><code class="language-bash"># Применить и пересоздать
+kubectl apply -f app.yaml
+kubectl apply -f ./manifests/ -R                # каталог рекурсивно
+kubectl create -f app.yaml                      # только создать; ошибка, если объект уже есть
+kubectl edit deployment web
+kubectl replace -f app.yaml
+kubectl replace --force -f pod.yaml             # удалить и создать заново
+
+# Точечные правки
+kubectl patch deployment web -p '{"spec":{"replicas":5}}'
+kubectl patch svc web -p '{"spec":{"type":"NodePort"}}'
+kubectl patch deployment web --type=json -p='[{"op":"replace","path":"/spec/replicas","value":5}]'
+kubectl set image deployment/web nginx=nginx:1.27
+kubectl set env deployment/web MODE=prod
+kubectl set resources deployment web --requests=cpu=100m,memory=128Mi --limits=cpu=500m,memory=256Mi
+kubectl set serviceaccount deployment web app-sa
+
+# Метки и аннотации
+kubectl label pod web tier=front
+kubectl label pod web tier=back --overwrite
+kubectl label pod web tier-                     # удалить метку
+kubectl annotate pod web owner=team-a
+
+# Удаление
+kubectl delete pod web
+kubectl delete pod web --force --grace-period=0 # без ожидания
+kubectl delete -f app.yaml
+kubectl delete pods -l app=web
+kubectl delete pods --all -n dev
+
+# Ожидание состояния
+kubectl wait --for=condition=Ready pod/web --timeout=60s</code></pre>
+    <p>Большинство полей пода неизменяемы. Когда <code>kubectl edit pod</code> отклоняет правку, он сохраняет копию в <code>/tmp/kubectl-edit-*.yaml</code>; её применяют через <code>kubectl replace --force -f</code>.</p>
+    <p class="kref-more">Подробно: <a href="../apply/index.html"><code>kubectl apply</code></a>, <a href="../create/index.html"><code>kubectl create</code></a>, <a href="../edit/index.html"><code>kubectl edit</code></a>, <a href="../replace/index.html"><code>kubectl replace</code></a>, <a href="../patch/index.html"><code>kubectl patch</code></a>, <a href="../set/index.html"><code>kubectl set</code></a>, <a href="../label/index.html"><code>kubectl label</code></a>, <a href="../annotate/index.html"><code>kubectl annotate</code></a>, <a href="../delete/index.html"><code>kubectl delete</code></a>, <a href="../wait/index.html"><code>kubectl wait</code></a>.</p>
+  </section>
+
+  <section id="workloads">
+    <h2>Workloads</h2>
+    <p>Обновление, откат и масштабирование делаются через <code>rollout</code>, <code>scale</code> и <code>autoscale</code>.</p>
+    <pre><code class="language-bash"># Rollout
+kubectl rollout status deployment/web
+kubectl rollout history deployment/web
+kubectl rollout history deployment/web --revision=2
+kubectl rollout undo deployment/web
+kubectl rollout undo deployment/web --to-revision=2
+kubectl rollout restart deployment/web
+kubectl rollout pause deployment/web
+kubectl rollout resume deployment/web
+kubectl annotate deployment web kubernetes.io/change-cause="image 1.27"   # колонка CHANGE-CAUSE в history
+
+# Масштабирование
+kubectl scale deployment web --replicas=5
+kubectl scale statefulset db --replicas=3
+kubectl autoscale deployment web --min=2 --max=10 --cpu=80%    # в старых kubectl: --cpu-percent=80
+kubectl get hpa
+kubectl describe hpa web
+
+# DaemonSet, StatefulSet, Job
+kubectl get ds -A
+kubectl rollout status ds/kube-proxy -n kube-system
+kubectl get sts
+kubectl get jobs,cronjobs
+kubectl logs job/hello
+
+# Static pod (на узле)
+ls /etc/kubernetes/manifests/                        # каталог манифестов
+grep staticPodPath /var/lib/kubelet/config.yaml      # путь, который читает kubelet
+kubectl run static-web --image=nginx:1.27 --dry-run=client -o yaml &gt; /etc/kubernetes/manifests/static-web.yaml</code></pre>
+    <p>HPA работает только при установленном metrics-server и заданных <code>resources.requests</code> у контейнеров.</p>
+    <p class="kref-more">Подробно: <a href="../rollout/index.html"><code>kubectl rollout</code></a>, <a href="../scale/index.html"><code>kubectl scale</code></a>, <a href="../autoscale/index.html"><code>kubectl autoscale</code></a>, <a href="../annotate/index.html"><code>kubectl annotate</code></a>, <a href="../logs/index.html"><code>kubectl logs</code></a>.</p>
+  </section>
+
+  <section id="config">
+    <h2>ConfigMap, Secret и ресурсы</h2>
+    <p>ConfigMap и Secret создаются одной командой из литералов, файлов или env-файла и подключаются через <code>set env</code> либо как том.</p>
+    <pre><code class="language-bash"># ConfigMap
+kubectl create configmap app-cfg --from-literal=MODE=prod --from-literal=LOG=debug
+kubectl create configmap app-cfg --from-file=app.properties
+kubectl create configmap app-cfg --from-file=cfg/                  # каждый файл каталога становится ключом
+kubectl create configmap app-cfg --from-env-file=app.env
+
+# Secret
+kubectl create secret generic db --from-literal=user=admin --from-literal=password=s3cret
+kubectl create secret generic ssh-key --from-file=id_rsa=/root/.ssh/id_rsa
+kubectl create secret tls web-tls --cert=tls.crt --key=tls.key
+kubectl create secret docker-registry regcred --docker-server=registry.example.com --docker-username=user --docker-password=pass
+kubectl get secret db -o jsonpath='{.data.password}' | base64 -d   # прочитать значение
+echo -n 's3cret' | base64                                          # закодировать для YAML
+
+# Подключение к workload
+kubectl set env deployment/web --from=configmap/app-cfg
+kubectl set env deployment/web --from=secret/db
+kubectl set env deployment/web --list                              # текущие переменные
+kubectl exec web -- env                                            # проверить внутри контейнера
+
+# Ресурсы и квоты
+kubectl set resources deployment web --requests=cpu=100m,memory=128Mi --limits=cpu=500m,memory=256Mi
+kubectl get limitrange,resourcequota -n dev
+kubectl describe quota -n dev
+kubectl patch pod web --subresource=resize -p '{"spec":{"containers":[{"name":"web","resources":{"requests":{"cpu":"500m"}}}]}}'   # ресурсы без пересоздания пода</code></pre>
+    <p class="kref-more">Подробно: <a href="../create/index.html"><code>kubectl create</code></a>, <a href="../set/index.html"><code>kubectl set</code></a>, <a href="../exec/index.html"><code>kubectl exec</code></a>, <a href="../patch/index.html"><code>kubectl patch</code></a>.</p>
+  </section>
+
+  <section id="scheduling">
+    <h2>Планирование и узлы</h2>
+    <p>Размещением подов управляют метки узлов, taints и команды <code>cordon</code>, <code>drain</code>, <code>uncordon</code>.</p>
+    <pre><code class="language-bash"># Метки узлов (для nodeSelector и affinity)
+kubectl get nodes --show-labels
+kubectl label node node01 disk=ssd
+kubectl label node node01 disk-                              # удалить метку
+
+# Taints
+kubectl taint nodes node01 key=value:NoSchedule
+kubectl taint nodes node01 key=value:NoSchedule-             # снять taint
+kubectl taint nodes controlplane node-role.kubernetes.io/control-plane:NoSchedule-
+kubectl describe node node01 | grep -i taints
+
+# Обслуживание узла
+kubectl cordon node01                                        # запретить новые поды
+kubectl drain node01 --ignore-daemonsets --delete-emptydir-data
+kubectl drain node01 --ignore-daemonsets --force             # вместе с подами без контроллера
+kubectl uncordon node01
+
+# Где что запущено и сколько занято
+kubectl get pod web -o jsonpath='{.spec.nodeName}'
+kubectl get pods -A -o wide --field-selector=spec.nodeName=node01
+kubectl describe node node01 | grep -A8 "Allocated resources"
+kubectl top nodes
+kubectl get priorityclass</code></pre>
+    <p>Эффекты taint: <code>NoSchedule</code>, <code>PreferNoSchedule</code>, <code>NoExecute</code>. Поле <code>spec.nodeName</code> в манифесте ставит под на узел в обход планировщика. Для tolerations, nodeAffinity и podAntiAffinity команд нет: поля смотреть через <code>kubectl explain pod.spec.affinity --recursive</code>.</p>
+    <p class="kref-more">Подробно: <a href="../label/index.html"><code>kubectl label</code></a>, <a href="../taint/index.html"><code>kubectl taint</code></a>, <a href="../cordon/index.html"><code>kubectl cordon</code></a>, <a href="../drain/index.html"><code>kubectl drain</code></a>, <a href="../uncordon/index.html"><code>kubectl uncordon</code></a>, <a href="../top/index.html"><code>kubectl top</code></a>, <a href="../describe/index.html"><code>kubectl describe</code></a>.</p>
+  </section>
+
+  <section id="network">
+    <h2>Сеть</h2>
+    <p>Диагностика сети идёт по цепочке: селектор Service, его endpoints, DNS, затем NetworkPolicy и CNI.</p>
+    <pre><code class="language-bash"># Service и endpoints
+kubectl get svc -A
+kubectl describe svc web                                   # Selector и Endpoints
+kubectl get endpointslices -l kubernetes.io/service-name=web
+kubectl get pods -l app=web -o wide                        # совпадают ли метки с селектором
+kubectl port-forward svc/web 8080:80
+kubectl port-forward pod/web 8080:80
+
+# Связность и DNS из временного пода
+kubectl run tmp --image=busybox:1.37 --rm -it --restart=Never -- wget -qO- -T 2 http://web.dev.svc.cluster.local
+kubectl run tmp --image=busybox:1.37 --rm -it --restart=Never -- nslookup web.dev.svc.cluster.local
+kubectl exec -it web -- cat /etc/resolv.conf
+
+# CoreDNS
+kubectl get pods -n kube-system -l k8s-app=kube-dns
+kubectl logs -n kube-system -l k8s-app=kube-dns
+kubectl get cm coredns -n kube-system -o yaml              # Corefile
+kubectl rollout restart deployment/coredns -n kube-system
+
+# Ingress
+kubectl get ingressclass
+kubectl get ingress -A
+kubectl describe ingress web
+
+# Gateway API
+kubectl get gatewayclass
+kubectl get gateway -A
+kubectl get httproute -A
+kubectl describe gateway web-gw
+kubectl describe httproute web-route
+
+# NetworkPolicy
+kubectl get netpol -A
+kubectl describe netpol default-deny -n dev
+
+# kube-proxy, CNI и диапазоны адресов (на control plane)
+kubectl get ds -n kube-system                              # kube-proxy и CNI-плагин
+kubectl logs -n kube-system -l k8s-app=kube-proxy
+ls /etc/cni/net.d/ /opt/cni/bin/
+grep service-cluster-ip-range /etc/kubernetes/manifests/kube-apiserver.yaml
+grep cluster-cidr /etc/kubernetes/manifests/kube-controller-manager.yaml
+kubectl get nodes -o jsonpath='{.items[*].spec.podCIDR}'</code></pre>
+    <p>DNS-имя сервиса: <code>web.dev.svc.cluster.local</code> (сервис, namespace, <code>svc.cluster.local</code>). Пустой список endpoints почти всегда означает, что селектор Service не совпадает с метками подов или поды не в состоянии Ready.</p>
+    <p class="kref-more">Подробно: <a href="../get/index.html"><code>kubectl get</code></a>, <a href="../describe/index.html"><code>kubectl describe</code></a>, <a href="../port-forward/index.html"><code>kubectl port-forward</code></a>, <a href="../run/index.html"><code>kubectl run</code></a>, <a href="../exec/index.html"><code>kubectl exec</code></a>, <a href="../logs/index.html"><code>kubectl logs</code></a>.</p>
+  </section>
+
+  <section id="storage">
+    <h2>Хранилище</h2>
+    <p>PV, PVC и StorageClass создаются только из YAML; kubectl нужен для проверки привязки и точечных правок.</p>
+    <pre><code class="language-bash">kubectl get sc                                    # StorageClass, отметка (default)
+kubectl get pv
+kubectl get pvc -A
+kubectl describe pvc data                         # причина Pending в Events
+kubectl get pv --sort-by=.spec.capacity.storage
+
+kubectl patch pv pv01 -p '{"spec":{"persistentVolumeReclaimPolicy":"Retain"}}'
+kubectl patch pvc data -p '{"spec":{"resources":{"requests":{"storage":"2Gi"}}}}'   # расширение тома
+kubectl patch sc local-path -p '{"metadata":{"annotations":{"storageclass.kubernetes.io/is-default-class":"true"}}}'
+
+kubectl get csidrivers,csinodes
+kubectl get volumeattachments</code></pre>
+    <p>PVC привязывается к PV при совпадении <code>storageClassName</code>, режима доступа и достаточном объёме. Режимы доступа: <code>ReadWriteOnce</code>, <code>ReadOnlyMany</code>, <code>ReadWriteMany</code>, <code>ReadWriteOncePod</code>. Расширение PVC работает только при <code>allowVolumeExpansion: true</code> в StorageClass; при <code>volumeBindingMode: WaitForFirstConsumer</code> PVC остаётся Pending до появления пода.</p>
+    <p class="kref-more">Подробно: <a href="../get/index.html"><code>kubectl get</code></a>, <a href="../describe/index.html"><code>kubectl describe</code></a>, <a href="../patch/index.html"><code>kubectl patch</code></a>.</p>
+  </section>
+
+  <section id="rbac">
+    <h2>RBAC и доступ</h2>
+    <p>Role и RoleBinding создаются императивно, а <code>auth can-i</code> сразу проверяет результат.</p>
+    <pre><code class="language-bash"># ServiceAccount, Role, ClusterRole
+kubectl create serviceaccount app-sa -n dev
+kubectl create role pod-reader --verb=get,list,watch --resource=pods -n dev
+kubectl create role cm-editor --verb=get,update --resource=configmaps --resource-name=app-cfg -n dev
+kubectl create clusterrole node-reader --verb=get,list --resource=nodes
+kubectl create clusterrole deploy-mgr --verb=create,delete --resource=deployments.apps
+
+# Привязки
+kubectl create rolebinding read-pods --role=pod-reader --user=jane -n dev
+kubectl create rolebinding sa-read --role=pod-reader --serviceaccount=dev:app-sa -n dev
+kubectl create rolebinding dev-admin --clusterrole=admin --user=jane -n dev    # ClusterRole в пределах namespace
+kubectl create clusterrolebinding node-read --clusterrole=node-reader --user=jane
+kubectl create clusterrolebinding devs-view --clusterrole=view --group=devs
+
+# Проверка прав
+kubectl auth can-i create pods --as=jane -n dev
+kubectl auth can-i list secrets --as=system:serviceaccount:dev:app-sa -n dev
+kubectl auth can-i --list --as=jane -n dev
+kubectl auth whoami
+kubectl get role,rolebinding -n dev
+kubectl get rolebinding -n dev -o wide                 # колонки USERS, GROUPS, SERVICEACCOUNTS
+kubectl describe clusterrole node-reader
+
+# Сертификат пользователя через CSR
+openssl genrsa -out jane.key 2048
+openssl req -new -key jane.key -subj "/CN=jane/O=devs" -out jane.csr
+base64 -w0 jane.csr                                    # значение для spec.request
+kubectl get csr
+kubectl certificate approve jane
+kubectl certificate deny jane
+kubectl get csr jane -o jsonpath='{.status.certificate}' | base64 -d &gt; jane.crt
+openssl x509 -in /etc/kubernetes/pki/apiserver.crt -noout -text    # срок действия и SAN
+
+# kubeconfig и токены
+kubectl config set-credentials jane --client-certificate=jane.crt --client-key=jane.key --embed-certs=true
+kubectl config set-context jane-ctx --cluster=kubernetes --user=jane --namespace=dev
+kubectl config use-context jane-ctx
+kubectl create token app-sa -n dev --duration=1h</code></pre>
+    <p>Role и RoleBinding действуют в одном namespace, ClusterRole и ClusterRoleBinding на весь кластер. В CSR поле <code>CN</code> становится именем пользователя, <code>O</code> группой; <code>signerName</code> для клиентского сертификата: <code>kubernetes.io/kube-apiserver-client</code>.</p>
+    <p class="kref-more">Подробно: <a href="../create/index.html"><code>kubectl create</code></a>, <a href="../auth/index.html"><code>kubectl auth</code></a>, <a href="../certificate/index.html"><code>kubectl certificate</code></a>, <a href="../config/index.html"><code>kubectl config</code></a>.</p>
+  </section>
+
+  <section id="maintenance">
+    <h2>Обслуживание кластера</h2>
+    <p>Обновление идёт по одной минорной версии за раз: сначала kubeadm и control plane, затем kubelet на каждом узле.</p>
+    <pre><code class="language-bash"># Состояние кластера и kubeadm
+kubectl get nodes
+kubectl get pods -n kube-system
+kubectl get --raw='/readyz?verbose'
+kubeadm version
+kubeadm token list
+kubeadm token create --print-join-command            # готовая команда join для нового узла
+kubeadm certs check-expiration
+kubeadm certs renew all
+kubeadm init --pod-network-cidr=10.244.0.0/16        # новый control plane
+kubeadm reset                                        # очистить узел от конфигурации kubeadm
+
+# Обновление control plane (пример: v1.36 → v1.37)
+vim /etc/apt/sources.list.d/kubernetes.list          # заменить v1.36 на v1.37 в адресе репозитория
+apt-get update &amp;&amp; apt-cache madison kubeadm          # доступные версии пакета
+apt-mark unhold kubeadm &amp;&amp; apt-get install -y kubeadm='1.37.0-*' &amp;&amp; apt-mark hold kubeadm
+kubeadm upgrade plan
+kubeadm upgrade apply v1.37.0
+kubectl drain controlplane --ignore-daemonsets
+apt-mark unhold kubelet kubectl &amp;&amp; apt-get install -y kubelet='1.37.0-*' kubectl='1.37.0-*' &amp;&amp; apt-mark hold kubelet kubectl
+systemctl daemon-reload &amp;&amp; systemctl restart kubelet
+kubectl uncordon controlplane
+
+# Обновление worker-узла
+kubectl drain node01 --ignore-daemonsets             # с control plane
+ssh node01                                           # дальше на самом узле: репозиторий и пакет kubeadm как выше
+kubeadm upgrade node
+apt-mark unhold kubelet kubectl &amp;&amp; apt-get install -y kubelet='1.37.0-*' kubectl='1.37.0-*' &amp;&amp; apt-mark hold kubelet kubectl
+systemctl daemon-reload &amp;&amp; systemctl restart kubelet
+exit
+kubectl uncordon node01                              # с control plane</code></pre>
+    <p>Резервная копия etcd снимается через <code>etcdctl</code>, а восстанавливается через <code>etcdutl</code>. Пути к сертификатам берутся из <code>/etc/kubernetes/manifests/etcd.yaml</code>.</p>
+    <pre><code class="language-bash">etcdctl --endpoints=https://127.0.0.1:2379 \
+  --cacert=/etc/kubernetes/pki/etcd/ca.crt \
+  --cert=/etc/kubernetes/pki/etcd/server.crt \
+  --key=/etc/kubernetes/pki/etcd/server.key \
+  snapshot save /opt/backup/etcd.db
+
+etcdutl snapshot status /opt/backup/etcd.db -w table
+etcdutl snapshot restore /opt/backup/etcd.db --data-dir=/var/lib/etcd-restore
+vim /etc/kubernetes/manifests/etcd.yaml              # hostPath тома etcd-data заменить на /var/lib/etcd-restore
+crictl ps | grep -e etcd -e kube-apiserver           # дождаться перезапуска
+
+# с теми же флагами --endpoints, --cacert, --cert, --key
+etcdctl member list -w table
+etcdctl endpoint health</code></pre>
+    <p>В etcd 3.6 команды <code>snapshot restore</code> и <code>snapshot status</code> убраны из <code>etcdctl</code> и остались только в <code>etcdutl</code> (<a href="https://etcd.io/blog/2025/announcing-etcd-3.6/">анонс etcd 3.6</a>). В кластере Kubernetes v1.37, созданном kubeadm, работает etcd 3.7 — там то же самое: <code>etcdctl snapshot save</code> есть, а <code>status</code> и <code>restore</code> — только у <code>etcdutl</code>. На etcd 3.5 и старше работает и <code>etcdctl snapshot restore</code>.</p>
+    <p class="kref-more">Подробно: <a href="../get/index.html"><code>kubectl get</code></a>, <a href="../drain/index.html"><code>kubectl drain</code></a>, <a href="../uncordon/index.html"><code>kubectl uncordon</code></a>, <a href="../cordon/index.html"><code>kubectl cordon</code></a>.</p>
+  </section>
+
+  <section id="troubleshooting">
+    <h2>Troubleshooting</h2>
+    <p>Порядок диагностики: <code>describe</code> и события, затем логи, затем kubelet и контейнеры на самом узле.</p>
+    <pre><code class="language-bash"># Поды
+kubectl describe pod web                              # Events внизу вывода
+kubectl logs web
+kubectl logs web -c sidecar
+kubectl logs web --previous                           # предыдущий запуск (CrashLoopBackOff)
+kubectl logs web -f --tail=50
+kubectl logs web --all-containers --since=10m
+kubectl logs -l app=web --prefix
+kubectl logs deploy/web
+kubectl exec -it web -- sh
+kubectl exec web -c sidecar -- cat /etc/config/app.conf
+kubectl cp web:/var/log/app.log ./app.log
+kubectl debug -it web --image=busybox:1.37 --target=web    # ephemeral-контейнер в поде
+kubectl debug node/node01 -it --image=busybox:1.37         # под на узле, файловая система узла в /host
+
+# События и метрики
+kubectl get events -n dev --sort-by=.metadata.creationTimestamp
+kubectl get events -A --field-selector=type=Warning
+kubectl events --for=pod/web
+kubectl top nodes
+kubectl top pods -A --sort-by=cpu
+kubectl top pod web --containers
+
+# Узел и kubelet (на самом узле)
+kubectl describe node node01                          # Conditions, Taints, Allocated resources
+systemctl status kubelet
+systemctl restart kubelet
+systemctl enable --now kubelet
+systemctl cat kubelet                                 # unit и drop-in 10-kubeadm.conf
+journalctl -u kubelet -n 100 --no-pager
+journalctl -u kubelet -f
+journalctl -u containerd --since "10 min ago"
+cat /var/lib/kubelet/config.yaml
+cat /var/lib/kubelet/kubeadm-flags.env
+
+# Control plane
+kubectl get pods -n kube-system
+kubectl logs -n kube-system kube-apiserver-controlplane
+ls /etc/kubernetes/manifests/                         # kube-apiserver, etcd, scheduler, controller-manager
+crictl ps -a                                          # контейнеры, когда API-сервер недоступен
+crictl logs CONTAINER_ID
+crictl inspect CONTAINER_ID
+crictl pods
+crictl images
+ls /var/log/pods/ /var/log/containers/</code></pre>
+    <div class="table-wrap"><table class="data">
+      <thead><tr><th>Симптом</th><th>Что проверять</th></tr></thead>
+      <tbody>
+        <tr><td>Под в <code>Pending</code></td><td><code>describe pod</code>: нехватка ресурсов, taints, nodeSelector, непривязанный PVC</td></tr>
+        <tr><td><code>ImagePullBackOff</code>, <code>ErrImagePull</code></td><td>Имя и тег образа, <code>imagePullSecrets</code></td></tr>
+        <tr><td><code>CrashLoopBackOff</code></td><td><code>logs --previous</code>, <code>command</code> и <code>args</code>, probes</td></tr>
+        <tr><td><code>CreateContainerConfigError</code></td><td>Отсутствующий ConfigMap или Secret</td></tr>
+        <tr><td><code>OOMKilled</code></td><td>Лимит памяти в <code>resources.limits</code></td></tr>
+        <tr><td>Узел в <code>NotReady</code></td><td><code>systemctl status kubelet</code>, <code>journalctl -u kubelet</code>, containerd, CNI</td></tr>
+        <tr><td><code>kubectl</code> не отвечает</td><td><code>crictl ps -a</code>, манифесты в <code>/etc/kubernetes/manifests/</code>, логи kube-apiserver</td></tr>
+        <tr><td>Service не отвечает</td><td>Selector, endpoints, <code>targetPort</code>, NetworkPolicy</td></tr>
+      </tbody>
+    </table></div>
+    <p class="kref-more">Подробно: <a href="../describe/index.html"><code>kubectl describe</code></a>, <a href="../logs/index.html"><code>kubectl logs</code></a>, <a href="../exec/index.html"><code>kubectl exec</code></a>, <a href="../cp/index.html"><code>kubectl cp</code></a>, <a href="../debug/index.html"><code>kubectl debug</code></a>, <a href="../events/index.html"><code>kubectl events</code></a>, <a href="../top/index.html"><code>kubectl top</code></a>, <a href="../attach/index.html"><code>kubectl attach</code></a>.</p>
+  </section>
+
+  <section id="output">
+    <h2>Формат вывода: JSONPath, custom-columns, сортировка</h2>
+    <p>Задачи вида «записать в файл список…» решаются через <code>-o jsonpath</code>, <code>-o custom-columns</code> и <code>--sort-by</code>.</p>
+    <pre><code class="language-bash"># JSONPath
+kubectl get nodes -o jsonpath='{.items[*].metadata.name}'
+kubectl get nodes -o jsonpath='{range .items[*]}{.metadata.name}{"\t"}{.status.capacity.cpu}{"\n"}{end}'
+kubectl get nodes -o jsonpath='{.items[*].status.addresses[?(@.type=="InternalIP")].address}'
+kubectl get pods -o jsonpath='{.items[*].spec.containers[*].image}'
+kubectl get pod web -o jsonpath='{.status.podIP}'
+
+# Свои колонки
+kubectl get pods -A -o custom-columns=NS:.metadata.namespace,NAME:.metadata.name,NODE:.spec.nodeName
+kubectl get pods -o custom-columns='NAME:.metadata.name,IMAGE:.spec.containers[*].image'
+
+# Сортировка и подсчёт
+kubectl get pv --sort-by=.spec.capacity.storage
+kubectl get pods --sort-by='.status.containerStatuses[0].restartCount'
+kubectl get pods -A --no-headers | wc -l
+kubectl get pods -o name
+
+# jq, go-template, вывод в файл
+kubectl get nodes -o json | jq -r '.items[].metadata.name'
+kubectl get secret db -o go-template='{{.data.password | base64decode}}'
+kubectl get deploy web -o yaml &gt; web.yaml
+kubectl get pods -A -o wide &gt; /opt/answers/pods.txt</code></pre>
+    <p>Структуру для пути JSONPath удобно подсмотреть в <code>kubectl get pod web -o json</code>.</p>
+    <p class="kref-more">Подробно: <a href="../get/index.html"><code>kubectl get</code></a>.</p>
+  </section>
+
+  <section id="helm">
+    <h2>Helm, Kustomize, CRD</h2>
+    <p>Программа требует ставить компоненты кластера через Helm и Kustomize и работать с CRD и операторами.</p>
+    <pre><code class="language-bash"># Helm
+helm repo add jetstack https://charts.jetstack.io
+helm repo update
+helm repo list
+helm search repo cert-manager --versions
+helm show values jetstack/cert-manager &gt; values.yaml
+helm install cert-manager jetstack/cert-manager -n cert-manager --create-namespace --set crds.enabled=true
+helm install cert-manager jetstack/cert-manager -n cert-manager -f values.yaml --version v1.16.0
+helm upgrade cert-manager jetstack/cert-manager -n cert-manager --set replicaCount=2
+helm upgrade --install cert-manager jetstack/cert-manager -n cert-manager
+helm list -A
+helm status cert-manager -n cert-manager
+helm get values cert-manager -n cert-manager
+helm get manifest cert-manager -n cert-manager
+helm history cert-manager -n cert-manager
+helm rollback cert-manager 1 -n cert-manager
+helm uninstall cert-manager -n cert-manager
+helm template cert-manager jetstack/cert-manager -f values.yaml &gt; rendered.yaml   # рендер без установки
+
+# Kustomize
+kubectl kustomize ./overlays/prod              # показать итоговый YAML
+kubectl apply -k ./overlays/prod
+kubectl diff -k ./overlays/prod
+kubectl delete -k ./overlays/prod
+
+# CRD и операторы
+kubectl get crd
+kubectl describe crd certificates.cert-manager.io
+kubectl api-resources --api-group=cert-manager.io
+kubectl explain certificate.spec
+kubectl get certificates -A
+kubectl get crd certificates.cert-manager.io -o jsonpath='{.spec.versions[*].name}'</code></pre>
+    <p class="kref-more">Подробно: <a href="../kustomize/index.html"><code>kubectl kustomize</code></a>, <a href="../apply/index.html"><code>kubectl apply</code></a>, <a href="../diff/index.html"><code>kubectl diff</code></a>, <a href="../delete/index.html"><code>kubectl delete</code></a>, <a href="../api-resources/index.html"><code>kubectl api-resources</code></a>, <a href="../explain/index.html"><code>kubectl explain</code></a>.</p>
+  </section>
+
+  <section id="sources">
+    <h2>Источники</h2>
+    <ul>
+      <li><a href="https://kubernetes.io/docs/reference/kubectl/">kubectl, справочник Kubernetes</a> и <a href="https://kubernetes.io/docs/reference/kubectl/quick-reference/">официальная шпаргалка kubectl</a></li>
+      <li><a href="https://training.linuxfoundation.org/certification/certified-kubernetes-administrator-cka/">Certified Kubernetes Administrator (CKA), Linux Foundation</a>: версия Kubernetes на экзамене, длительность, домены и их веса</li>
+      <li><a href="https://github.com/cncf/curriculum">cncf/curriculum</a>: PDF программы CKA v1.37</li>
+      <li><a href="https://kubernetes.io/docs/reference/kubectl/generated/kubectl_autoscale">kubectl autoscale, справочник Kubernetes</a>: флаги <code>--cpu</code> и <code>--memory</code></li>
+      <li><a href="https://etcd.io/blog/2025/announcing-etcd-3.6/">Announcing etcd v3.6.0</a>: перенос <code>snapshot restore</code> и <code>snapshot status</code> в <code>etcdutl</code></li>
+    </ul>
+  </section>
+</main>
+</body>
+</html>

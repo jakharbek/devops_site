@@ -1,0 +1,142 @@
+<!doctype html>
+<!-- Страницу собирает tools/kubectl.mjs из tools/kubectl/ — не правьте её руками. -->
+<html lang="ru" data-kubectl="edit">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>kubectl edit · Команды kubectl — DevOps по косточкам</title>
+  <meta name="description" content="kubectl edit: kubectl edit: как он применяет изменения, что делать с неизменяемыми полями и копией в /tmp. Синтаксис, флаги, примеры с настоящим выводом, частые ошибки.">
+  <link rel="icon" href="../../assets/img/favicon.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600&family=STIX+Two+Text:ital,wght@0,400;0,500;1,400&family=JetBrains+Mono:wght@400&display=swap">
+  <link rel="stylesheet" href="../../assets/css/site.css">
+  <script src="../../assets/js/boot.js" data-root="../../" data-page="doc"></script>
+  <script type="application/json" id="dv-doc">{"up":{"href":"kubectl/index.html","text":"Команды kubectl"},"kicker":"Статья 8 из 45 · Основные: чтение и правка","title":"kubectl edit","subtitle":"kubectl edit: как он применяет изменения, что делать с неизменяемыми полями и копией в /tmp","nav":{"prev":{"href":"kubectl/get/index.html","n":"7","title":"kubectl get"},"next":{"href":"kubectl/delete/index.html","n":"9","title":"kubectl delete"},"label":"Соседние статьи"}}</script>
+</head>
+<body>
+<main class="lesson kref">
+  <section class="unnumbered" id="about">
+    <h2>Коротко</h2>
+    <div class="table-wrap"><table class="data kref-facts">
+      <tbody>
+        <tr><td>Что делает</td><td>Править объект в редакторе</td></tr>
+        <tr><td>В справке kubectl</td><td><span lang="en">Edit a resource from the default editor.</span></td></tr>
+        <tr><td>Группа</td><td><a href="../index.html#g-inter">Основные: чтение и правка</a> <span class="kref-en" lang="en">Basic Commands (Intermediate)</span></td></tr>
+        <tr><td>Официальная справка</td><td><a href="https://kubernetes.io/docs/reference/kubectl/generated/kubectl_edit/">kubernetes.io › kubectl edit</a></td></tr>
+        <tr><td>Проверено</td><td>kubectl v1.37.4 и настоящий кластер Kubernetes v1.37.0 (kind v0.33.0: lab-control-plane, lab-worker, lab-worker2; containerd 2.3, CNI kindnet, metrics-server v0.8.0), 12.12.2026</td></tr>
+      </tbody>
+    </table></div>
+    <pre data-title="Синтаксис"><code class="language-plaintext">kubectl edit (RESOURCE/NAME | -f FILENAME) [options]</code></pre>
+  </section>
+
+<section id="why">
+    <h2>Зачем</h2>
+    <p class="lead"><code>kubectl edit</code> открывает живой объект кластера в текстовом редакторе, а после сохранения и выхода отправляет изменения на сервер. Удобно для точечной правки, когда не хочется вспоминать путь для <a href="../patch/index.html"><code>patch</code></a> и нет исходного манифеста для <a href="../apply/index.html"><code>apply</code></a>.</p>
+  </section>
+
+  <section id="how">
+    <h2>Как работает</h2>
+    <ol class="steps">
+      <li><b>Скачать.</b> kubectl получает объект (<code>GET</code>) и пишет его во временный файл в YAML (<code>-o json</code> — в JSON) с комментарием-шапкой.</li>
+      <li><b>Открыть редактор.</b> Редактор берётся из <code>KUBE_EDITOR</code>, затем <code>EDITOR</code>, иначе <code>vi</code> (в Windows — <code>notepad</code>).</li>
+      <li><b>Сравнить.</b> После выхода kubectl сравнивает файл с исходным. Нет изменений — «Edit cancelled, no changes made». Пустой файл — отмена.</li>
+      <li><b>Применить патч.</b> Изменения уходят на сервер патчем (strategic merge для встроенных типов, JSON merge для CRD). Если сервер отклонил правку, файл открывается снова с текстом ошибки в комментариях; если выйти без новых изменений — копия сохраняется в <code>/tmp/kubectl-edit-*.yaml</code>.</li>
+    </ol>
+    <p>Можно редактировать несколько объектов сразу (<code>kubectl edit deploy/a svc/b</code>) — они откроются одним списком.</p>
+  </section>
+
+  <section id="flags">
+    <h2>Флаги</h2>
+    <div class="table-wrap"><table class="data flags">
+      <thead><tr><th>Флаг</th><th>Что делает</th></tr></thead>
+      <tbody>
+        <tr><td><code>-o</code>, <code>--output</code></td><td>В каком формате открыть объект: <code>yaml</code> (по умолчанию) или <code>json</code>; с <code>--output-patch</code> — формат вывода результата.</td></tr>
+        <tr><td><code>--output-patch</code></td><td>Напечатать патч, который был отправлен.</td></tr>
+        <tr><td><code>--subresource</code></td><td>Править подресурс: <code>status</code> или <code>scale</code>.</td></tr>
+        <tr><td><code>--save-config</code></td><td>Обновить аннотацию <code>last-applied-configuration</code>.</td></tr>
+        <tr><td><code>--validate</code></td><td>Проверка схемы: <code>strict</code>, <code>warn</code>, <code>ignore</code>.</td></tr>
+        <tr><td><code>--windows-line-endings</code></td><td>Переводы строк Windows (по умолчанию — как принято в ОС).</td></tr>
+        <tr><td><code>-f</code>, <code>-k</code>, <code>-R</code></td><td>Править объекты, описанные в файле или каталоге Kustomize.</td></tr>
+        <tr><td><code>--field-manager</code></td><td>Имя менеджера полей (по умолчанию <code>kubectl-edit</code>).</td></tr>
+      </tbody>
+    </table></div>
+  </section>
+
+  <section id="examples">
+    <h2>Примеры</h2>
+    <p>Чтобы вывод был воспроизводимым, вместо интерактивного vim здесь редактор — <code>sed</code> из переменной <code>KUBE_EDITOR</code>. Kubectl всё равно, кто правит файл: он только сравнивает его до и после.</p>
+    <p>Успешная правка — Deployment начинает добавлять реплики:</p>
+    <pre class="console"><code>$ KUBE_EDITOR="sed -i 's/replicas: 3/replicas: 5/'" kubectl edit deployment web
+deployment.apps/web edited
+$ kubectl get deploy web
+NAME   READY   UP-TO-DATE   AVAILABLE   AGE
+web    3/5     5            3           81s</code></pre>
+    <p>Выход без изменений:</p>
+    <pre class="console"><code>$ KUBE_EDITOR=true kubectl edit deployment web
+Edit cancelled, no changes made.</code></pre>
+    <p>Неверное значение: сервер отклонил правку, kubectl открыл файл ещё раз, второй проход ничего не изменил — и копия сохранена. Так выглядит шапка сохранённой копии:</p>
+    <pre class="console"><code>$ KUBE_EDITOR="sed -i 's/replicas: 5/replicas: five/'" kubectl edit deployment web
+error: deployments.apps "web" is invalid
+A copy of your changes has been stored to "/tmp/kubectl-edit-2060752246.yaml"
+error: Edit cancelled, no valid changes were saved.
+$ head -12 /tmp/kubectl-edit-2060752246.yaml
+# Please edit the object below. Lines beginning with a '#' will be ignored,
+# and an empty file will abort the edit. If an error occurs while saving this file will be
+# reopened with the relevant failures.
+#
+# deployments.apps "web" was not valid:
+# * patch: Invalid value: "map[spec:map[replicas:five] status:map[replicas:five]]": unrecognized type: int32
+#
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  annotations:
+    deployment.kubernetes.io/revision: "1"</code></pre>
+    <p>Неизменяемое поле пода. У работающего пода можно менять только образы, <code>activeDeadlineSeconds</code>, добавлять tolerations и <code>terminationGracePeriodSeconds</code> в особом случае — всё перечислено в ошибке. Решение — пересоздать под из сохранённой копии через <a href="../replace/index.html"><code>replace --force</code></a> (строки-комментарии kubectl пропустит):</p>
+    <pre class="console"><code>$ KUBE_EDITOR="sed -i 's/restartPolicy: Always/restartPolicy: Never/'" kubectl edit pod db
+error: pods "db" is invalid
+A copy of your changes has been stored to "/tmp/kubectl-edit-950913476.yaml"
+error: Edit cancelled, no valid changes were saved.
+$ head -8 /tmp/kubectl-edit-950913476.yaml
+# Please edit the object below. Lines beginning with a '#' will be ignored,
+# and an empty file will abort the edit. If an error occurs while saving this file will be
+# reopened with the relevant failures.
+#
+# pods "db" was not valid:
+# * spec: Forbidden: pod updates may not change fields other than `spec.containers[*].image`,`spec.initContainers[*].image`,`spec.activeDeadlineSeconds`,`spec.tolerations` (only additions to existing tolerations),`spec.terminationGracePeriodSeconds` (allow it to be set to 1 if it was previously negative)
+# @@ -138,7 +138,7 @@
+#    }
+$ kubectl replace --force -f /tmp/kubectl-edit-950913476.yaml
+pod "db" deleted from default namespace
+pod/db replaced
+$ kubectl get pod db -o jsonpath='{.spec.restartPolicy}'; echo
+Never</code></pre>
+  </section>
+
+  <section id="pitfalls">
+    <h2>Частые ошибки</h2>
+    <div class="env warn" data-label="Правка пода, которым владеет контроллер"><p>Под из Deployment можно пересоздать с правкой, но контроллер вернёт всё как было, как только под пересоздастся заново. Правьте владельца — Deployment, StatefulSet, DaemonSet, — а не под.</p></div>
+    <div class="env warn" data-label="Табуляция в YAML"><p>Отступы в YAML — только пробелами. Табуляция даёт ошибку разбора, и kubectl снова откроет файл. В vim: <code>:set expandtab</code> (или файл <code>~/.vimrc</code> из <a href="../cheatsheet/index.html#setup">шпаргалки</a>).</p></div>
+    <div class="env warn" data-label="Правка status"><p>Поля <code>status</code> в открытом файле можно менять сколько угодно — сервер их игнорирует. Для правки статуса нужен <code>--subresource=status</code> (и права на <code>…/status</code>).</p></div>
+  </section>
+
+  <section id="exam">
+    <h2>На экзамене</h2>
+    <div class="env tip"><p>Перед правкой объекта, у которого много неизменяемых полей (под), сразу сохраните его: <code>k get pod web -o yaml &gt; web.yaml</code>, поправьте файл и выполните <code>k replace --force -f web.yaml</code>. Если всё же ушли в <code>edit</code> и получили отказ — копия уже лежит в <code>/tmp/kubectl-edit-*.yaml</code>.</p></div>
+    <div class="env tip"><p>Редактор на экзаменационных машинах — vim; можно задать <code>export KUBE_EDITOR=nano</code>. Выйти с сохранением в vim — <kbd>Esc</kbd> <code>:wq</code>, без сохранения — <code>:q!</code>.</p></div>
+  </section>
+
+  <section class="unnumbered" id="related">
+    <h2>Связанные команды</h2>
+    <ul class="kref-rel">
+      <li><a href="../apply/index.html"><code>kubectl apply</code></a> — декларативно применить манифесты</li>
+      <li><a href="../patch/index.html"><code>kubectl patch</code></a> — точечно изменить поля</li>
+      <li><a href="../replace/index.html"><code>kubectl replace</code></a> — заменить объект целиком</li>
+      <li><a href="../set/index.html"><code>kubectl set</code></a> — изменить отдельные поля объекта</li>
+    </ul>
+    <p class="kref-back"><a href="../index.html">Все команды kubectl</a> · <a href="../cheatsheet/index.html">Шпаргалка</a></p>
+  </section>
+</main>
+</body>
+</html>

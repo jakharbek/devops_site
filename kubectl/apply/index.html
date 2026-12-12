@@ -1,0 +1,232 @@
+<!doctype html>
+<!-- Страницу собирает tools/kubectl.mjs из tools/kubectl/ — не правьте её руками. -->
+<html lang="ru" data-kubectl="apply">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>kubectl apply · Команды kubectl — DevOps по косточкам</title>
+  <meta name="description" content="kubectl apply: Создать или обновить из файлов, каталогов и Kustomize; трёхстороннее слияние, server-side apply, prune. Синтаксис, флаги, примеры с настоящим выводом, частые ошибки.">
+  <link rel="icon" href="../../assets/img/favicon.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600&family=STIX+Two+Text:ital,wght@0,400;0,500;1,400&family=JetBrains+Mono:wght@400&display=swap">
+  <link rel="stylesheet" href="../../assets/css/site.css">
+  <script src="../../assets/js/boot.js" data-root="../../" data-page="doc"></script>
+  <script type="application/json" id="dv-doc">{"up":{"href":"kubectl/index.html","text":"Команды kubectl"},"kicker":"Статья 31 из 45 · Декларативная работа","title":"kubectl apply","subtitle":"Создать или обновить из файлов, каталогов и Kustomize; трёхстороннее слияние, server-side apply, prune","nav":{"prev":{"href":"kubectl/diff/index.html","n":"30","title":"kubectl diff"},"next":{"href":"kubectl/patch/index.html","n":"32","title":"kubectl patch"},"label":"Соседние статьи"}}</script>
+</head>
+<body>
+<main class="lesson kref">
+  <section class="unnumbered" id="about">
+    <h2>Коротко</h2>
+    <div class="table-wrap"><table class="data kref-facts">
+      <tbody>
+        <tr><td>Что делает</td><td>Декларативно применить манифесты</td></tr>
+        <tr><td>В справке kubectl</td><td><span lang="en">Apply a configuration to a resource by file name or stdin. The resource name must be specified. This resource will be created if it doesn't exist yet. To use 'apply', always create the resource initially with either 'apply' or 'create --save-config'.</span></td></tr>
+        <tr><td>Группа</td><td><a href="../index.html#g-advanced">Декларативная работа</a> <span class="kref-en" lang="en">Advanced Commands</span></td></tr>
+        <tr><td>Подкоманды</td><td><span class="kref-subs"><a href="#sub-edit-last-applied"><code>edit-last-applied</code></a> <a href="#sub-set-last-applied"><code>set-last-applied</code></a> <a href="#sub-view-last-applied"><code>view-last-applied</code></a></span></td></tr>
+        <tr><td>Официальная справка</td><td><a href="https://kubernetes.io/docs/reference/kubectl/generated/kubectl_apply/">kubernetes.io › kubectl apply</a></td></tr>
+        <tr><td>Проверено</td><td>kubectl v1.37.4 и настоящий кластер Kubernetes v1.37.0 (kind v0.33.0: lab-control-plane, lab-worker, lab-worker2; containerd 2.3, CNI kindnet, metrics-server v0.8.0), 12.12.2026</td></tr>
+      </tbody>
+    </table></div>
+    <pre data-title="Синтаксис"><code class="language-plaintext">kubectl apply (-f FILENAME | -k DIRECTORY) [options]</code></pre>
+  </section>
+
+<section id="why">
+    <h2>Зачем</h2>
+    <p class="lead"><code>kubectl apply</code> — основа декларативной работы: вы описываете желаемое состояние в YAML, а apply приводит к нему кластер — создаёт отсутствующее, меняет изменившееся, не трогает остальное. Один и тот же файл можно применять сколько угодно раз; так работают GitOps, CI/CD и все серьёзные инсталляции.</p>
+  </section>
+
+  <section id="how">
+    <h2>Как работает</h2>
+    <p>Есть два режима.</p>
+    <p><strong>Клиентский apply</strong> (по умолчанию). kubectl хранит в аннотации <code>kubectl.kubernetes.io/last-applied-configuration</code> последний применённый манифест и считает трёхстороннее слияние: файл, последний применённый вариант и живой объект. Поле, которое было в прошлом файле и исчезло из нового, удаляется; поле, которого не было ни там, ни там (например, добавленное контроллером), остаётся.</p>
+    <p><strong>Серверный apply</strong> (<code>--server-side</code>). Слияние делает API-сервер, а владельцы полей записываются в <code>metadata.managedFields</code>. Если поле, которое вы применяете, последним менял другой «менеджер» (другая команда, контроллер, <code>kubectl patch</code>), сервер сообщает о конфликте, а не перетирает молча. <code>--force-conflicts</code> забирает поля себе.</p>
+    <p>С <code>--prune</code> apply ещё и удаляет объекты, которые раньше были применены, но из манифестов пропали, — среди объектов с указанными метками.</p>
+  </section>
+
+  <section id="subcommands">
+    <h2>Подкоманды</h2>
+    <p>Три подкоманды работают с аннотацией <code>last-applied-configuration</code> — «памятью» клиентского apply.</p>
+    <h3 id="sub-view-last-applied"><code>apply view-last-applied</code></h3>
+    <p>Показать последний применённый манифест объекта (YAML по умолчанию, <code>-o json</code>). Пусто — объект создан не через apply.</p>
+    <h3 id="sub-set-last-applied"><code>apply set-last-applied</code></h3>
+    <p>Записать в аннотацию содержимое файла, не меняя сам объект. Нужен, чтобы перевести объект, созданный <code>create</code>, под управление apply. Если аннотации ещё нет — только с <code>--create-annotation</code>.</p>
+    <h3 id="sub-edit-last-applied"><code>apply edit-last-applied</code></h3>
+    <p>Открыть аннотацию в редакторе (<code>$KUBE_EDITOR</code>, <code>$EDITOR</code>) и сохранить исправленную. Меняется только «память» apply, сам объект — нет: изменения скажутся на следующем слиянии.</p>
+  </section>
+
+  <section id="flags">
+    <h2>Флаги</h2>
+    <div class="table-wrap"><table class="data flags">
+      <thead><tr><th>Флаг</th><th>Что делает</th></tr></thead>
+      <tbody>
+        <tr><td><code>-f</code>, <code>--filename</code></td><td>Файл, папка, URL или <code>-</code> (стандартный ввод); можно несколько.</td></tr>
+        <tr><td><code>-k</code>, <code>--kustomize</code></td><td>Папка Kustomize — см. <a href="../kustomize/index.html"><code>kubectl kustomize</code></a>.</td></tr>
+        <tr><td><code>-R</code>, <code>--recursive</code></td><td>Обходить вложенные папки.</td></tr>
+        <tr><td><code>--dry-run</code></td><td><code>client</code> или <code>server</code> — проверить, не меняя.</td></tr>
+        <tr><td><code>--server-side</code></td><td>Серверный apply с владельцами полей.</td></tr>
+        <tr><td><code>--force-conflicts</code></td><td>Серверный apply: забрать спорные поля у других менеджеров.</td></tr>
+        <tr><td><code>--field-manager</code></td><td>Имя менеджера (по умолчанию <code>kubectl-client-side-apply</code>; для серверного — <code>kubectl</code>).</td></tr>
+        <tr><td><code>--prune</code></td><td>Удалить применённые ранее объекты, которых больше нет в манифестах; только вместе с <code>-l</code> или <code>--all</code>.</td></tr>
+        <tr><td><code>--prune-allowlist</code></td><td>Какие типы (<code>группа/версия/Kind</code>) участвуют в prune.</td></tr>
+        <tr><td><code>-l</code>, <code>--selector</code>; <code>--all</code></td><td>Отбор объектов из манифестов (и для prune).</td></tr>
+        <tr><td><code>--force</code></td><td>Если объект нельзя обновить (неизменяемое поле) — удалить и создать заново.</td></tr>
+        <tr><td><code>--grace-period</code>, <code>--cascade</code>, <code>--timeout</code>, <code>--wait</code></td><td>Как удалять при <code>--force</code> и <code>--prune</code>.</td></tr>
+        <tr><td><code>--overwrite</code></td><td>Перезаписывать изменения живого объекта значениями из файла (по умолчанию <code>true</code>).</td></tr>
+        <tr><td><code>--validate</code></td><td>Проверка схемы: <code>strict</code> (по умолчанию), <code>warn</code>, <code>ignore</code>.</td></tr>
+        <tr><td><code>--subresource</code></td><td>Применить к подресурсу (<code>status</code>, <code>scale</code>) — с <code>--server-side</code>.</td></tr>
+        <tr><td><code>--openapi-patch</code></td><td>Считать слияние по схеме OpenAPI (по умолчанию <code>true</code>).</td></tr>
+        <tr><td><code>-o</code>, <code>--output</code></td><td>Напечатать результат.</td></tr>
+        <tr><td><code>--create-annotation</code></td><td><code>set-last-applied</code>: создать аннотацию, если её нет.</td></tr>
+        <tr><td><code>--windows-line-endings</code></td><td><code>edit-last-applied</code>: окончания строк CRLF.</td></tr>
+      </tbody>
+    </table></div>
+  </section>
+
+  <section id="examples">
+    <h2>Примеры</h2>
+    <p>Файл <code>web.yaml</code> — Deployment <code>web</code> (2 реплики, nginx:1.27) и ConfigMap <code>web-config</code> (<code>LOG_LEVEL: info</code>). Первый apply создаёт, повторный ничего не меняет:</p>
+    <pre class="console"><code>$ kubectl apply -f web.yaml
+deployment.apps/web created
+configmap/web-config created
+$ kubectl apply -f web.yaml
+deployment.apps/web unchanged
+configmap/web-config unchanged</code></pre>
+    <p>Изменили файл — apply меняет только то, что отличается. Что именно изменится, заранее показывает <a href="../diff/index.html"><code>kubectl diff</code></a>:</p>
+    <pre class="console"><code>$ sed -i 's/replicas: 2/replicas: 3/; s/LOG_LEVEL: info/LOG_LEVEL: debug/' web.yaml
+$ kubectl apply -f web.yaml
+deployment.apps/web configured
+configmap/web-config configured</code></pre>
+    <p>Ручное изменение не переживёт следующий apply: файл — источник истины:</p>
+    <pre class="console"><code>$ kubectl scale deploy web --replicas=5
+deployment.apps/web scaled
+$ kubectl apply -f web.yaml
+deployment.apps/web configured
+configmap/web-config unchanged
+$ kubectl get deploy web -o jsonpath='{.spec.replicas}{"\n"}'
+3</code></pre>
+    <h3>Память apply</h3>
+    <pre class="console"><code>$ kubectl apply view-last-applied configmap web-config
+apiVersion: v1
+data:
+  LOG_LEVEL: debug
+kind: ConfigMap
+metadata:
+  annotations: {}
+  name: web-config
+  namespace: default
+$ kubectl apply view-last-applied deploy web -o json | jq -c .spec.template.spec.containers
+[{"image":"nginx:1.27","name":"nginx","ports":[{"containerPort":80}]}]</code></pre>
+    <p>Объект, созданный через <code>create</code>, аннотации не имеет: apply предупреждает и добавляет её сам:</p>
+    <pre class="console"><code>$ kubectl create configmap legacy --from-literal=k=v
+configmap/legacy created
+$ kubectl apply view-last-applied configmap legacy
+$ kubectl create configmap legacy --from-literal=k=v2 --dry-run=client -o yaml &gt; legacy.yaml; kubectl apply -f legacy.yaml
+Warning: resource configmaps/legacy is missing the kubectl.kubernetes.io/last-applied-configuration annotation which is required by kubectl apply. kubectl apply should only be used on resources created declaratively by either kubectl create --save-config or kubectl apply. The missing annotation will be patched automatically.
+configmap/legacy configured</code></pre>
+    <p>Чтобы взять объект под управление apply без изменений — <code>set-last-applied</code>:</p>
+    <pre class="console"><code>$ kubectl create configmap legacy2 --from-literal=k=v
+configmap/legacy2 created
+$ kubectl create configmap legacy2 --from-literal=k=v --dry-run=client -o yaml &gt; legacy2.yaml; kubectl apply set-last-applied -f legacy2.yaml
+error: no last-applied-configuration annotation found on resource: legacy2, to create the annotation, run the command with --create-annotation
+$ kubectl apply set-last-applied -f legacy2.yaml --create-annotation
+configmap/legacy2 configured
+$ kubectl apply view-last-applied cm legacy2
+apiVersion: v1
+data:
+  k: v
+kind: ConfigMap
+metadata:
+  name: legacy2
+  namespace: default</code></pre>
+    <p><code>edit-last-applied</code> (редактор заменён на <code>sed</code>) меняет только аннотацию — данные остались прежними:</p>
+    <pre class="console"><code>$ KUBE_EDITOR="sed -i 's/LOG_LEVEL: debug/LOG_LEVEL: warn/'" kubectl apply edit-last-applied cm web-config
+configmap/web-config edited
+$ kubectl get cm web-config -o jsonpath='{.data.LOG_LEVEL}{"\n"}'
+debug</code></pre>
+    <h3>Серверный apply и конфликты</h3>
+    <pre data-title="ssa.yaml"><code class="language-yaml">apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: ssa-demo
+data:
+  owner: team-a
+  color: blue</code></pre>
+    <pre class="console"><code>$ kubectl apply --server-side -f ssa.yaml
+configmap/ssa-demo serverside-applied
+$ kubectl patch cm ssa-demo -p '{"data":{"color":"red"}}'
+configmap/ssa-demo patched
+$ kubectl apply --server-side -f ssa.yaml
+error: Apply failed with 1 conflict: conflict with "kubectl-patch" using v1: .data.color
+Please review the fields above--they currently have other managers. Here
+are the ways you can resolve this warning:
+* If you intend to manage all of these fields, please re-run the apply
+  command with the `--force-conflicts` flag.
+* If you do not intend to manage all of the fields, please edit your
+  manifest to remove references to the fields that should keep their
+  current managers.
+* You may co-own fields by updating your manifest to match the existing
+  value; in this case, you'll become the manager if the other manager(s)
+  stop managing the field (remove it from their configuration).
+See https://kubernetes.io/docs/reference/using-api/server-side-apply/#conflicts
+$ kubectl apply --server-side -f ssa.yaml --force-conflicts
+configmap/ssa-demo serverside-applied
+$ kubectl get cm ssa-demo -o jsonpath='{.data.color}{"\n"}'
+blue
+$ kubectl get cm ssa-demo --show-managed-fields -o jsonpath='{range .metadata.managedFields[*]}{.manager}{" "}{.operation}{"\n"}{end}'
+kubectl Apply</code></pre>
+    <h3>Prune: удаление пропавшего из манифестов</h3>
+    <p>В папке <code>stack/</code> два ConfigMap с меткой <code>stack: demo</code>. Один файл удалили — prune удалит и объект. Но под метку попали и чужие объекты: на <code>web</code>, <code>web-config</code> и <code>extra</code> раньше тоже поставили <code>stack=demo</code>. Пробный запуск это показывает, настоящий — удаляет:</p>
+    <pre class="console"><code>$ kubectl apply -f stack/
+configmap/cm-a created
+configmap/cm-b created
+$ rm stack/b.yaml
+$ kubectl apply -f stack/ --prune -l stack=demo --dry-run=server
+configmap/cm-a unchanged (server dry run)
+W1212 10:22:59.963433    5818 prune.go:71] Deprecated: kubectl apply will no longer prune non-namespaced resources by default when used with the --namespace flag in a future release. To preserve the current behaviour, list the resources you want to target explicitly in the --prune-allowlist flag.
+configmap/cm-b pruned (server dry run)
+configmap/extra pruned (server dry run)
+configmap/web-config pruned (server dry run)
+Warning: v1 Endpoints is deprecated in v1.33+; use discovery.k8s.io/v1 EndpointSlice
+deployment.apps/web pruned (server dry run)
+$ kubectl apply -f stack/ --prune -l stack=demo
+configmap/cm-a unchanged
+W1212 10:23:02.150150    5828 prune.go:71] Deprecated: kubectl apply will no longer prune non-namespaced resources by default when used with the --namespace flag in a future release. To preserve the current behaviour, list the resources you want to target explicitly in the --prune-allowlist flag.
+configmap/cm-b pruned
+configmap/extra pruned
+configmap/web-config pruned
+Warning: v1 Endpoints is deprecated in v1.33+; use discovery.k8s.io/v1 EndpointSlice
+deployment.apps/web pruned
+$ kubectl get cm -l stack=demo
+NAME   DATA   AGE
+cm-a   1      5s</code></pre>
+  </section>
+
+  <section id="pitfalls">
+    <h2>Частые ошибки</h2>
+    <div class="env danger" data-label="--prune удаляет всё под меткой"><p>Prune удаляет любой объект с подходящей меткой, созданный через apply, если его нет в переданных манифестах, — в том числе из чужого «стека». Всегда сначала <code>--dry-run=server</code>, метку берите уникальную, а набор типов ограничьте <code>--prune-allowlist</code>. Для серьёзной работы удобнее Helm, Argo CD или Flux с их учётом объектов.</p></div>
+    <div class="env warn" data-label="Смешивание create, edit и apply"><p>Ручные изменения (edit, scale, patch) apply перетрёт, если поле есть в файле. А поле, добавленное вручную и отсутствующее в файле, apply не удалит: его нет в «памяти» apply, и слияние считает его чужим. Так объект незаметно расходится с манифестом. Выберите один способ управления объектом.</p></div>
+    <div class="env warn" data-label="Неизменяемые поля"><p>Селектор Deployment, большинство полей пода, <code>spec.clusterIP</code> сервиса изменить нельзя: apply вернёт <code>field is immutable</code>. Тогда — удалить и создать заново или <code>--force</code> (с простоем).</p></div>
+    <div class="env note" data-label="Большие объекты"><p>Аннотация <code>last-applied-configuration</code> ограничена 256 КБ. Огромные ConfigMap или CRD клиентский apply не осилит («metadata.annotations: Too long») — используйте <code>--server-side</code>.</p></div>
+  </section>
+
+  <section id="exam">
+    <h2>На экзамене</h2>
+    <div class="env tip"><p>Самый частый приём: сгенерировать заготовку (<code>k create … --dry-run=client -o yaml &gt; x.yaml</code>), дописать в редакторе то, чего нет во флагах, и <code>k apply -f x.yaml</code>. Если apply упал на неизменяемом поле — <code>k replace --force -f x.yaml</code> (см. <a href="../replace/index.html"><code>replace</code></a>).</p></div>
+  </section>
+
+  <section class="unnumbered" id="related">
+    <h2>Связанные команды</h2>
+    <ul class="kref-rel">
+      <li><a href="../diff/index.html"><code>kubectl diff</code></a> — сравнить манифест с кластером</li>
+      <li><a href="../create/index.html"><code>kubectl create</code></a> — создать объект из файла или одной командой</li>
+      <li><a href="../replace/index.html"><code>kubectl replace</code></a> — заменить объект целиком</li>
+      <li><a href="../kustomize/index.html"><code>kubectl kustomize</code></a> — собрать Kustomize</li>
+      <li><a href="../delete/index.html"><code>kubectl delete</code></a> — удалить объекты</li>
+      <li><a href="../edit/index.html"><code>kubectl edit</code></a> — править объект в редакторе</li>
+    </ul>
+    <p class="kref-back"><a href="../index.html">Все команды kubectl</a> · <a href="../cheatsheet/index.html">Шпаргалка</a></p>
+  </section>
+</main>
+</body>
+</html>

@@ -1,0 +1,151 @@
+<!doctype html>
+<!-- Страницу собирает tools/kubectl.mjs из tools/kubectl/ — не правьте её руками. -->
+<html lang="ru" data-kubectl="label">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>kubectl label · Команды kubectl — DevOps по косточкам</title>
+  <meta name="description" content="kubectl label: Добавить, перезаписать и снять метки; метки узлов для nodeSelector; селекторы. Синтаксис, флаги, примеры с настоящим выводом, частые ошибки.">
+  <link rel="icon" href="../../assets/img/favicon.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600&family=STIX+Two+Text:ital,wght@0,400;0,500;1,400&family=JetBrains+Mono:wght@400&display=swap">
+  <link rel="stylesheet" href="../../assets/css/site.css">
+  <script src="../../assets/js/boot.js" data-root="../../" data-page="doc"></script>
+  <script type="application/json" id="dv-doc">{"up":{"href":"kubectl/index.html","text":"Команды kubectl"},"kicker":"Статья 36 из 45 · Метки, аннотации, оболочка","title":"kubectl label","subtitle":"Добавить, перезаписать и снять метки; метки узлов для nodeSelector; селекторы","nav":{"prev":{"href":"kubectl/kustomize/index.html","n":"35","title":"kubectl kustomize"},"next":{"href":"kubectl/annotate/index.html","n":"37","title":"kubectl annotate"},"label":"Соседние статьи"}}</script>
+</head>
+<body>
+<main class="lesson kref">
+  <section class="unnumbered" id="about">
+    <h2>Коротко</h2>
+    <div class="table-wrap"><table class="data kref-facts">
+      <tbody>
+        <tr><td>Что делает</td><td>Метки объектов</td></tr>
+        <tr><td>В справке kubectl</td><td><span lang="en">Update the labels on a resource.</span></td></tr>
+        <tr><td>Группа</td><td><a href="../index.html#g-settings">Метки, аннотации, оболочка</a> <span class="kref-en" lang="en">Settings Commands</span></td></tr>
+        <tr><td>Официальная справка</td><td><a href="https://kubernetes.io/docs/reference/kubectl/generated/kubectl_label/">kubernetes.io › kubectl label</a></td></tr>
+        <tr><td>Проверено</td><td>kubectl v1.37.4 и настоящий кластер Kubernetes v1.37.0 (kind v0.33.0: lab-control-plane, lab-worker, lab-worker2; containerd 2.3, CNI kindnet, metrics-server v0.8.0), 12.12.2026</td></tr>
+      </tbody>
+    </table></div>
+    <pre data-title="Синтаксис"><code class="language-plaintext">kubectl label [--overwrite] (-f FILENAME | TYPE NAME) KEY_1=VAL_1 ... KEY_N=VAL_N [--resource-version=version] [options]</code></pre>
+  </section>
+
+<section id="why">
+    <h2>Зачем</h2>
+    <p class="lead"><code>kubectl label</code> добавляет, меняет и снимает метки (labels) объектов. Метки — основа связей в Kubernetes: по ним сервис находит поды, ReplicaSet считает свои реплики, NetworkPolicy выбирает, кого защищать, а планировщик — подходящий узел (<code>nodeSelector</code>).</p>
+  </section>
+
+  <section id="how">
+    <h2>Как работает</h2>
+    <p>Метка — пара <code>ключ=значение</code> в <code>metadata.labels</code>. Ключ: необязательный префикс-домен (<code>app.kubernetes.io/</code>) и имя до 63 символов из букв, цифр, <code>-</code>, <code>_</code>, <code>.</code>; значение — до 63 символов, может быть пустым. Синтаксис команды: <code>ключ=значение</code> — поставить, <code>ключ-</code> — снять. Существующее значение меняется только с <code>--overwrite</code>.</p>
+    <p>Поиск по меткам — селекторы <code>-l</code> в <code>get</code>, <code>delete</code>, <code>logs</code> и других командах: равенство (<code>env=dev</code>, <code>tier!=backend</code>), наборы (<code>env in (dev,stage)</code>), наличие (<code>env</code>, <code>!env</code>); условия через запятую объединяются по «и».</p>
+  </section>
+
+  <section id="flags">
+    <h2>Флаги</h2>
+    <div class="table-wrap"><table class="data flags">
+      <thead><tr><th>Флаг</th><th>Что делает</th></tr></thead>
+      <tbody>
+        <tr><td><code>--overwrite</code></td><td>Разрешить замену значения существующей метки.</td></tr>
+        <tr><td><code>--list</code></td><td>Показать метки объекта.</td></tr>
+        <tr><td><code>-l</code>, <code>--selector</code></td><td>Объекты по меткам.</td></tr>
+        <tr><td><code>--field-selector</code></td><td>Объекты по полям.</td></tr>
+        <tr><td><code>--all</code></td><td>Все объекты типа в namespace.</td></tr>
+        <tr><td><code>-A</code>, <code>--all-namespaces</code></td><td>Во всех namespace.</td></tr>
+        <tr><td><code>--resource-version</code></td><td>Менять, только если версия объекта совпадает.</td></tr>
+        <tr><td><code>--local</code></td><td>Только для файла <code>-f</code>, без сервера (с <code>-o</code>).</td></tr>
+        <tr><td><code>-f</code>, <code>-k</code>, <code>-R</code></td><td>Объекты из манифестов.</td></tr>
+        <tr><td><code>--dry-run</code>, <code>-o</code></td><td>Показать результат, не меняя.</td></tr>
+        <tr><td><code>--field-manager</code></td><td>Имя менеджера полей (по умолчанию <code>kubectl-label</code>).</td></tr>
+      </tbody>
+    </table></div>
+  </section>
+
+  <section id="examples">
+    <h2>Примеры</h2>
+    <p>Поставить и заменить:</p>
+    <pre class="console"><code>$ kubectl label pod a tier=frontend
+pod/a labeled
+$ kubectl label pod a tier=backend
+error: 'tier' already has a value (frontend), and --overwrite is false
+$ kubectl label pod a tier=backend --overwrite
+pod/a labeled</code></pre>
+    <p>Несколько объектов, метки столбцами (<code>-L</code>) и поиск:</p>
+    <pre class="console"><code>$ kubectl label pods a b env=dev
+pod/a labeled
+pod/b labeled
+$ kubectl get pods -L tier,env
+NAME                   READY   STATUS    RESTARTS   AGE   TIER      ENV
+a                      1/1     Running   0          3s    backend   dev
+b                      1/1     Running   0          3s              dev
+web-69c6f74b8b-nkcjk   1/1     Running   0          3s              
+web-69c6f74b8b-nwzg6   1/1     Running   0          3s              
+$ kubectl get pods -l 'env=dev,tier!=backend'
+NAME   READY   STATUS    RESTARTS   AGE
+b      1/1     Running   0          3s</code></pre>
+    <p>Снять метку, массово по <code>--all</code> и по селектору:</p>
+    <pre class="console"><code>$ kubectl label pod a tier-
+pod/a unlabeled
+$ kubectl label pods --all team=core
+pod/a labeled
+pod/b labeled
+pod/web-69c6f74b8b-nkcjk labeled
+pod/web-69c6f74b8b-nwzg6 labeled
+$ kubectl label pods -l env=dev env-
+pod/a unlabeled
+pod/b unlabeled</code></pre>
+    <p>Метка узла — для <code>nodeSelector</code> и affinity:</p>
+    <pre class="console"><code>$ kubectl label node lab-worker disktype=ssd
+node/lab-worker labeled
+$ kubectl get nodes -l disktype=ssd
+NAME         STATUS   ROLES    AGE   VERSION
+lab-worker   Ready    &lt;none&gt;   52m   v1.37.0</code></pre>
+    <p>Посмотреть метки, проверить без изменений, условное изменение:</p>
+    <pre class="console"><code>$ kubectl label pod a --list
+run=a
+team=core
+$ kubectl label pod a owner=me --dry-run=client -o jsonpath='{.metadata.labels}{"\n"}'
+{"owner":"me","run":"a","team":"core"}
+$ kubectl label pod a release=v1 --resource-version=1
+Error from server (Conflict): Operation cannot be fulfilled on pods "a": the object has been modified; please apply your changes to the latest version and try again</code></pre>
+    <p>Ограничения ключа и значения:</p>
+    <pre class="console"><code>$ kubectl label pod a 'bad key=1'
+The Pod "a" is invalid: metadata.labels: Invalid value: "bad key": name part must consist of alphanumeric characters, '-', '_' or '.', and must start and end with an alphanumeric character (e.g. 'MyName',  or 'my.name',  or '123-abc', regex used for validation is '([A-Za-z0-9][-A-Za-z0-9_.]*)?[A-Za-z0-9]')
+$ kubectl label pod a app=$(printf 'x%.0s' {1..70})
+error: invalid label value: "app=xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx": must be no more than 63 bytes</code></pre>
+    <p>Метка, по которой ReplicaSet считает поды, изменена у одного пода: под «выпал» из ReplicaSet (и из сервиса), и контроллер тут же создал замену. Так извлекают под для разбора, не трогая работу приложения:</p>
+    <pre class="console"><code>$ kubectl label pod web-69c6f74b8b-nkcjk app=debug --overwrite
+pod/web-69c6f74b8b-nkcjk labeled
+$ sleep 3; kubectl get pods -L app
+NAME                   READY   STATUS    RESTARTS   AGE   APP
+a                      1/1     Running   0          12s   
+b                      1/1     Running   0          12s   
+web-69c6f74b8b-nkcjk   1/1     Running   0          12s   debug
+web-69c6f74b8b-nwzg6   1/1     Running   0          12s   web
+web-69c6f74b8b-w2gqs   1/1     Running   0          3s    web</code></pre>
+  </section>
+
+  <section id="pitfalls">
+    <h2>Частые ошибки</h2>
+    <div class="env warn" data-label="Метка пода ≠ метка шаблона"><p><code>kubectl label deploy web …</code> меняет метки самого Deployment, а не его подов. Чтобы метку получили поды, она должна быть в <code>spec.template.metadata.labels</code> — через <a href="../edit/index.html"><code>edit</code></a>, <a href="../patch/index.html"><code>patch</code></a> или манифест (и это перезапустит поды).</p></div>
+    <div class="env warn" data-label="Осиротевшие поды"><p>Снятие с пода метки из селектора отвязывает его от ReplicaSet: появится замена, а старый под останется жить сам по себе — удалите его, когда закончите разбор.</p></div>
+    <div class="env note" data-label="Метки или аннотации"><p>Метки — для отбора, короткие и по правилам синтаксиса. Длинные описания, ссылки, служебные данные инструментов — в <a href="../annotate/index.html">аннотации</a>.</p></div>
+  </section>
+
+  <section id="exam">
+    <h2>На экзамене</h2>
+    <div class="env tip"><p>«Пометьте узел и запланируйте под только на него»: <code>k label node узел disktype=ssd</code>, затем <code>nodeSelector: {disktype: ssd}</code> в манифесте пода. «Найдите все поды с меткой X во всех namespace»: <code>k get pods -A -l X</code>; с выводом меток — <code>--show-labels</code>.</p></div>
+  </section>
+
+  <section class="unnumbered" id="related">
+    <h2>Связанные команды</h2>
+    <ul class="kref-rel">
+      <li><a href="../annotate/index.html"><code>kubectl annotate</code></a> — аннотации объектов</li>
+      <li><a href="../get/index.html"><code>kubectl get</code></a> — показать объекты</li>
+      <li><a href="../taint/index.html"><code>kubectl taint</code></a> — taints узлов</li>
+    </ul>
+    <p class="kref-back"><a href="../index.html">Все команды kubectl</a> · <a href="../cheatsheet/index.html">Шпаргалка</a></p>
+  </section>
+</main>
+</body>
+</html>

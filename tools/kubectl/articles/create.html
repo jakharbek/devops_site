@@ -1,0 +1,250 @@
+  <section id="why">
+    <h2>Зачем</h2>
+    <p class="lead"><code>kubectl create</code> создаёт объект и только создаёт: если объект с таким именем уже есть, команда завершается ошибкой. У неё два режима — из манифеста (<code>-f</code>) и из генераторов-подкоманд, которые собирают объект по флагам: <code>kubectl create deployment</code>, <code>kubectl create secret generic</code>, <code>kubectl create role</code> и ещё 21.</p>
+    <p>Генераторы — самый быстрый путь на экзамене и в повседневной работе: одна строка вместо 20 строк YAML. А с <code>--dry-run=client -o yaml</code> генератор ничего не создаёт и печатает готовую заготовку манифеста, которую остаётся дописать.</p>
+  </section>
+
+  <section id="how">
+    <h2>Как работает</h2>
+    <p>kubectl собирает объект (из файла или по флагам генератора) и отправляет его API-серверу запросом <code>POST</code> в коллекцию ресурса, например <code>POST /apis/apps/v1/namespaces/default/deployments</code>. Сервер проверяет права (RBAC), прогоняет объект через контроллеры допуска (admission) и сохраняет в etcd. Дальше работают контроллеры: Deployment создаёт ReplicaSet, тот — поды.</p>
+    <div class="table-wrap"><table class="data">
+      <thead><tr><th>Команда</th><th>Объект уже есть</th><th>Объекта нет</th><th>Запоминает исходный манифест</th></tr></thead>
+      <tbody>
+        <tr><td><code>kubectl create</code></td><td>ошибка <code>AlreadyExists</code></td><td>создаёт</td><td>нет (только с <code>--save-config</code>)</td></tr>
+        <tr><td><a href="../apply/index.html"><code>kubectl apply</code></a></td><td>обновляет (слияние)</td><td>создаёт</td><td>да, аннотация <code>last-applied-configuration</code></td></tr>
+        <tr><td><a href="../replace/index.html"><code>kubectl replace</code></a></td><td>заменяет целиком</td><td>ошибка <code>NotFound</code></td><td>нет</td></tr>
+      </tbody>
+    </table></div>
+    <p>Режимы <code>--dry-run</code>, общие для всех генераторов:</p>
+    <ul>
+      <li><code>--dry-run=client</code> — объект собирается на машине, к серверу запроса нет. Значения по умолчанию сервера (например, <code>clusterIP</code>, <code>uid</code>) не заполнены. Работает даже без доступа к кластеру.</li>
+      <li><code>--dry-run=server</code> — запрос уходит на сервер и проходит RBAC, проверку схемы и admission, но ничего не сохраняется. Так проверяют, что команда сработает по-настоящему.</li>
+      <li><code>--dry-run=none</code> (по умолчанию) — создать.</li>
+    </ul>
+  </section>
+
+  <section id="subcommands">
+    <h2>Подкоманды</h2>
+    <p>У каждой подкоманды свои флаги; общие для всех — <code>--dry-run</code>, <code>-o</code>, <code>--save-config</code>, <code>--field-manager</code>, <code>--validate</code>. Короткие псевдонимы подкоманд — в скобках: <code>kubectl create cm</code> то же, что <code>kubectl create configmap</code>.</p>
+
+    <h3 id="sub-deployment"><code>create deployment</code> (deploy)</h3>
+    <p>Deployment с метками <code>app=&lt;имя&gt;</code> и таким же селектором. Несколько <code>--image</code> — несколько контейнеров; имя контейнера берётся из имени образа (<code>nginx:1.27</code> → <code>nginx</code>). После <code>--</code> — команда контейнера.</p>
+    <pre><code class="language-bash">kubectl create deployment web --image=nginx:1.27 --replicas=3 --port=80
+kubectl create deploy worker --image=busybox:1.37 -- sleep 3600</code></pre>
+
+    <h3 id="sub-job"><code>create job</code></h3>
+    <p>Job из образа и команды или копия шаблона CronJob через <code>--from=cronjob/&lt;имя&gt;</code> — так запускают CronJob вручную, не дожидаясь расписания. <code>--from</code> поддерживает только CronJob.</p>
+    <pre><code class="language-bash">kubectl create job hello --image=busybox:1.37 -- echo hello
+kubectl create job backup-manual --from=cronjob/backup</code></pre>
+
+    <h3 id="sub-cronjob"><code>create cronjob</code> (cj)</h3>
+    <p>CronJob: <code>--schedule</code> в формате cron (минута, час, день месяца, месяц, день недели), <code>--restart</code> — <code>OnFailure</code> (по умолчанию) или <code>Never</code>. Расписание берите в кавычки, иначе оболочка раскроет звёздочки.</p>
+    <pre><code class="language-bash">kubectl create cronjob backup --image=busybox:1.37 --schedule='*/5 * * * *' -- date</code></pre>
+
+    <h3 id="sub-configmap"><code>create configmap</code> (cm)</h3>
+    <p>Источники можно сочетать: <code>--from-literal=КЛЮЧ=значение</code>, <code>--from-file=файл</code> (ключ — имя файла), <code>--from-file=ключ=файл</code>, <code>--from-file=каталог/</code> (каждый файл — ключ), <code>--from-env-file=app.env</code> (каждая строка <code>KEY=value</code> — ключ). <code>--append-hash</code> добавляет к имени хеш содержимого.</p>
+    <pre><code class="language-bash">kubectl create configmap app-cfg --from-literal=MODE=prod --from-literal=LOG_LEVEL=debug
+kubectl create configmap nginx-conf --from-file=nginx.conf=./site.conf</code></pre>
+
+    <h3 id="sub-secret"><code>create secret</code></h3>
+    <p>Группа из трёх генераторов по типу секрета. Значения в Secret хранятся в base64 — это кодировка, а не шифрование: кто может прочитать Secret, тот видит и значение.</p>
+    <h4 id="sub-secret-generic"><code>create secret generic</code></h4>
+    <p>Тип <code>Opaque</code> (или свой через <code>--type</code>); источники — как у ConfigMap: <code>--from-literal</code>, <code>--from-file</code>, <code>--from-env-file</code>.</p>
+    <pre><code class="language-bash">kubectl create secret generic db --from-literal=user=admin --from-literal=password='s3cr3t!'
+kubectl create secret generic ssh-key --from-file=id_ed25519=./deploy_key</code></pre>
+    <h4 id="sub-secret-tls"><code>create secret tls</code></h4>
+    <p>Тип <code>kubernetes.io/tls</code> с ключами <code>tls.crt</code> и <code>tls.key</code> — для Ingress и Gateway. kubectl проверяет, что сертификат и ключ — пара.</p>
+    <pre><code class="language-bash">kubectl create secret tls web-tls --cert=tls.crt --key=tls.key</code></pre>
+    <h4 id="sub-secret-docker-registry"><code>create secret docker-registry</code></h4>
+    <p>Тип <code>kubernetes.io/dockerconfigjson</code> для <code>imagePullSecrets</code>: из флагов <code>--docker-server</code>, <code>--docker-username</code>, <code>--docker-password</code> или из готового <code>~/.docker/config.json</code> через <code>--from-file=.dockerconfigjson=…</code>.</p>
+    <pre><code class="language-bash">kubectl create secret docker-registry regcred --docker-server=registry.example.com \
+  --docker-username=ci --docker-password="$REGISTRY_TOKEN" -n shop</code></pre>
+
+    <h3 id="sub-service"><code>create service</code> (svc)</h3>
+    <p>Service по типу. В отличие от <a href="../expose/index.html"><code>kubectl expose</code></a>, генератор не знает, какие поды обслуживать, и ставит селектор <code>app=&lt;имя сервиса&gt;</code>. Если метки подов другие, Service останется без endpoints — для существующего Deployment удобнее <code>expose</code>.</p>
+    <h4 id="sub-service-clusterip"><code>create service clusterip</code></h4>
+    <p>Внутренний адрес кластера. <code>--tcp=порт:targetPort</code>; <code>--clusterip=None</code> — headless Service (DNS отдаёт адреса подов, нужен StatefulSet).</p>
+    <pre><code class="language-bash">kubectl create service clusterip web --tcp=80:8080
+kubectl create service clusterip db --clusterip=None --tcp=5432:5432</code></pre>
+    <h4 id="sub-service-nodeport"><code>create service nodeport</code></h4>
+    <p>Порт на каждом узле; <code>--node-port</code> — конкретный номер из диапазона <code>30000–32767</code>, иначе выберет сервер.</p>
+    <pre><code class="language-bash">kubectl create service nodeport web --tcp=80:80 --node-port=30080</code></pre>
+    <h4 id="sub-service-loadbalancer"><code>create service loadbalancer</code></h4>
+    <p>Внешний балансировщик облака. Без облачного контроллера (kind, kubeadm на своих машинах) <code>EXTERNAL-IP</code> остаётся <code>&lt;pending&gt;</code>.</p>
+    <pre><code class="language-bash">kubectl create service loadbalancer web --tcp=80:8080</code></pre>
+    <h4 id="sub-service-externalname"><code>create service externalname</code></h4>
+    <p>DNS-псевдоним (CNAME) на внешнее имя: проксирования и endpoints нет.</p>
+    <pre><code class="language-bash">kubectl create service externalname ext --external-name=db.example.com</code></pre>
+
+    <h3 id="sub-ingress"><code>create ingress</code> (ing)</h3>
+    <p>Правило <code>--rule=хост/путь=сервис:порт[,tls[=секрет]]</code>. Путь со звёздочкой в конце (<code>/*</code>) даёт <code>pathType: Prefix</code>, без неё — <code>Exact</code>. <code>--class</code> — IngressClass, <code>--default-backend</code> — сервис для всего, что не совпало, <code>--annotation</code> — аннотации контроллера.</p>
+    <pre><code class="language-bash">kubectl create ingress web --class=nginx --rule='shop.example.com/*=web:80'
+kubectl create ingress web-tls --class=nginx --rule='shop.example.com/*=web:80,tls=web-tls'</code></pre>
+
+    <h3 id="sub-namespace"><code>create namespace</code> (ns)</h3>
+    <pre><code class="language-bash">kubectl create namespace shop</code></pre>
+
+    <h3 id="sub-serviceaccount"><code>create serviceaccount</code> (sa)</h3>
+    <p>Учётная запись для программ в подах. С v1.24 долгоживущий Secret с токеном автоматически не создаётся — токен выдаёт <code>create token</code>.</p>
+    <pre><code class="language-bash">kubectl create serviceaccount app-sa -n shop</code></pre>
+
+    <h3 id="sub-token"><code>create token</code></h3>
+    <p>Короткоживущий подписанный токен ServiceAccount через TokenRequest API — объект в кластере не создаётся, токен печатается. <code>--duration</code> — срок (сервер может сократить), <code>--audience</code> — для кого токен, <code>--bound-object-kind</code>/<code>--bound-object-name</code> — привязать к поду или секрету: удалили объект — токен недействителен. Флага <code>--dry-run</code> у подкоманды нет.</p>
+    <pre><code class="language-bash">kubectl create token app-sa -n shop --duration=1h</code></pre>
+
+    <h3 id="sub-role"><code>create role</code></h3>
+    <p>Role в namespace: <code>--verb</code> (через запятую или повтором), <code>--resource</code> (с группой для не-core API: <code>deployments.apps</code>; подресурс через «/»: <code>pods/log</code>), <code>--resource-name</code> — только конкретные объекты.</p>
+    <pre><code class="language-bash">kubectl create role pod-reader --verb=get,list,watch --resource=pods,pods/log -n shop
+kubectl create role cm-editor --verb=get,update --resource=configmaps --resource-name=app-cfg -n shop</code></pre>
+
+    <h3 id="sub-clusterrole"><code>create clusterrole</code></h3>
+    <p>То же для всего кластера и для ресурсов вне namespace (узлы, PV). Дополнительно: <code>--non-resource-url</code> (например, <code>/healthz</code>) и <code>--aggregation-rule</code> — собирать правила из других ClusterRole по меткам.</p>
+    <pre><code class="language-bash">kubectl create clusterrole node-reader --verb=get,list --resource=nodes
+kubectl create clusterrole deploy-mgr --verb=create,delete --resource=deployments.apps</code></pre>
+
+    <h3 id="sub-rolebinding"><code>create rolebinding</code></h3>
+    <p>Выдаёт права в одном namespace: роль — <code>--role</code> (Role) или <code>--clusterrole</code> (ClusterRole, но действовать будет только в этом namespace); кому — <code>--user</code>, <code>--group</code>, <code>--serviceaccount=namespace:имя</code>, флаги можно повторять.</p>
+    <pre><code class="language-bash">kubectl create rolebinding jane-reads --role=pod-reader --user=jane -n shop
+kubectl create rolebinding sa-view --clusterrole=view --serviceaccount=shop:app-sa -n shop</code></pre>
+
+    <h3 id="sub-clusterrolebinding"><code>create clusterrolebinding</code></h3>
+    <pre><code class="language-bash">kubectl create clusterrolebinding ops-nodes --clusterrole=node-reader --group=ops</code></pre>
+
+    <h3 id="sub-quota"><code>create quota</code> (resourcequota)</h3>
+    <p>ResourceQuota: <code>--hard=ресурс=предел,…</code> и <code>--scopes</code> (например, <code>BestEffort</code>, <code>NotTerminating</code>). Когда в namespace есть квота на CPU или память, каждый новый под обязан указывать <code>requests</code>/<code>limits</code> по этим ресурсам — иначе отказ.</p>
+    <pre><code class="language-bash">kubectl create quota shop-quota --hard=pods=10,requests.cpu=2,requests.memory=4Gi -n shop</code></pre>
+
+    <h3 id="sub-poddisruptionbudget"><code>create poddisruptionbudget</code> (pdb)</h3>
+    <p>Сколько подов по селектору должно оставаться при добровольных выселениях (<a href="../drain/index.html"><code>drain</code></a>, обновление узлов): <code>--min-available</code> или <code>--max-unavailable</code> — числом или процентом, не вместе.</p>
+    <pre><code class="language-bash">kubectl create pdb web-pdb --selector=app=web --min-available=2</code></pre>
+
+    <h3 id="sub-priorityclass"><code>create priorityclass</code> (pc)</h3>
+    <p>Приоритет подов: <code>--value</code>, <code>--global-default</code> (класс по умолчанию для подов без <code>priorityClassName</code>), <code>--preemption-policy=Never</code> — не вытеснять чужие поды, <code>--description</code>.</p>
+    <pre><code class="language-bash">kubectl create priorityclass high --value=100000 --description='critical workloads'</code></pre>
+  </section>
+
+  <section id="flags">
+    <h2>Флаги</h2>
+    <div class="table-wrap"><table class="data flags">
+      <thead><tr><th>Флаг</th><th>Что делает</th></tr></thead>
+      <tbody>
+        <tr><td><code>-f</code>, <code>--filename</code></td><td>Файл, каталог или URL с манифестами; <code>-f -</code> — стандартный ввод. Можно повторять.</td></tr>
+        <tr><td><code>-R</code>, <code>--recursive</code></td><td>Обойти каталог из <code>-f</code> рекурсивно.</td></tr>
+        <tr><td><code>-k</code>, <code>--kustomize</code></td><td>Собрать каталог Kustomize и создать результат.</td></tr>
+        <tr><td><code>--dry-run</code></td><td><code>none</code> (по умолчанию), <code>client</code> или <code>server</code> — см. выше.</td></tr>
+        <tr><td><code>-o</code>, <code>--output</code></td><td>Напечатать созданный объект: <code>yaml</code>, <code>json</code>, <code>name</code>, <code>jsonpath=…</code>…</td></tr>
+        <tr><td><code>--edit</code></td><td>Открыть объект в редакторе перед созданием (вместе с <code>-f</code>).</td></tr>
+        <tr><td><code>--save-config</code></td><td>Записать аннотацию <code>last-applied-configuration</code>: потом объект можно спокойно менять через <code>apply</code>.</td></tr>
+        <tr><td><code>--validate</code></td><td><code>strict</code> (по умолчанию) — отказ при неизвестных полях; <code>warn</code> — предупреждение; <code>ignore</code> — без проверки.</td></tr>
+        <tr><td><code>-l</code>, <code>--selector</code></td><td>Создать только объекты из файла с подходящими метками.</td></tr>
+        <tr><td><code>--raw</code></td><td>Отправить файл как есть POST-запросом на указанный путь API.</td></tr>
+        <tr><td><code>--field-manager</code></td><td>Имя менеджера полей (по умолчанию <code>kubectl-create</code>).</td></tr>
+        <tr><td><code>--windows-line-endings</code></td><td>С <code>--edit</code>: переводы строк Windows.</td></tr>
+      </tbody>
+    </table></div>
+  </section>
+
+  <section id="examples">
+    <h2>Примеры</h2>
+    <p>Deployment, затем попытка создать его ещё раз — <code>create</code> не обновляет существующие объекты:</p>
+    <pre class="console"><code>$ kubectl create deployment web --image=nginx:1.27 --replicas=3 --port=80
+deployment.apps/web created
+$ kubectl create deployment web --image=nginx:1.27
+error: failed to create deployment: deployments.apps "web" already exists</code></pre>
+    <p>Заготовка манифеста: ничего не создано, YAML напечатан. Видно, что генератор ставит метку и селектор <code>app: api</code>, а контейнер называет по образу:</p>
+    <pre class="console"><code>$ kubectl create deployment api --image=nginx:1.27 --dry-run=client -o yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  labels:
+    app: api
+  name: api
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: api
+  strategy: {}
+  template:
+    metadata:
+      labels:
+        app: api
+    spec:
+      containers:
+      - image: nginx:1.27
+        name: nginx
+        resources: {}
+status: {}</code></pre>
+    <p>ConfigMap и Secret из литералов; значение секрета читается обратно через base64:</p>
+    <pre class="console"><code>$ kubectl create configmap app-cfg --from-literal=MODE=prod --from-literal=LOG_LEVEL=debug
+configmap/app-cfg created
+$ kubectl get configmap app-cfg -o jsonpath='{.data}'; echo
+{"LOG_LEVEL":"debug","MODE":"prod"}
+$ kubectl create secret generic db --from-literal=user=admin --from-literal=password='s3cr3t!'
+secret/db created
+$ kubectl get secret db -o jsonpath='{.data.password}' | base64 -d; echo
+s3cr3t!</code></pre>
+    <p>Job, CronJob и ручной запуск CronJob:</p>
+    <pre class="console"><code>$ kubectl create job hello --image=busybox:1.37 -- echo hello
+job.batch/hello created
+$ kubectl create cronjob backup --image=busybox:1.37 --schedule='*/5 * * * *' -- date
+cronjob.batch/backup created
+$ kubectl create job backup-manual --from=cronjob/backup
+job.batch/backup-manual created
+$ kubectl get jobs
+NAME            STATUS    COMPLETIONS   DURATION   AGE
+backup-manual   Running   0/1           1s         1s
+hello           Running   0/1           1s         1s</code></pre>
+    <p>RBAC: роль на чтение подов в namespace и привязка к пользователю, затем роль на весь кластер и привязка к группе. Проверить результат — <a href="../auth/index.html#sub-can-i"><code>kubectl auth can-i</code></a>:</p>
+    <pre class="console"><code>$ kubectl create role pod-reader --verb=get,list,watch --resource=pods -n shop
+role.rbac.authorization.k8s.io/pod-reader created
+$ kubectl create rolebinding jane-reads --role=pod-reader --user=jane -n shop
+rolebinding.rbac.authorization.k8s.io/jane-reads created
+$ kubectl create clusterrole node-reader --verb=get,list --resource=nodes
+clusterrole.rbac.authorization.k8s.io/node-reader created
+$ kubectl create clusterrolebinding ops-nodes --clusterrole=node-reader --group=ops
+clusterrolebinding.rbac.authorization.k8s.io/ops-nodes created</code></pre>
+    <p>Из файла: второй запуск падает, потому что объект уже есть, — здесь нужен <a href="../apply/index.html"><code>apply</code></a>:</p>
+    <pre class="console"><code>$ kubectl create -f ns.yaml
+namespace/shop created
+$ kubectl create -f ns.yaml
+Error from server (AlreadyExists): error when creating "ns.yaml": namespaces "shop" already exists</code></pre>
+    <p>Service, Ingress, квота, PDB, PriorityClass и секреты других типов:</p>
+    <pre class="console"><code>$ kubectl create service nodeport web --tcp=80:80 --node-port=30080
+service/web created
+$ kubectl create service externalname ext --external-name=db.example.com
+service/ext created
+$ kubectl create service clusterip db --clusterip=None --tcp=5432:5432
+service/db created
+$ kubectl create ingress web --class=nginx --rule='shop.example.com/*=web:80'
+ingress.networking.k8s.io/web created
+$ kubectl create quota shop-quota --hard=pods=10,requests.cpu=2,requests.memory=4Gi -n shop
+resourcequota/shop-quota created
+$ kubectl create pdb web-pdb --selector=app=web --min-available=2
+poddisruptionbudget.policy/web-pdb created
+$ kubectl create priorityclass high --value=100000 --description='critical workloads'
+priorityclass.scheduling.k8s.io/high created
+$ kubectl create secret tls web-tls --cert=tls.crt --key=tls.key
+secret/web-tls created
+$ kubectl create secret docker-registry regcred --docker-server=registry.example.com --docker-username=ci --docker-password=example -n shop
+secret/regcred created</code></pre>
+    <p>Токен ServiceAccount — это JWT; его вторая часть (полезная нагрузка) показывает издателя, аудиторию и срок <code>exp</code> = <code>iat</code> + 600 секунд:</p>
+    <pre class="console"><code>$ kubectl create serviceaccount app-sa -n shop
+serviceaccount/app-sa created
+$ kubectl create token app-sa -n shop --duration=10m | cut -d. -f2 | base64 -d 2&gt;/dev/null | head -c 160; echo
+{"aud":["https://kubernetes.default.svc.cluster.local"],"exp":1797069312,"iat":1797068712,"iss":"https://kubernetes.default.svc.cluster.local","jti":"8bc919a2-7</code></pre>
+  </section>
+
+  <section id="pitfalls">
+    <h2>Частые ошибки</h2>
+    <div class="env warn" data-label="create не обновляет"><p><code>AlreadyExists</code> — объект уже есть. Для «создать или обновить» используйте <a href="../apply/index.html"><code>apply</code></a>; для однострочника, который работает повторно, — генератор плюс apply: <code>kubectl create namespace shop --dry-run=client -o yaml | kubectl apply -f -</code>. Если исходный объект создан без <code>--save-config</code>, apply предупредит об отсутствии аннотации <code>last-applied-configuration</code> и допишет её сам.</p></div>
+    <div class="env warn" data-label="Опции после --"><p>Всё после <code>--</code> уходит в команду контейнера. <code>kubectl create job x -- echo hi --image=busybox:1.37</code> создаст не то, что задумано: <code>--image</code> станет аргументом <code>echo</code>. Флаги kubectl — до <code>--</code>.</p></div>
+    <div class="env warn" data-label="Селектор create service"><p><code>create service</code> ставит селектор <code>app=&lt;имя сервиса&gt;</code>. Сервис <code>web-svc</code> для Deployment <code>web</code> останется без endpoints. Для существующего объекта берите <a href="../expose/index.html"><code>expose</code></a> — он копирует селектор.</p></div>
+    <div class="env note" data-label="Нет генератора"><p>Генераторов нет для DaemonSet, StatefulSet, PersistentVolume, PersistentVolumeClaim, StorageClass, NetworkPolicy, LimitRange, HorizontalPodAutoscaler (для него — <a href="../autoscale/index.html"><code>autoscale</code></a>), Gateway и HTTPRoute. DaemonSet быстрее всего получить из заготовки Deployment: поменять <code>kind</code>, убрать <code>replicas</code>, <code>strategy</code> и <code>status</code>. Остальное — из примеров на kubernetes.io.</p></div>
+  </section>
+
+  <section id="exam">
+    <h2>На экзамене</h2>
+    <div class="env tip"><p>Держите переменную <code>export do="--dry-run=client -o yaml"</code>: <code>k create deploy web --image=nginx:1.27 $do &gt; web.yaml</code>, допишите поля, которых нет в генераторе (тома, пробы, ресурсы), и <code>k apply -f web.yaml</code>. Сохранённый файл пригодится, если придётся пересоздавать объект.</p></div>
+    <div class="env tip"><p>RBAC-задачи решаются тремя генераторами и проверкой: <code>create sa</code> → <code>create role</code>/<code>clusterrole</code> → <code>create rolebinding</code> → <code>kubectl auth can-i … --as=system:serviceaccount:ns:имя</code>.</p></div>
+  </section>

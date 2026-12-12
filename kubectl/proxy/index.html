@@ -1,0 +1,125 @@
+<!doctype html>
+<!-- Страницу собирает tools/kubectl.mjs из tools/kubectl/ — не правьте её руками. -->
+<html lang="ru" data-kubectl="proxy">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>kubectl proxy · Команды kubectl — DevOps по косточкам</title>
+  <meta name="description" content="kubectl proxy: Локальный HTTP-вход в API кластера: curl к ресурсам, сервисам и подам без токенов в команде. Синтаксис, флаги, примеры с настоящим выводом, частые ошибки.">
+  <link rel="icon" href="../../assets/img/favicon.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600&family=STIX+Two+Text:ital,wght@0,400;0,500;1,400&family=JetBrains+Mono:wght@400&display=swap">
+  <link rel="stylesheet" href="../../assets/css/site.css">
+  <script src="../../assets/js/boot.js" data-root="../../" data-page="doc"></script>
+  <script type="application/json" id="dv-doc">{"up":{"href":"kubectl/index.html","text":"Команды kubectl"},"kicker":"Статья 25 из 45 · Диагностика и отладка","title":"kubectl proxy","subtitle":"Локальный HTTP-вход в API кластера: curl к ресурсам, сервисам и подам без токенов в команде","nav":{"prev":{"href":"kubectl/port-forward/index.html","n":"24","title":"kubectl port-forward"},"next":{"href":"kubectl/cp/index.html","n":"26","title":"kubectl cp"},"label":"Соседние статьи"}}</script>
+</head>
+<body>
+<main class="lesson kref">
+  <section class="unnumbered" id="about">
+    <h2>Коротко</h2>
+    <div class="table-wrap"><table class="data kref-facts">
+      <tbody>
+        <tr><td>Что делает</td><td>Прокси к API-серверу</td></tr>
+        <tr><td>В справке kubectl</td><td><span lang="en">Creates a proxy server or application-level gateway between localhost and the Kubernetes API server. It also allows serving static content over specified HTTP path. All incoming data enters through one port and gets forwarded to the remote Kubernetes API server port, except for the path matching the static content path.</span></td></tr>
+        <tr><td>Группа</td><td><a href="../index.html#g-debug">Диагностика и отладка</a> <span class="kref-en" lang="en">Troubleshooting and Debugging Commands</span></td></tr>
+        <tr><td>Официальная справка</td><td><a href="https://kubernetes.io/docs/reference/kubectl/generated/kubectl_proxy/">kubernetes.io › kubectl proxy</a></td></tr>
+        <tr><td>Проверено</td><td>kubectl v1.37.4 и настоящий кластер Kubernetes v1.37.0 (kind v0.33.0: lab-control-plane, lab-worker, lab-worker2; containerd 2.3, CNI kindnet, metrics-server v0.8.0), 12.12.2026</td></tr>
+      </tbody>
+    </table></div>
+    <pre data-title="Синтаксис"><code class="language-plaintext">kubectl proxy [--port=PORT] [--www=static-dir] [--www-prefix=prefix] [--api-prefix=prefix] [options]</code></pre>
+  </section>
+
+<section id="why">
+    <h2>Зачем</h2>
+    <p class="lead"><code>kubectl proxy</code> поднимает на вашей машине HTTP-прокси к API-серверу: запросы к <code>localhost:8001</code> уходят в кластер уже с вашими учётными данными. Удобно изучать REST API обычным <code>curl</code>, без возни с сертификатами и токенами, и открывать сервисы через прокси API-сервера.</p>
+  </section>
+
+  <section id="how">
+    <h2>Как работает</h2>
+    <p>kubectl слушает локальный адрес (по умолчанию <code>127.0.0.1:8001</code>), принимает обычный HTTP и пересылает запрос на API-сервер по HTTPS с клиентским сертификатом или токеном из kubeconfig. Права — ваши: RBAC проверяется как для любого запроса kubectl.</p>
+    <p>Встроенный фильтр защищает от случайностей: принимаются запросы только с хостов <code>localhost</code>, а пути <code>exec</code>, <code>attach</code> и прокси к узлам (<code>nodes/…/proxy/run</code>) отвергаются. Через путь <code>/api/v1/namespaces/НС/services/ИМЯ:ПОРТ/proxy/</code> API-сервер проксирует запрос к сервису внутри кластера.</p>
+  </section>
+
+  <section id="flags">
+    <h2>Флаги</h2>
+    <div class="table-wrap"><table class="data flags">
+      <thead><tr><th>Флаг</th><th>Что делает</th></tr></thead>
+      <tbody>
+        <tr><td><code>-p</code>, <code>--port</code></td><td>Порт (по умолчанию 8001; 0 — случайный).</td></tr>
+        <tr><td><code>--address</code></td><td>Адрес прослушивания (по умолчанию <code>127.0.0.1</code>).</td></tr>
+        <tr><td><code>-u</code>, <code>--unix-socket</code></td><td>Слушать Unix-сокет вместо порта.</td></tr>
+        <tr><td><code>--api-prefix</code></td><td>Префикс пути для API (по умолчанию <code>/</code>).</td></tr>
+        <tr><td><code>--accept-hosts</code></td><td>Регулярные выражения разрешённых хостов.</td></tr>
+        <tr><td><code>--accept-paths</code></td><td>Разрешённые пути.</td></tr>
+        <tr><td><code>--reject-paths</code></td><td>Запрещённые пути (по умолчанию exec, attach и запуск через прокси узла).</td></tr>
+        <tr><td><code>--reject-methods</code></td><td>Запрещённые HTTP-методы.</td></tr>
+        <tr><td><code>--disable-filter</code></td><td>Выключить фильтр целиком — опасно.</td></tr>
+        <tr><td><code>-w</code>, <code>--www</code></td><td>Раздавать статические файлы из папки.</td></tr>
+        <tr><td><code>-P</code>, <code>--www-prefix</code></td><td>Префикс пути для статических файлов (по умолчанию <code>/static/</code>).</td></tr>
+        <tr><td><code>--append-server-path</code></td><td>Добавлять путь из адреса сервера в kubeconfig к запросам.</td></tr>
+        <tr><td><code>--keepalive</code></td><td>Период keep-alive для соединений.</td></tr>
+      </tbody>
+    </table></div>
+  </section>
+
+  <section id="examples">
+    <h2>Примеры</h2>
+    <p>Запустить прокси (команда занимает терминал) и в другом терминале ходить в API:</p>
+    <pre class="console"><code>$ kubectl proxy
+Starting to serve on 127.0.0.1:8001</code></pre>
+    <pre class="console" data-title="второй терминал"><code>$ curl -s localhost:8001/version | head -6
+{
+  "major": "1",
+  "minor": "37",
+  "emulationMajor": "1",
+  "emulationMinor": "37",
+  "minCompatibilityMajor": "1",
+$ curl -s localhost:8001/api/v1/namespaces/default/pods | jq -r '.items[].metadata.name'
+app
+broken
+counter
+crash
+shell
+web-69c6f74b8b-kgc6r
+web-69c6f74b8b-njf4m
+$ curl -s localhost:8001/apis/apps/v1/namespaces/default/deployments/web | jq '.spec.replicas'
+2</code></pre>
+    <p>Сервис через прокси API-сервера и запрет exec фильтром:</p>
+    <pre class="console" data-title="второй терминал"><code>$ curl -s localhost:8001/api/v1/namespaces/default/services/web:80/proxy/ | grep -o '&lt;title&gt;.*&lt;/title&gt;'
+&lt;title&gt;Welcome to nginx!&lt;/title&gt;
+$ curl -s 'localhost:8001/api/v1/namespaces/default/pods/app/exec?command=ls'
+Forbidden</code></pre>
+    <p>Случайный порт и свой префикс:</p>
+    <pre class="console"><code>$ kubectl proxy --port=0
+Starting to serve on 127.0.0.1:38811
+$ kubectl proxy --api-prefix=/k8s/ -p 8002
+Starting to serve on 127.0.0.1:8002</code></pre>
+    <pre class="console" data-title="второй терминал"><code>$ curl -s localhost:8002/k8s/version | jq -r .gitVersion
+v1.37.0</code></pre>
+  </section>
+
+  <section id="pitfalls">
+    <h2>Частые ошибки</h2>
+    <div class="env danger" data-label="Прокси с вашими правами"><p>Любой процесс, который достучится до порта прокси, действует от вашего имени. Не запускайте прокси с <code>--address 0.0.0.0</code> и <code>--accept-hosts '.*'</code> на общей машине, а <code>--disable-filter</code> — тем более.</p></div>
+    <div class="env note" data-label="proxy и port-forward — разные вещи"><p><code>proxy</code> — HTTP-доступ к API-серверу (и через него к сервисам по HTTP). <a href="../port-forward/index.html"><code>port-forward</code></a> — туннель TCP к поду для любого протокола (базы данных, gRPC).</p></div>
+  </section>
+
+  <section id="exam">
+    <h2>На экзамене</h2>
+    <div class="env tip"><p>Вопросы «узнайте через API…» решаются без прокси: <code>k get --raw /apis/apps/v1/namespaces/default/deployments</code> делает тот же запрос с вашими учётными данными. Прокси нужен, когда задача требует именно <code>curl</code> к API.</p></div>
+  </section>
+
+  <section class="unnumbered" id="related">
+    <h2>Связанные команды</h2>
+    <ul class="kref-rel">
+      <li><a href="../port-forward/index.html"><code>kubectl port-forward</code></a> — пробросить порт к поду</li>
+      <li><a href="../get/index.html"><code>kubectl get</code></a> — показать объекты</li>
+      <li><a href="../api-resources/index.html"><code>kubectl api-resources</code></a> — типы ресурсов API</li>
+      <li><a href="../auth/index.html"><code>kubectl auth</code></a> — проверить права</li>
+    </ul>
+    <p class="kref-back"><a href="../index.html">Все команды kubectl</a> · <a href="../cheatsheet/index.html">Шпаргалка</a></p>
+  </section>
+</main>
+</body>
+</html>

@@ -1,0 +1,48 @@
+  <section id="why">
+    <h2>Зачем</h2>
+    <p class="lead"><code>kubectl cordon</code> помечает узел как недоступный для планирования: новые поды на него больше не попадут, а работающие остаются на месте. Это первый шаг обслуживания узла и безопасная пауза, когда с узлом что-то не так.</p>
+  </section>
+
+  <section id="how">
+    <h2>Как работает</h2>
+    <p>kubectl ставит в объекте Node поле <code>spec.unschedulable: true</code>. Контроллер узлов в ответ добавляет taint <code>node.kubernetes.io/unschedulable:NoSchedule</code>, и планировщик перестаёт выбирать этот узел. В <code>kubectl get nodes</code> статус узла дополняется словом <code>SchedulingDisabled</code>.</p>
+    <p>Поды DaemonSet по умолчанию имеют допуск (toleration) к этому taint, поэтому их контроллер может создать под и на закрытом узле. Вернуть узел — <a href="../uncordon/index.html"><code>kubectl uncordon</code></a>; закрыть и выселить поды — <a href="../drain/index.html"><code>kubectl drain</code></a>.</p>
+  </section>
+
+  <section id="flags">
+    <h2>Флаги</h2>
+    <div class="table-wrap"><table class="data flags">
+      <thead><tr><th>Флаг</th><th>Что делает</th></tr></thead>
+      <tbody>
+        <tr><td><code>-l</code>, <code>--selector</code></td><td>Все узлы с метками вместо имени.</td></tr>
+        <tr><td><code>--dry-run</code></td><td><code>client</code> или <code>server</code> — показать, не меняя.</td></tr>
+      </tbody>
+    </table></div>
+  </section>
+
+  <section id="examples">
+    <h2>Примеры</h2>
+    <pre class="console"><code>$ kubectl cordon lab-worker
+node/lab-worker cordoned
+$ kubectl get nodes
+NAME                STATUS                     ROLES           AGE   VERSION
+lab-control-plane   Ready                      control-plane   32m   v1.37.0
+lab-worker          Ready,SchedulingDisabled   &lt;none&gt;          32m   v1.37.0
+lab-worker2         Ready                      &lt;none&gt;          32m   v1.37.0</code></pre>
+    <p>Повторный вызов ничего не ломает, а taint, который поставил контроллер, виден в спецификации узла:</p>
+    <pre class="console"><code>$ kubectl cordon lab-worker
+node/lab-worker already cordoned
+$ kubectl get node lab-worker -o jsonpath='{.spec.taints}'; echo
+[{"effect":"NoSchedule","key":"node.kubernetes.io/unschedulable","timeAdded":"2026-12-12T10:08:23Z"}]</code></pre>
+  </section>
+
+  <section id="pitfalls">
+    <h2>Частые ошибки</h2>
+    <div class="env warn" data-label="cordon не выселяет поды"><p>После <code>cordon</code> всё, что работало на узле, продолжает работать. Если узел нужно освободить (обновление, перезагрузка), используйте <a href="../drain/index.html"><code>drain</code></a> — он сам делает cordon.</p></div>
+    <div class="env note" data-label="Не забудьте вернуть"><p>Закрытый узел остаётся закрытым и после перезагрузки. Частая причина «поды в Pending, хотя узлов хватает» — забытый <code>SchedulingDisabled</code>.</p></div>
+  </section>
+
+  <section id="exam">
+    <h2>На экзамене</h2>
+    <div class="env tip"><p>«Сделайте узел недоступным для новых подов, не трогая работающие» — это именно <code>k cordon</code>, а не drain и не taint. Проверка — <code>SchedulingDisabled</code> в <code>k get nodes</code>.</p></div>
+  </section>

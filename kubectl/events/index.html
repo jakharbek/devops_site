@@ -1,0 +1,140 @@
+<!doctype html>
+<!-- Страницу собирает tools/kubectl.mjs из tools/kubectl/ — не правьте её руками. -->
+<html lang="ru" data-kubectl="events">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>kubectl events · Команды kubectl — DevOps по косточкам</title>
+  <meta name="description" content="kubectl events: Отдельная команда для событий: по объекту, по типу, в порядке времени и в потоке. Синтаксис, флаги, примеры с настоящим выводом, частые ошибки.">
+  <link rel="icon" href="../../assets/img/favicon.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600&family=STIX+Two+Text:ital,wght@0,400;0,500;1,400&family=JetBrains+Mono:wght@400&display=swap">
+  <link rel="stylesheet" href="../../assets/css/site.css">
+  <script src="../../assets/js/boot.js" data-root="../../" data-page="doc"></script>
+  <script type="application/json" id="dv-doc">{"up":{"href":"kubectl/index.html","text":"Команды kubectl"},"kicker":"Статья 29 из 45 · Диагностика и отладка","title":"kubectl events","subtitle":"Отдельная команда для событий: по объекту, по типу, в порядке времени и в потоке","nav":{"prev":{"href":"kubectl/debug/index.html","n":"28","title":"kubectl debug"},"next":{"href":"kubectl/diff/index.html","n":"30","title":"kubectl diff"},"label":"Соседние статьи"}}</script>
+</head>
+<body>
+<main class="lesson kref">
+  <section class="unnumbered" id="about">
+    <h2>Коротко</h2>
+    <div class="table-wrap"><table class="data kref-facts">
+      <tbody>
+        <tr><td>Что делает</td><td>События кластера</td></tr>
+        <tr><td>В справке kubectl</td><td><span lang="en">Display events.</span></td></tr>
+        <tr><td>Группа</td><td><a href="../index.html#g-debug">Диагностика и отладка</a> <span class="kref-en" lang="en">Troubleshooting and Debugging Commands</span></td></tr>
+        <tr><td>Официальная справка</td><td><a href="https://kubernetes.io/docs/reference/kubectl/generated/kubectl_events/">kubernetes.io › kubectl events</a></td></tr>
+        <tr><td>Проверено</td><td>kubectl v1.37.4 и настоящий кластер Kubernetes v1.37.0 (kind v0.33.0: lab-control-plane, lab-worker, lab-worker2; containerd 2.3, CNI kindnet, metrics-server v0.8.0), 12.12.2026</td></tr>
+      </tbody>
+    </table></div>
+    <pre data-title="Синтаксис"><code class="language-plaintext">kubectl events [(-o|--output=)json|yaml|kyaml|name|go-template|go-template-file|template|templatefile|jsonpath|jsonpath-as-json|jsonpath-file] [--for TYPE/NAME] [--watch] [--types=Normal,Warning] [options]</code></pre>
+  </section>
+
+<section id="why">
+    <h2>Зачем</h2>
+    <p class="lead"><code>kubectl events</code> показывает события кластера — короткие записи о том, что сделали компоненты: планировщик назначил под, kubelet не смог скачать образ, контроллер масштабировал ReplicaSet. Удобная замена <code>kubectl get events</code>: сортирует по времени, фильтрует по объекту и типу.</p>
+  </section>
+
+  <section id="how">
+    <h2>Как работает</h2>
+    <p>Событие — объект <code>Event</code> в namespace того объекта, о котором оно (поле <code>involvedObject</code>): тип <code>Normal</code> или <code>Warning</code>, причина (<code>reason</code>), сообщение, источник и счётчик повторов. Одинаковые события склеиваются: «<code>(x5 over 8m39s)</code>» — пять раз за 8 минут 39 секунд. API-сервер удаляет события через час (флаг <code>--event-ttl</code>), так что это оперативная лента, а не архив.</p>
+    <p><code>--for</code> отбирает события по <em>виду и имени</em> объекта, а не по его uid: если под удалили и создали заново с тем же именем, в ленте будут события обоих.</p>
+  </section>
+
+  <section id="flags">
+    <h2>Флаги</h2>
+    <div class="table-wrap"><table class="data flags">
+      <thead><tr><th>Флаг</th><th>Что делает</th></tr></thead>
+      <tbody>
+        <tr><td><code>--for</code></td><td>События одного объекта: <code>pod/web-1</code>, <code>deploy/web</code>, <code>node/lab-worker</code>.</td></tr>
+        <tr><td><code>--types</code></td><td>Только <code>Normal</code> или <code>Warning</code> (можно оба через запятую).</td></tr>
+        <tr><td><code>-A</code>, <code>--all-namespaces</code></td><td>Все namespace.</td></tr>
+        <tr><td><code>-w</code>, <code>--watch</code></td><td>Показывать новые события по мере появления.</td></tr>
+        <tr><td><code>-o</code>, <code>--output</code></td><td>Формат: <code>json</code>, <code>yaml</code>, <code>jsonpath</code>, <code>go-template</code>…</td></tr>
+        <tr><td><code>--no-headers</code></td><td>Без заголовка.</td></tr>
+        <tr><td><code>--chunk-size</code></td><td>Получать списки порциями (по умолчанию 500).</td></tr>
+      </tbody>
+    </table></div>
+  </section>
+
+  <section id="examples">
+    <h2>Примеры</h2>
+    <p>События одного пода — история его неудачных попыток скачать образ (длинное сообщение сокращено):</p>
+    <pre class="console"><code>$ kubectl events --for pod/broken
+LAST SEEN                TYPE      REASON      OBJECT       MESSAGE
+8m40s                    Normal    Scheduled   Pod/broken   Successfully assigned default/broken to lab-worker
+5m51s (x5 over 8m39s)    Normal    Pulling     Pod/broken   Pulling image "nginx:1.99-nope"
+5m50s (x5 over 8m39s)    Warning   Failed      Pod/broken   Failed to pull image "nginx:1.99-nope": failed to pull and unpack image "docker.io/library/nginx:1.99-nope": …
+5m50s (x5 over 8m39s)    Warning   Failed      Pod/broken   Error: ErrImagePull
+3m26s (x22 over 8m39s)   Normal    BackOff     Pod/broken   Back-off pulling image "nginx:1.99-nope"
+3m26s (x22 over 8m39s)   Warning   Failed      Pod/broken   Error: ImagePullBackOff</code></pre>
+    <p>Только предупреждения: самый быстрый способ найти, что сломано в namespace или во всём кластере:</p>
+    <pre class="console"><code>$ kubectl events --types=Warning | tail -2
+3m26s (x22 over 8m39s)   Warning   Failed                         Pod/broken                    Error: ImagePullBackOff
+65s (x7 over 6m53s)      Warning   BackOff                        Pod/crash                     Back-off restarting failed container app in pod crash_default(1c024dfc-0abd-48ef-9732-bc3715d7484c)
+$ kubectl events -A --types=Warning --no-headers | wc -l
+38</code></pre>
+    <p>События Deployment — история масштабирования его ReplicaSet:</p>
+    <pre class="console"><code>$ kubectl events --for deploy/web | tail -3
+12m                  Normal   ScalingReplicaSet   Deployment/web   Scaled up replica set web-5f4f444c77 from 0 to 1
+12m (x7 over 12m)    Normal   ScalingReplicaSet   Deployment/web   (combined from similar events): Scaled down replica set web-549c74d5d8 from 1 to 0
+8m57s                Normal   ScalingReplicaSet   Deployment/web   Scaled up replica set web-69c6f74b8b from 0 to 2</code></pre>
+    <p>Следить за новыми событиями (в другом терминале создан под <code>w8</code>):</p>
+    <pre class="console"><code>$ kubectl events -w --for pod/w8
+LAST SEEN   TYPE     REASON      OBJECT   MESSAGE
+0s          Normal   Scheduled   Pod/w8   Successfully assigned default/w8 to lab-worker
+0s          Normal   Pulled      Pod/w8   Container image "nginx:1.27" already present on machine and can be accessed by the pod
+0s          Normal   Created     Pod/w8   Container created
+0s          Normal   Started     Pod/w8   Container started</code></pre>
+    <p>Для скриптов — поля объекта Event:</p>
+    <pre class="console"><code>$ kubectl events --for pod/w8 -o jsonpath='{range .items[*]}{.reason}{"\t"}{.message}{"\n"}{end}'
+Scheduled   Successfully assigned default/w8 to lab-worker
+Pulled      Container image "nginx:1.27" already present on machine and can be accessed by the pod
+Created     Container created
+Started     Container started</code></pre>
+    <p>Под <code>crash</code> удаляли и создавали заново — в ленте события обоих (видно по двум <code>Scheduled</code> и разным uid в сообщениях):</p>
+    <pre class="console"><code>$ kubectl events --for pod/crash
+LAST SEEN               TYPE      REASON      OBJECT      MESSAGE
+8m57s                   Normal    Scheduled   Pod/crash   Successfully assigned default/crash to lab-worker2
+7m26s (x5 over 8m57s)   Normal    Pulled      Pod/crash   Container image "busybox:1.37" already present on machine and can be accessed by the pod
+7m26s (x5 over 8m57s)   Normal    Created     Pod/crash   Container created
+7m26s (x5 over 8m56s)   Normal    Started     Pod/crash   Container started
+7m26s (x4 over 8m55s)   Warning   BackOff     Pod/crash   Back-off restarting failed container app in pod crash_default(9ce5f5cb-587f-47f6-879f-96241de899b9)
+7m17s                   Normal    Scheduled   Pod/crash   Successfully assigned default/crash to lab-worker2
+85s (x7 over 7m17s)     Normal    Pulled      Pod/crash   Container image "busybox:1.37" already present on machine and can be accessed by the pod
+85s (x7 over 7m17s)     Normal    Created     Pod/crash   Container created
+85s (x7 over 7m17s)     Normal    Started     Pod/crash   Container started
+82s (x7 over 7m10s)     Warning   BackOff     Pod/crash   Back-off restarting failed container app in pod crash_default(1c024dfc-0abd-48ef-9732-bc3715d7484c)</code></pre>
+    <p>То же через <code>get events</code> — сортировку нужно задать самому, зато доступны селекторы полей:</p>
+    <pre class="console"><code>$ kubectl get events --field-selector involvedObject.name=w8,reason=Started
+LAST SEEN   TYPE     REASON    OBJECT   MESSAGE
+15s         Normal   Started   pod/w8   Container started
+$ kubectl events --for pod/nope
+No events found in default namespace.
+$ kubectl events --types=Bad
+error: valid --types are Normal or Warning</code></pre>
+  </section>
+
+  <section id="pitfalls">
+    <h2>Частые ошибки</h2>
+    <div class="env warn" data-label="get events не сортирует по времени"><p><code>kubectl get events</code> выводит события в порядке хранения, и свежие оказываются где попало. Используйте <code>kubectl events</code> или <code>get events --sort-by=.lastTimestamp</code>.</p></div>
+    <div class="env note" data-label="Событий нет — не значит «всё хорошо»"><p>События хранятся час. Для старых проблем смотрите <code>Last State</code> в <a href="../describe/index.html"><code>describe</code></a>, журналы и системы мониторинга.</p></div>
+  </section>
+
+  <section id="exam">
+    <h2>На экзамене</h2>
+    <div class="env tip"><p>В начале разбора «что-то не работает в namespace X»: <code>k events -n X --types=Warning</code>. Одна команда показывает и ошибки планирования, и проблемы образов, и падения проб.</p></div>
+  </section>
+
+  <section class="unnumbered" id="related">
+    <h2>Связанные команды</h2>
+    <ul class="kref-rel">
+      <li><a href="../describe/index.html"><code>kubectl describe</code></a> — подробно об объекте и его событиях</li>
+      <li><a href="../get/index.html"><code>kubectl get</code></a> — показать объекты</li>
+      <li><a href="../logs/index.html"><code>kubectl logs</code></a> — логи контейнера</li>
+    </ul>
+    <p class="kref-back"><a href="../index.html">Все команды kubectl</a> · <a href="../cheatsheet/index.html">Шпаргалка</a></p>
+  </section>
+</main>
+</body>
+</html>

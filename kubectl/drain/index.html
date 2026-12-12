@@ -1,0 +1,147 @@
+<!doctype html>
+<!-- Страницу собирает tools/kubectl.mjs из tools/kubectl/ — не правьте её руками. -->
+<html lang="ru" data-kubectl="drain">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>kubectl drain · Команды kubectl — DevOps по косточкам</title>
+  <meta name="description" content="kubectl drain: Выселение подов с учётом PodDisruptionBudget: DaemonSet, emptyDir, поды без контроллера, таймауты. Синтаксис, флаги, примеры с настоящим выводом, частые ошибки.">
+  <link rel="icon" href="../../assets/img/favicon.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600&family=STIX+Two+Text:ital,wght@0,400;0,500;1,400&family=JetBrains+Mono:wght@400&display=swap">
+  <link rel="stylesheet" href="../../assets/css/site.css">
+  <script src="../../assets/js/boot.js" data-root="../../" data-page="doc"></script>
+  <script type="application/json" id="dv-doc">{"up":{"href":"kubectl/index.html","text":"Команды kubectl"},"kicker":"Статья 18 из 45 · Управление кластером","title":"kubectl drain","subtitle":"Выселение подов с учётом PodDisruptionBudget: DaemonSet, emptyDir, поды без контроллера, таймауты","nav":{"prev":{"href":"kubectl/uncordon/index.html","n":"17","title":"kubectl uncordon"},"next":{"href":"kubectl/taint/index.html","n":"19","title":"kubectl taint"},"label":"Соседние статьи"}}</script>
+</head>
+<body>
+<main class="lesson kref">
+  <section class="unnumbered" id="about">
+    <h2>Коротко</h2>
+    <div class="table-wrap"><table class="data kref-facts">
+      <tbody>
+        <tr><td>Что делает</td><td>Освободить узел перед обслуживанием</td></tr>
+        <tr><td>В справке kubectl</td><td><span lang="en">Drain node in preparation for maintenance.</span></td></tr>
+        <tr><td>Группа</td><td><a href="../index.html#g-cluster">Управление кластером</a> <span class="kref-en" lang="en">Cluster Management Commands</span></td></tr>
+        <tr><td>Официальная справка</td><td><a href="https://kubernetes.io/docs/reference/kubectl/generated/kubectl_drain/">kubernetes.io › kubectl drain</a></td></tr>
+        <tr><td>Проверено</td><td>kubectl v1.37.4 и настоящий кластер Kubernetes v1.37.0 (kind v0.33.0: lab-control-plane, lab-worker, lab-worker2; containerd 2.3, CNI kindnet, metrics-server v0.8.0), 12.12.2026</td></tr>
+      </tbody>
+    </table></div>
+    <pre data-title="Синтаксис"><code class="language-plaintext">kubectl drain NODE [options]</code></pre>
+  </section>
+
+<section id="why">
+    <h2>Зачем</h2>
+    <p class="lead"><code>kubectl drain</code> готовит узел к обслуживанию: закрывает его для планирования и выселяет поды так, чтобы приложения пережили это без простоя. Перед обновлением kubelet, перезагрузкой или выводом узла из кластера — всегда drain.</p>
+  </section>
+
+  <section id="how">
+    <h2>Как работает</h2>
+    <ol class="steps">
+      <li><b>Cordon.</b> Узел получает <code>spec.unschedulable: true</code>, как после <a href="../cordon/index.html"><code>cordon</code></a>.</li>
+      <li><b>Проверка подов.</b> kubectl отказывается продолжать, если на узле есть поды, которые нельзя просто так убрать: поды DaemonSet (их контроллер тут же создаст снова), поды с томом <code>emptyDir</code> (данные пропадут) и поды без контроллера (их никто не пересоздаст). Каждый случай разрешается своим флагом.</li>
+      <li><b>Выселение.</b> Для каждого пода — запрос к Eviction API. Сервер проверяет PodDisruptionBudget: если выселение нарушит бюджет, он отказывает, и kubectl повторяет попытку каждые 5 секунд, пока контроллер не поднимет замену в другом месте.</li>
+      <li><b>Ожидание.</b> kubectl ждёт, пока поды действительно удалятся (с учётом их <code>terminationGracePeriodSeconds</code>), и печатает <code>node/… drained</code>.</li>
+    </ol>
+    <p>Статические поды (их создаёт kubelet из <code>/etc/kubernetes/manifests</code>, в API видны их «зеркала») drain пропускает молча: удалить их через API нельзя. Поэтому на узле управления etcd и kube-apiserver продолжают работать.</p>
+  </section>
+
+  <section id="flags">
+    <h2>Флаги</h2>
+    <div class="table-wrap"><table class="data flags">
+      <thead><tr><th>Флаг</th><th>Что делает</th></tr></thead>
+      <tbody>
+        <tr><td><code>--ignore-daemonsets</code></td><td>Пропустить поды DaemonSet (почти всегда нужен).</td></tr>
+        <tr><td><code>--delete-emptydir-data</code></td><td>Выселять поды с <code>emptyDir</code>; данные тома будут потеряны.</td></tr>
+        <tr><td><code>--force</code></td><td>Удалять и поды без контроллера — они не вернутся.</td></tr>
+        <tr><td><code>--grace-period</code></td><td>Время на корректное завершение каждого пода, сек; −1 (по умолчанию) — значение из пода.</td></tr>
+        <tr><td><code>--timeout</code></td><td>Сколько всего ждать; <code>0s</code> (по умолчанию) — бесконечно.</td></tr>
+        <tr><td><code>--pod-selector</code></td><td>Выселять только поды с этими метками.</td></tr>
+        <tr><td><code>-l</code>, <code>--selector</code></td><td>Выбрать узлы по меткам.</td></tr>
+        <tr><td><code>--disable-eviction</code></td><td>Удалять поды напрямую, минуя Eviction API, — PodDisruptionBudget не проверяется.</td></tr>
+        <tr><td><code>--skip-wait-for-delete-timeout</code></td><td>Не ждать подов, которые удаляются дольше N секунд (зависли на узле, который не отвечает).</td></tr>
+        <tr><td><code>--chunk-size</code></td><td>Получать списки порциями (по умолчанию 500).</td></tr>
+        <tr><td><code>--dry-run</code></td><td><code>client</code> или <code>server</code> — показать план, не выселяя.</td></tr>
+      </tbody>
+    </table></div>
+  </section>
+
+  <section id="examples">
+    <h2>Примеры</h2>
+    <p>На <code>lab-worker</code> — два пода Deployment <code>web</code> (4 реплики, PDB <code>minAvailable: 3</code>), под <code>db</code> и одинокий под <code>lonely</code> без контроллера с томом <code>emptyDir</code>. Простой drain останавливается и объясняет почему (узел при этом уже закрыт):</p>
+    <pre class="console"><code>$ kubectl drain lab-worker
+node/lab-worker already cordoned
+error: unable to drain node "lab-worker" due to error: [cannot delete Pods with local storage (use --delete-emptydir-data to override): default/lonely, cannot delete DaemonSet-managed Pods (use --ignore-daemonsets to ignore): kube-system/kindnet-g5bz5, kube-system/kube-proxy-lhrct], continuing command...
+There are pending nodes to be drained:
+ lab-worker
+cannot delete Pods with local storage (use --delete-emptydir-data to override): default/lonely
+cannot delete DaemonSet-managed Pods (use --ignore-daemonsets to ignore): kube-system/kindnet-g5bz5, kube-system/kube-proxy-lhrct</code></pre>
+    <p>План без изменений — пробный запуск на сервере:</p>
+    <pre class="console"><code>$ kubectl drain lab-worker --ignore-daemonsets --delete-emptydir-data --force --dry-run=server
+node/lab-worker already cordoned (server dry run)
+Warning: deleting Pods that declare no controller: default/lonely; ignoring DaemonSet-managed Pods: kube-system/kindnet-g5bz5, kube-system/kube-proxy-lhrct
+evicting pod default/web-549c74d5d8-mlc2t (server dry run)
+evicting pod default/lonely (server dry run)
+evicting pod default/db-65cc7bdb49-l9s8s (server dry run)
+evicting pod default/web-549c74d5d8-72nqf (server dry run)
+node/lab-worker drained (server dry run)</code></pre>
+    <p>Настоящий drain. Видно, как PodDisruptionBudget придержал второй под <code>web</code>, пока замена первого не стала готовой:</p>
+    <pre class="console"><code>$ kubectl drain lab-worker --ignore-daemonsets --delete-emptydir-data --force --timeout=60s
+node/lab-worker already cordoned
+Warning: deleting Pods that declare no controller: default/lonely; ignoring DaemonSet-managed Pods: kube-system/kindnet-g5bz5, kube-system/kube-proxy-lhrct
+evicting pod default/web-549c74d5d8-mlc2t
+evicting pod default/lonely
+evicting pod default/db-65cc7bdb49-l9s8s
+evicting pod default/web-549c74d5d8-72nqf
+error when evicting pods/"web-549c74d5d8-72nqf" -n "default" (will retry after 5s): Cannot evict pod as it would violate the pod's disruption budget.
+pod/db-65cc7bdb49-l9s8s evicted
+pod/web-549c74d5d8-mlc2t evicted
+evicting pod default/web-549c74d5d8-72nqf
+pod/web-549c74d5d8-72nqf evicted
+pod/lonely evicted
+node/lab-worker drained</code></pre>
+    <p>Поды Deployment пересоздались на другом узле, а <code>lonely</code> исчез навсегда:</p>
+    <pre class="console"><code>$ kubectl get pods -o wide
+NAME                   READY   STATUS    RESTARTS   AGE     IP            NODE          NOMINATED NODE   READINESS GATES
+db-65cc7bdb49-zrczt    1/1     Running   0          31s     10.244.2.32   lab-worker2   &lt;none&gt;           &lt;none&gt;
+web-549c74d5d8-2s6fz   1/1     Running   0          44s     10.244.2.31   lab-worker2   &lt;none&gt;           &lt;none&gt;
+web-549c74d5d8-4tzr4   1/1     Running   0          31s     10.244.2.33   lab-worker2   &lt;none&gt;           &lt;none&gt;
+web-549c74d5d8-dmlb8   1/1     Running   0          2m19s   10.244.2.29   lab-worker2   &lt;none&gt;           &lt;none&gt;
+web-549c74d5d8-g74kw   1/1     Running   0          26s     10.244.2.34   lab-worker2   &lt;none&gt;           &lt;none&gt;</code></pre>
+    <p>Узел управления: статических подов (etcd, kube-apiserver…) в плане нет вовсе:</p>
+    <pre class="console"><code>$ kubectl drain lab-control-plane --ignore-daemonsets --dry-run=server
+node/lab-control-plane cordoned (server dry run)
+Warning: ignoring DaemonSet-managed Pods: kube-system/kindnet-rhct8, kube-system/kube-proxy-crb7h
+evicting pod local-path-storage/local-path-provisioner-75f7fc7dc5-lctlp (server dry run)
+evicting pod kube-system/coredns-559f6c778d-5jwvr (server dry run)
+evicting pod kube-system/coredns-559f6c778d-pgfpx (server dry run)
+node/lab-control-plane drained (server dry run)</code></pre>
+    <p>После обслуживания — <a href="../uncordon/index.html"><code>kubectl uncordon lab-worker</code></a>.</p>
+  </section>
+
+  <section id="pitfalls">
+    <h2>Частые ошибки</h2>
+    <div class="env danger" data-label="--force теряет поды"><p>Под без контроллера после <code>--force</code> удаляется навсегда — с его состоянием. Прежде чем добавлять флаг, посмотрите в выводе, какие поды названы в «declare no controller», и решите, нужны ли они.</p></div>
+    <div class="env danger" data-label="--disable-eviction обходит PDB"><p>Флаг удаляет поды напрямую, не спрашивая PodDisruptionBudget, — можно одним движением положить кворум базы данных. Используйте только когда Eviction API действительно недоступен.</p></div>
+    <div class="env warn" data-label="drain висит бесконечно"><p>Чаще всего это PDB, который нельзя удовлетворить: например, <code>minAvailable</code> равен числу реплик или единственная реплика. kubectl будет повторять «Cannot evict pod…» без конца (<code>--timeout</code> по умолчанию 0 — ждать всегда). Посмотрите <code>k get pdb -A</code> (столбец <code>ALLOWED DISRUPTIONS</code> = 0) и временно увеличьте число реплик.</p></div>
+    <div class="env note" data-label="Ошибка, а узел уже закрыт"><p>Даже если drain остановился с ошибкой, cordon уже сделан. Исправьте причину и повторите drain или верните узел <code>uncordon</code>.</p></div>
+  </section>
+
+  <section id="exam">
+    <h2>На экзамене</h2>
+    <div class="env tip"><p>Стандартная форма для задач обслуживания и kubeadm upgrade: <code>k drain узел --ignore-daemonsets --delete-emptydir-data</code>, а <code>--force</code> — только если в выводе есть поды без контроллера и условие разрешает их потерять. Обновление выполняется на самом узле (<code>ssh</code>), drain и uncordon — с узла управления.</p></div>
+  </section>
+
+  <section class="unnumbered" id="related">
+    <h2>Связанные команды</h2>
+    <ul class="kref-rel">
+      <li><a href="../cordon/index.html"><code>kubectl cordon</code></a> — запретить размещение на узле</li>
+      <li><a href="../uncordon/index.html"><code>kubectl uncordon</code></a> — разрешить размещение на узле</li>
+      <li><a href="../taint/index.html"><code>kubectl taint</code></a> — taints узлов</li>
+      <li><a href="../delete/index.html"><code>kubectl delete</code></a> — удалить объекты</li>
+    </ul>
+    <p class="kref-back"><a href="../index.html">Все команды kubectl</a> · <a href="../cheatsheet/index.html">Шпаргалка</a></p>
+  </section>
+</main>
+</body>
+</html>

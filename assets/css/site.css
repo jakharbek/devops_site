@@ -650,3 +650,29 @@ main.lesson .cert-toc .fm a:not(.b1) { color: var(--fg3); }
   details.deeper, .bone, .exercise details { display: block; }
   figure.code.is-term { background: var(--bg2); color: var(--fg); }
 }
+
+/* ---------- справочник «Команды kubectl» (kubectl/, собирает tools/kubectl.mjs) ---------- */
+main.kref h3 { scroll-margin-top: calc(var(--header-h) + 16px); }
+main.kref h3 code { font-size: .92em; }
+table.kref-facts { min-width: 0; }
+.kref-facts td:first-child { width: 30%; color: var(--fg3); font-size: 14px; }
+.kref-facts td { overflow-wrap: anywhere; }
+.kref-subs { display: flex; flex-wrap: wrap; gap: 6px; }
+.kref-subs a code { display: inline-block; padding: 2px 6px; border-radius: 4px; background: var(--bg2); font-size: 13px; white-space: nowrap; }
+.kref-subs a:hover code { background: var(--accent-soft); color: var(--fg); }
+.kref-en { color: var(--fg4); font-size: 13px; white-space: nowrap; }
+.kref-list td:first-child { white-space: nowrap; }
+.kref-list td:nth-child(2) { min-width: 180px; }
+.kref-n { display: inline-block; min-width: 2em; font-family: var(--serif); color: var(--fg4); font-variant-numeric: tabular-nums; }
+.kref-none { color: var(--fg4); }
+.kref-note { font-size: 15px; color: var(--fg3); }
+.kref-rel { display: flex; flex-direction: column; gap: 6px; }
+.kref-back { font-size: 15px; color: var(--fg3); }
+table.flags td:first-child { white-space: nowrap; }
+table.flags td:first-child code { font-size: 13.5px; }
+@media (max-width: 560px) {
+  .kref-en { white-space: normal; }
+  .kref-facts td:first-child { width: 34%; }
+}
+.kref-more { font-size: 15px; color: var(--fg3); }
+main.kref :is(p, li, td) > code, main.kref :is(p, li, td) a > code { overflow-wrap: break-word; }

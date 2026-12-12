@@ -1,0 +1,141 @@
+<!doctype html>
+<!-- Страницу собирает tools/kubectl.mjs из tools/kubectl/ — не правьте её руками. -->
+<html lang="ru" data-kubectl="patch">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>kubectl patch · Команды kubectl — DevOps по косточкам</title>
+  <meta name="description" content="kubectl patch: Strategic merge, JSON merge и JSON patch; подресурсы status и resize. Синтаксис, флаги, примеры с настоящим выводом, частые ошибки.">
+  <link rel="icon" href="../../assets/img/favicon.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600&family=STIX+Two+Text:ital,wght@0,400;0,500;1,400&family=JetBrains+Mono:wght@400&display=swap">
+  <link rel="stylesheet" href="../../assets/css/site.css">
+  <script src="../../assets/js/boot.js" data-root="../../" data-page="doc"></script>
+  <script type="application/json" id="dv-doc">{"up":{"href":"kubectl/index.html","text":"Команды kubectl"},"kicker":"Статья 32 из 45 · Декларативная работа","title":"kubectl patch","subtitle":"Strategic merge, JSON merge и JSON patch; подресурсы status и resize","nav":{"prev":{"href":"kubectl/apply/index.html","n":"31","title":"kubectl apply"},"next":{"href":"kubectl/replace/index.html","n":"33","title":"kubectl replace"},"label":"Соседние статьи"}}</script>
+</head>
+<body>
+<main class="lesson kref">
+  <section class="unnumbered" id="about">
+    <h2>Коротко</h2>
+    <div class="table-wrap"><table class="data kref-facts">
+      <tbody>
+        <tr><td>Что делает</td><td>Точечно изменить поля</td></tr>
+        <tr><td>В справке kubectl</td><td><span lang="en">Update fields of a resource using strategic merge patch, a JSON merge patch, or a JSON patch.</span></td></tr>
+        <tr><td>Группа</td><td><a href="../index.html#g-advanced">Декларативная работа</a> <span class="kref-en" lang="en">Advanced Commands</span></td></tr>
+        <tr><td>Официальная справка</td><td><a href="https://kubernetes.io/docs/reference/kubectl/generated/kubectl_patch/">kubernetes.io › kubectl patch</a></td></tr>
+        <tr><td>Проверено</td><td>kubectl v1.37.4 и настоящий кластер Kubernetes v1.37.0 (kind v0.33.0: lab-control-plane, lab-worker, lab-worker2; containerd 2.3, CNI kindnet, metrics-server v0.8.0), 12.12.2026</td></tr>
+      </tbody>
+    </table></div>
+    <pre data-title="Синтаксис"><code class="language-plaintext">kubectl patch (-f FILENAME | TYPE NAME) [-p PATCH|--patch-file FILE] [options]</code></pre>
+  </section>
+
+<section id="why">
+    <h2>Зачем</h2>
+    <p class="lead"><code>kubectl patch</code> точечно меняет поля живого объекта: число реплик, образ, метку, тип сервиса — одной командой, без файла и редактора. Удобно в скриптах и там, где нужно изменить одно поле и не трогать остальное.</p>
+  </section>
+
+  <section id="how">
+    <h2>Как работает</h2>
+    <p>Патч — это кусок JSON или YAML, который сервер накладывает на объект. Три вида (<code>--type</code>):</p>
+    <div class="table-wrap"><table class="data">
+      <thead><tr><th>Тип</th><th>Как накладывается</th><th>Когда</th></tr></thead>
+      <tbody>
+        <tr><td><code>strategic</code> (по умолчанию)</td><td>Слияние по схеме Kubernetes: списки с ключом (контейнеры — по <code>name</code>, порты — по <code>containerPort</code>) объединяются по ключу, а не заменяются.</td><td>Встроенные типы; добавить контейнер, переменную, порт.</td></tr>
+        <tr><td><code>merge</code></td><td>JSON Merge Patch (RFC 7386): объекты сливаются, <em>списки заменяются целиком</em>, <code>null</code> удаляет поле.</td><td>CRD (для них strategic не работает), удаление ключей.</td></tr>
+        <tr><td><code>json</code></td><td>JSON Patch (RFC 6902): список операций <code>add</code>, <code>remove</code>, <code>replace</code>, <code>move</code>, <code>copy</code>, <code>test</code> по пути <code>/spec/…</code>.</td><td>Точная работа с элементом списка по номеру.</td></tr>
+      </tbody>
+    </table></div>
+  </section>
+
+  <section id="flags">
+    <h2>Флаги</h2>
+    <div class="table-wrap"><table class="data flags">
+      <thead><tr><th>Флаг</th><th>Что делает</th></tr></thead>
+      <tbody>
+        <tr><td><code>-p</code>, <code>--patch</code></td><td>Текст патча (JSON или YAML).</td></tr>
+        <tr><td><code>--patch-file</code></td><td>Патч из файла.</td></tr>
+        <tr><td><code>--type</code></td><td><code>strategic</code>, <code>merge</code> или <code>json</code>.</td></tr>
+        <tr><td><code>--subresource</code></td><td>Патчить подресурс, например <code>status</code> или <code>scale</code>.</td></tr>
+        <tr><td><code>--dry-run</code>, <code>-o</code></td><td>Проверить и показать результат, не сохраняя.</td></tr>
+        <tr><td><code>--local</code></td><td>Применить патч к файлу <code>-f</code> без обращения к серверу (с <code>-o</code>).</td></tr>
+        <tr><td><code>-f</code>, <code>-k</code>, <code>-R</code></td><td>Найти объекты по манифестам.</td></tr>
+        <tr><td><code>--field-manager</code></td><td>Имя менеджера полей (по умолчанию <code>kubectl-patch</code>).</td></tr>
+      </tbody>
+    </table></div>
+  </section>
+
+  <section id="examples">
+    <h2>Примеры</h2>
+    <p>Стратегический патч: одно поле. Повтор ничего не меняет:</p>
+    <pre class="console"><code>$ kubectl patch deploy web -p '{"spec":{"replicas":3}}'
+deployment.apps/web patched
+$ kubectl patch deploy web -p '{"spec":{"replicas":3}}'
+deployment.apps/web patched (no change)</code></pre>
+    <p>Добавить контейнер из YAML-файла: список контейнеров сливается по имени, <code>nginx</code> остаётся:</p>
+    <pre data-title="patch-sidecar.yaml"><code class="language-yaml">spec:
+  template:
+    spec:
+      containers:
+      - name: log
+        image: busybox:1.37
+        command: ["sleep", "1d"]</code></pre>
+    <pre class="console"><code>$ kubectl patch deploy web --patch-file=patch-sidecar.yaml
+deployment.apps/web patched
+$ kubectl get deploy web -o jsonpath='{.spec.template.spec.containers[*].name}{"\n"}'
+log nginx</code></pre>
+    <p>Тот же по форме патч типа <code>merge</code> заменяет список целиком — контейнер <code>log</code> пропал:</p>
+    <pre class="console"><code>$ kubectl patch deploy web --type=merge -p '{"spec":{"template":{"spec":{"containers":[{"name":"nginx","image":"nginx:1.28"}]}}}}'
+deployment.apps/web patched
+$ kubectl get deploy web -o jsonpath='{.spec.template.spec.containers[*].name}{"\n"}'
+nginx</code></pre>
+    <p>JSON Patch: несколько операций за раз; путь к несуществующему полю — ошибка:</p>
+    <pre class="console"><code>$ kubectl patch deploy web --type=json -p '[{"op":"replace","path":"/spec/template/spec/containers/0/image","value":"nginx:1.27"},{"op":"add","path":"/metadata/labels/tier","value":"frontend"}]'
+deployment.apps/web patched
+$ kubectl get deploy web -o jsonpath='{.spec.template.spec.containers[0].image} {.metadata.labels}{"\n"}'
+nginx:1.27 {"app":"web","tier":"frontend"}
+$ kubectl patch deploy web --type=json -p '[{"op":"remove","path":"/metadata/labels/nope"}]'
+The request is invalid: the server rejected our request due to an error in our request</code></pre>
+    <p>Удалить ключ — <code>null</code> в merge-патче:</p>
+    <pre class="console"><code>$ kubectl patch cm app --type=merge -p '{"data":{"MODE":null,"DEBUG":"1"}}'
+configmap/app patched
+$ kubectl get cm app -o jsonpath='{.data}{"\n"}'
+{"DEBUG":"1"}</code></pre>
+    <p>Проверить на сервере, не сохраняя, — сервер даже выделил бы NodePort:</p>
+    <pre class="console"><code>$ kubectl patch svc web -p '{"spec":{"type":"NodePort"}}' --dry-run=server -o jsonpath='{.spec.type} {.spec.ports[0].nodePort}{"\n"}'
+NodePort 32769</code></pre>
+    <p>Подресурс <code>scale</code> — то же, что делает <a href="../scale/index.html"><code>kubectl scale</code></a>:</p>
+    <pre class="console"><code>$ kubectl patch deploy web --subresource=scale --type=merge -p '{"spec":{"replicas":2}}'
+scale.autoscaling/web patched</code></pre>
+    <p>Опасная ошибка: патч без вложенности. Поле <code>replicas</code> на верхнем уровне сервер не знает — предупреждение, но команда «успешна»:</p>
+    <pre class="console"><code>$ kubectl patch deploy web -p 'replicas: 3'
+Warning: unknown field "replicas"
+deployment.apps/web patched (no change)</code></pre>
+  </section>
+
+  <section id="pitfalls">
+    <h2>Частые ошибки</h2>
+    <div class="env warn" data-label="merge заменяет списки"><p>С <code>--type=merge</code> список контейнеров, переменных, портов заменяется целиком: всё, чего нет в патче, исчезает. Для встроенных типов используйте стратегический патч (по умолчанию).</p></div>
+    <div class="env warn" data-label="Кавычки в shell"><p>JSON берите в одинарные кавычки: внутри двойных shell подставит <code>$переменные</code> и съест <code>"</code>. Если в патче нужна переменная — проще <code>--patch-file</code> или YAML.</p></div>
+    <div class="env note" data-label="«patched (no change)» — тоже сигнал"><p>Если вы ожидали изменение, а видите «no change», скорее всего, патч лёг не туда: не тот уровень вложенности или имя контейнера. Перечитайте предупреждения и проверьте результат через <code>get -o jsonpath</code>.</p></div>
+    <div class="env note" data-label="CRD"><p>Для ресурсов CRD стратегический патч не поддерживается — сервер вернёт ошибку. Используйте <code>--type=merge</code> или <code>--type=json</code>.</p></div>
+  </section>
+
+  <section id="exam">
+    <h2>На экзамене</h2>
+    <div class="env tip"><p>Быстрые однострочники: сделать сервис NodePort — <code>k patch svc имя -p '{"spec":{"type":"NodePort"}}'</code>; убрать финализатор у зависшего объекта — <code>k patch … --type=merge -p '{"metadata":{"finalizers":null}}'</code>. Когда меняете несколько полей, <a href="../edit/index.html"><code>k edit</code></a> часто надёжнее.</p></div>
+  </section>
+
+  <section class="unnumbered" id="related">
+    <h2>Связанные команды</h2>
+    <ul class="kref-rel">
+      <li><a href="../edit/index.html"><code>kubectl edit</code></a> — править объект в редакторе</li>
+      <li><a href="../apply/index.html"><code>kubectl apply</code></a> — декларативно применить манифесты</li>
+      <li><a href="../set/index.html"><code>kubectl set</code></a> — изменить отдельные поля объекта</li>
+      <li><a href="../replace/index.html"><code>kubectl replace</code></a> — заменить объект целиком</li>
+    </ul>
+    <p class="kref-back"><a href="../index.html">Все команды kubectl</a> · <a href="../cheatsheet/index.html">Шпаргалка</a></p>
+  </section>
+</main>
+</body>
+</html>

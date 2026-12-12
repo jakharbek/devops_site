@@ -1,0 +1,198 @@
+<!doctype html>
+<!-- Страницу собирает tools/kubectl.mjs из tools/kubectl/ — не правьте её руками. -->
+<html lang="ru" data-kubectl="set">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>kubectl set · Команды kubectl — DevOps по косточкам</title>
+  <meta name="description" content="kubectl set: Образ, переменные окружения, ресурсы, ServiceAccount, селектор и субъекты привязки — без редактирования YAML. Синтаксис, флаги, примеры с настоящим выводом, частые ошибки.">
+  <link rel="icon" href="../../assets/img/favicon.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600&family=STIX+Two+Text:ital,wght@0,400;0,500;1,400&family=JetBrains+Mono:wght@400&display=swap">
+  <link rel="stylesheet" href="../../assets/css/site.css">
+  <script src="../../assets/js/boot.js" data-root="../../" data-page="doc"></script>
+  <script type="application/json" id="dv-doc">{"up":{"href":"kubectl/index.html","text":"Команды kubectl"},"kicker":"Статья 5 из 45 · Основные: создание объектов","title":"kubectl set","subtitle":"Образ, переменные окружения, ресурсы, ServiceAccount, селектор и субъекты привязки — без редактирования YAML","nav":{"prev":{"href":"kubectl/run/index.html","n":"4","title":"kubectl run"},"next":{"href":"kubectl/explain/index.html","n":"6","title":"kubectl explain"},"label":"Соседние статьи"}}</script>
+</head>
+<body>
+<main class="lesson kref">
+  <section class="unnumbered" id="about">
+    <h2>Коротко</h2>
+    <div class="table-wrap"><table class="data kref-facts">
+      <tbody>
+        <tr><td>Что делает</td><td>Изменить отдельные поля объекта</td></tr>
+        <tr><td>В справке kubectl</td><td><span lang="en">Configure application resources.</span></td></tr>
+        <tr><td>Группа</td><td><a href="../index.html#g-basic">Основные: создание объектов</a> <span class="kref-en" lang="en">Basic Commands (Beginner)</span></td></tr>
+        <tr><td>Подкоманды</td><td><span class="kref-subs"><a href="#sub-env"><code>env</code></a> <a href="#sub-image"><code>image</code></a> <a href="#sub-resources"><code>resources</code></a> <a href="#sub-selector"><code>selector</code></a> <a href="#sub-serviceaccount"><code>serviceaccount</code></a> <a href="#sub-subject"><code>subject</code></a></span></td></tr>
+        <tr><td>Официальная справка</td><td><a href="https://kubernetes.io/docs/reference/kubectl/generated/kubectl_set/">kubernetes.io › kubectl set</a></td></tr>
+        <tr><td>Проверено</td><td>kubectl v1.37.4 и настоящий кластер Kubernetes v1.37.0 (kind v0.33.0: lab-control-plane, lab-worker, lab-worker2; containerd 2.3, CNI kindnet, metrics-server v0.8.0), 12.12.2026</td></tr>
+      </tbody>
+    </table></div>
+    <pre data-title="Синтаксис"><code class="language-plaintext">kubectl set SUBCOMMAND [options]</code></pre>
+  </section>
+
+<section id="why">
+    <h2>Зачем</h2>
+    <p class="lead"><code>kubectl set</code> меняет одно конкретное поле объекта одной командой: образ контейнера, переменные окружения, ресурсы, ServiceAccount, селектор Service или список субъектов привязки RBAC. Не нужно открывать YAML в редакторе и рисковать опечаткой в отступах.</p>
+    <p>Для Deployment, DaemonSet и StatefulSet каждое такое изменение шаблона пода запускает новую выкладку (rollout): поды пересоздаются, ревизия попадает в историю <a href="../rollout/index.html#sub-history"><code>kubectl rollout history</code></a>.</p>
+  </section>
+
+  <section id="how">
+    <h2>Как работает</h2>
+    <p>kubectl читает объект, меняет в нём нужное поле и отправляет патч на сервер. С <code>--local</code> сервер не нужен: объект берётся из файла (<code>-f</code>) и печатается с изменением (<code>-o yaml</code>) — так правят манифесты до применения. С <code>--dry-run=server</code> патч проверяется сервером, но не сохраняется.</p>
+    <p>Объект можно указать как <code>deployment/web</code> или <code>deployment web</code>, несколько объектов — через пробел, все объекты типа — <code>--all</code>, по меткам — <code>-l</code>.</p>
+  </section>
+
+  <section id="subcommands">
+    <h2>Подкоманды</h2>
+
+    <h3 id="sub-image"><code>set image</code></h3>
+    <p>Новый образ контейнера: <code>КОНТЕЙНЕР=ОБРАЗ</code>, несколько пар через пробел, <code>*</code> — все контейнеры. Слева — имя контейнера из <code>spec.template.spec.containers[].name</code>, а не имя Deployment. Работает и для init-контейнеров.</p>
+    <pre><code class="language-bash">kubectl set image deployment/web nginx=nginx:1.28
+kubectl set image deployment/web '*=nginx:1.28'
+kubectl set image daemonset/agent agent=registry.example.com/agent:2.4 -n monitoring</code></pre>
+
+    <h3 id="sub-env"><code>set env</code></h3>
+    <p>Переменные окружения: <code>KEY=value</code> — добавить или изменить, <code>KEY-</code> — удалить. <code>--from=configmap/имя</code> или <code>--from=secret/имя</code> — по переменной на каждый ключ (<code>valueFrom</code>, а не копия значения), <code>--keys</code> — только эти ключи, <code>--prefix</code> — приставка к именам. <code>--list</code> — показать переменные, <code>--resolve</code> — вместе со значениями из ConfigMap и Secret. <code>-c</code> — только этот контейнер.</p>
+    <pre><code class="language-bash">kubectl set env deployment/web --from=configmap/app-cfg
+kubectl set env deployment/web --from=secret/db --keys=DB_PASSWORD
+kubectl set env deployment/web TZ=Asia/Tashkent
+kubectl set env deployment/web TZ-
+kubectl set env deployment/web --list</code></pre>
+
+    <h3 id="sub-resources"><code>set resources</code></h3>
+    <p>Запросы и пределы CPU и памяти: <code>--requests=cpu=100m,memory=128Mi</code>, <code>--limits=…</code>; <code>-c</code> — какой контейнер (по умолчанию — все).</p>
+    <pre><code class="language-bash">kubectl set resources deployment web -c nginx --requests=cpu=100m,memory=128Mi --limits=memory=256Mi</code></pre>
+
+    <h3 id="sub-serviceaccount"><code>set serviceaccount</code> (sa)</h3>
+    <p>Меняет <code>serviceAccountName</code> в шаблоне пода. У живого пода это поле изменить нельзя — для подов команда завершится ошибкой; меняйте контроллер.</p>
+    <pre><code class="language-bash">kubectl set serviceaccount deployment web app-sa</code></pre>
+
+    <h3 id="sub-selector"><code>set selector</code></h3>
+    <p>Заменяет селектор объекта — на практике Service: <code>kubectl set selector service web-svc app=web</code>. Выражения — как в <code>-l</code>: <code>app=web,tier!=db</code>. Старый селектор заменяется целиком, а не дополняется. У Deployment селектор после создания неизменяем.</p>
+    <pre><code class="language-bash">kubectl set selector service web-svc 'app=web'</code></pre>
+
+    <h3 id="sub-subject"><code>set subject</code></h3>
+    <p>Добавляет субъекты в RoleBinding или ClusterRoleBinding: <code>--user</code>, <code>--group</code>, <code>--serviceaccount=namespace:имя</code>. Существующие субъекты остаются.</p>
+    <pre><code class="language-bash">kubectl set subject rolebinding rb --serviceaccount=default:app-sa --group=devs</code></pre>
+  </section>
+
+  <section id="flags">
+    <h2>Флаги</h2>
+    <div class="table-wrap"><table class="data flags">
+      <thead><tr><th>Флаг</th><th>Что делает</th></tr></thead>
+      <tbody>
+        <tr><td><code>--all</code></td><td>Все объекты указанного типа в namespace.</td></tr>
+        <tr><td><code>-l</code>, <code>--selector</code></td><td>Объекты по меткам.</td></tr>
+        <tr><td><code>-f</code>, <code>--filename</code>; <code>-k</code></td><td>Объекты из файла или каталога Kustomize.</td></tr>
+        <tr><td><code>--local</code></td><td>Не обращаться к серверу: изменить объект из <code>-f</code> и напечатать.</td></tr>
+        <tr><td><code>-c</code>, <code>--containers</code></td><td><code>env</code>, <code>resources</code>: только контейнеры с этим именем (можно шаблон).</td></tr>
+        <tr><td><code>--from</code>, <code>--keys</code>, <code>--prefix</code></td><td><code>env</code>: переменные из ConfigMap или Secret.</td></tr>
+        <tr><td><code>--list</code>, <code>--resolve</code></td><td><code>env</code>: показать переменные (с <code>--resolve</code> — со значениями).</td></tr>
+        <tr><td><code>--overwrite</code></td><td><code>env</code>: перезаписывать существующие переменные (по умолчанию да).</td></tr>
+        <tr><td><code>--requests</code>, <code>--limits</code></td><td><code>resources</code>: запросы и пределы.</td></tr>
+        <tr><td><code>--user</code>, <code>--group</code>, <code>--serviceaccount</code></td><td><code>subject</code>: кого добавить в привязку.</td></tr>
+        <tr><td><code>--resource-version</code></td><td><code>selector</code>: менять, только если версия объекта совпадает.</td></tr>
+        <tr><td><code>--dry-run</code>, <code>-o</code></td><td>Проверить изменение и напечатать объект, не сохраняя.</td></tr>
+      </tbody>
+    </table></div>
+  </section>
+
+  <section id="examples">
+    <h2>Примеры</h2>
+    <p>Новый образ и наблюдение за выкладкой. Контейнер называется <code>nginx</code> (по образу), а не <code>web</code> — вторая команда это показывает:</p>
+    <pre class="console"><code>$ kubectl set image deployment/web nginx=nginx:1.28
+deployment.apps/web image updated
+$ kubectl rollout status deployment/web --timeout=60s
+Waiting for deployment "web" rollout to finish: 1 out of 2 new replicas have been updated...
+Waiting for deployment "web" rollout to finish: 1 out of 2 new replicas have been updated...
+Waiting for deployment "web" rollout to finish: 1 out of 2 new replicas have been updated...
+Waiting for deployment "web" rollout to finish: 1 old replicas are pending termination...
+Waiting for deployment "web" rollout to finish: 1 old replicas are pending termination...
+Waiting for deployment "web" rollout to finish: 1 old replicas are pending termination...
+deployment "web" successfully rolled out
+$ kubectl set image deployment/web web=nginx:1.28
+error: unable to find container named "web"</code></pre>
+    <p>Переменные из ConfigMap и Secret, своя переменная и удаление. <code>--list</code> показывает, откуда берётся каждая переменная:</p>
+    <pre class="console"><code>$ kubectl set env deployment/web --from=configmap/app-cfg
+deployment.apps/web env updated
+$ kubectl set env deployment/web --from=secret/db --keys=DB_PASSWORD
+deployment.apps/web env updated
+$ kubectl set env deployment/web TZ=Asia/Tashkent
+deployment.apps/web env updated
+$ kubectl set env deployment/web --list
+# Deployment web, container nginx
+# LOG_LEVEL from configmap app-cfg, key LOG_LEVEL
+# MODE from configmap app-cfg, key MODE
+# DB_PASSWORD from secret db, key DB_PASSWORD
+TZ=Asia/Tashkent
+$ kubectl set env deployment/web TZ-
+deployment.apps/web env updated</code></pre>
+    <p>Ресурсы:</p>
+    <pre class="console"><code>$ kubectl set resources deployment web -c nginx --requests=cpu=100m,memory=128Mi --limits=memory=256Mi
+deployment.apps/web resource requirements updated
+$ kubectl get deploy web -o jsonpath='{.spec.template.spec.containers[0].resources}'; echo
+{"limits":{"memory":"256Mi"},"requests":{"cpu":"100m","memory":"128Mi"}}</code></pre>
+    <p>ServiceAccount и субъекты привязки — привязка <code>rb</code> раньше выдавала роль только пользователю <code>jane</code>:</p>
+    <pre class="console"><code>$ kubectl set serviceaccount deployment web app-sa
+deployment.apps/web serviceaccount updated
+$ kubectl set subject rolebinding rb --serviceaccount=default:app-sa --group=devs
+rolebinding.rbac.authorization.k8s.io/rb subjects updated
+$ kubectl get rolebinding rb -o wide
+NAME   ROLE              AGE   USERS   GROUPS   SERVICEACCOUNTS
+rb     Role/pod-reader   9s    jane    devs     default/app-sa</code></pre>
+    <p>Починка Service, созданного <code>create service</code> с неподходящим селектором (<code>app=web-svc</code>): endpoints появляются сразу после замены селектора:</p>
+    <pre class="console"><code>$ kubectl get endpointslices -l kubernetes.io/service-name=web-svc
+NAME            ADDRESSTYPE   PORTS     ENDPOINTS   AGE
+web-svc-2hds8   IPv4          &lt;unset&gt;   &lt;unset&gt;     9s
+$ kubectl set selector service web-svc app=web
+service/web-svc selector updated
+$ kubectl get endpointslices -l kubernetes.io/service-name=web-svc
+NAME            ADDRESSTYPE   PORTS   ENDPOINTS                 AGE
+web-svc-2hds8   IPv4          80      10.244.1.26,10.244.2.13   9s</code></pre>
+    <p>Правка файла без кластера (<code>--local</code>) и префикс для переменных из ConfigMap:</p>
+    <pre class="console"><code>$ kubectl set image -f x.yaml x=nginx:1.28 --local -o yaml | grep image:
+  - image: nginx:1.28
+$ kubectl set env deployment/web --from=configmap/app-cfg --prefix=APP_ --dry-run=client -o yaml | grep -A3 'name: APP_MODE'
+        - name: APP_MODE
+          valueFrom:
+            configMapKeyRef:
+              key: MODE</code></pre>
+    <p>Каждая команда выше меняла шаблон пода — и каждая стала ревизией. Ревизии 4 нет: удаление <code>TZ</code> вернуло шаблон ревизии 4, и Kubernetes переиспользовал её ReplicaSet под номером 8:</p>
+    <pre class="console"><code>$ kubectl rollout history deployment/web
+deployment.apps/web 
+REVISION  CHANGE-CAUSE
+1         &lt;none&gt;
+2         &lt;none&gt;
+3         &lt;none&gt;
+5         &lt;none&gt;
+6         &lt;none&gt;
+7         &lt;none&gt;
+8         &lt;none&gt;</code></pre>
+  </section>
+
+  <section id="pitfalls">
+    <h2>Частые ошибки</h2>
+    <div class="env warn" data-label="Имя контейнера"><p><code>unable to find container named …</code> — слева в <code>set image</code> имя контейнера. Посмотреть имена: <code>kubectl get deploy web -o jsonpath='{.spec.template.spec.containers[*].name}'</code>.</p></div>
+    <div class="env warn" data-label="Каждая команда — новая выкладка"><p>Три <code>set</code> подряд — три выкладки и три ревизии. Чтобы собрать изменения в одну, поставьте выкладку на паузу (<a href="../rollout/index.html#sub-pause"><code>rollout pause</code></a>), сделайте все изменения и продолжите (<code>rollout resume</code>).</p></div>
+    <div class="env warn" data-label="--from копирует ссылки, а не значения"><p><code>set env --from=configmap/…</code> создаёт <code>valueFrom.configMapKeyRef</code>. Новый ключ, добавленный в ConfigMap потом, в под сам не попадёт — повторите команду. Изменённые значения существующих ключей поды увидят только после перезапуска (<a href="../rollout/index.html#sub-restart"><code>rollout restart</code></a>).</p></div>
+  </section>
+
+  <section id="exam">
+    <h2>На экзамене</h2>
+    <div class="env tip"><p>«Обновите образ и запишите причину» — <code>k set image deploy/web nginx=nginx:1.28</code>, затем <code>k annotate deploy/web kubernetes.io/change-cause="nginx 1.28"</code>: аннотация появится в колонке <code>CHANGE-CAUSE</code> истории. Проверка — <code>k rollout status</code>.</p></div>
+  </section>
+
+  <section class="unnumbered" id="related">
+    <h2>Связанные команды</h2>
+    <ul class="kref-rel">
+      <li><a href="../rollout/index.html"><code>kubectl rollout</code></a> — управлять выкладкой</li>
+      <li><a href="../edit/index.html"><code>kubectl edit</code></a> — править объект в редакторе</li>
+      <li><a href="../patch/index.html"><code>kubectl patch</code></a> — точечно изменить поля</li>
+      <li><a href="../create/index.html"><code>kubectl create</code></a> — создать объект из файла или одной командой</li>
+    </ul>
+    <p class="kref-back"><a href="../index.html">Все команды kubectl</a> · <a href="../cheatsheet/index.html">Шпаргалка</a></p>
+  </section>
+</main>
+</body>
+</html>

@@ -1,0 +1,110 @@
+<!doctype html>
+<!-- Страницу собирает tools/kubectl.mjs из tools/kubectl/ — не правьте её руками. -->
+<html lang="ru" data-kubectl="cp">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>kubectl cp · Команды kubectl — DevOps по косточкам</title>
+  <meta name="description" content="kubectl cp: Файлы и каталоги между машиной и контейнером; почему нужен tar в образе. Синтаксис, флаги, примеры с настоящим выводом, частые ошибки.">
+  <link rel="icon" href="../../assets/img/favicon.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600&family=STIX+Two+Text:ital,wght@0,400;0,500;1,400&family=JetBrains+Mono:wght@400&display=swap">
+  <link rel="stylesheet" href="../../assets/css/site.css">
+  <script src="../../assets/js/boot.js" data-root="../../" data-page="doc"></script>
+  <script type="application/json" id="dv-doc">{"up":{"href":"kubectl/index.html","text":"Команды kubectl"},"kicker":"Статья 26 из 45 · Диагностика и отладка","title":"kubectl cp","subtitle":"Файлы и каталоги между машиной и контейнером; почему нужен tar в образе","nav":{"prev":{"href":"kubectl/proxy/index.html","n":"25","title":"kubectl proxy"},"next":{"href":"kubectl/auth/index.html","n":"27","title":"kubectl auth"},"label":"Соседние статьи"}}</script>
+</head>
+<body>
+<main class="lesson kref">
+  <section class="unnumbered" id="about">
+    <h2>Коротко</h2>
+    <div class="table-wrap"><table class="data kref-facts">
+      <tbody>
+        <tr><td>Что делает</td><td>Копировать файлы в контейнер и из него</td></tr>
+        <tr><td>В справке kubectl</td><td><span lang="en">Copy files and directories to and from containers.</span></td></tr>
+        <tr><td>Группа</td><td><a href="../index.html#g-debug">Диагностика и отладка</a> <span class="kref-en" lang="en">Troubleshooting and Debugging Commands</span></td></tr>
+        <tr><td>Официальная справка</td><td><a href="https://kubernetes.io/docs/reference/kubectl/generated/kubectl_cp/">kubernetes.io › kubectl cp</a></td></tr>
+        <tr><td>Проверено</td><td>kubectl v1.37.4 и настоящий кластер Kubernetes v1.37.0 (kind v0.33.0: lab-control-plane, lab-worker, lab-worker2; containerd 2.3, CNI kindnet, metrics-server v0.8.0), 12.12.2026</td></tr>
+      </tbody>
+    </table></div>
+    <pre data-title="Синтаксис"><code class="language-plaintext">kubectl cp &lt;file-spec-src&gt; &lt;file-spec-dest&gt; [options]</code></pre>
+  </section>
+
+<section id="why">
+    <h2>Зачем</h2>
+    <p class="lead"><code>kubectl cp</code> копирует файлы и папки между вашей машиной и контейнером: забрать конфигурацию, дамп или отчёт из пода, положить в под тестовый файл.</p>
+  </section>
+
+  <section id="how">
+    <h2>Как работает</h2>
+    <p>Отдельного API для файлов нет: kubectl запускает в контейнере <code>tar</code> через <a href="../exec/index.html"><code>exec</code></a> и передаёт архив через поток. Отсюда главное ограничение — в образе должен быть <code>tar</code>. Путь в поде записывается как <code>под:/путь</code> или <code>namespace/под:/путь</code>; указать ресурс вроде <code>deploy/web</code> нельзя — только имя пода.</p>
+  </section>
+
+  <section id="flags">
+    <h2>Флаги</h2>
+    <div class="table-wrap"><table class="data flags">
+      <thead><tr><th>Флаг</th><th>Что делает</th></tr></thead>
+      <tbody>
+        <tr><td><code>-c</code>, <code>--container</code></td><td>Контейнер в поде.</td></tr>
+        <tr><td><code>--no-preserve</code></td><td>Не сохранять владельца и права файлов при копировании в контейнер.</td></tr>
+        <tr><td><code>--retries</code></td><td>Сколько раз повторить при обрыве из контейнера (по умолчанию 0 — без повторов; отрицательное — бесконечно).</td></tr>
+      </tbody>
+    </table></div>
+  </section>
+
+  <section id="examples">
+    <h2>Примеры</h2>
+    <p>С машины в контейнер и проверка:</p>
+    <pre class="console"><code>$ kubectl cp site.conf app:/tmp/site.conf -c helper
+$ kubectl exec app -c helper -- cat /tmp/site.conf
+server_name demo;</code></pre>
+    <p>Из контейнера на машину. Сообщение tar о ведущем <code>/</code> — норма:</p>
+    <pre class="console"><code>$ kubectl cp app:/etc/hostname ./hostname.txt -c main; cat hostname.txt
+tar: removing leading '/' from member names
+app
+$ kubectl cp web-69c6f74b8b-kgc6r:/etc/nginx/nginx.conf ./nginx.conf; head -3 nginx.conf
+
+user  nginx;
+worker_processes  auto;</code></pre>
+    <p>Папку целиком. Обратите внимание: содержимое <code>/etc/nginx</code> легло прямо в существующую <code>x</code>, а не в <code>x/nginx</code>, как сделал бы <code>cp -r</code>; символические ссылки пропускаются:</p>
+    <pre class="console"><code>$ mkdir x; kubectl cp web-69c6f74b8b-kgc6r:/etc/nginx ./x
+warning: skipping symlink: "x/modules" -&gt; "/usr/lib/nginx/modules" (consider using "kubectl exec -n "" "web-69c6f74b8b-kgc6r" -- tar cf - "/etc/nginx" | tar xf -")
+$ ls x
+conf.d
+fastcgi_params
+mime.types
+nginx.conf
+scgi_params
+uwsgi_params</code></pre>
+    <p>Ресурс вместо пода не работает — kubectl ищет под с именем <code>web</code>:</p>
+    <pre class="console"><code>$ kubectl cp deploy/web:/etc/nginx/nginx.conf ./nginx.conf
+Error from server (NotFound): pods "web" not found</code></pre>
+    <p>Когда <code>tar</code> в образе нет, но есть <code>cat</code>, файл можно забрать через exec (для текстовых и небольших файлов):</p>
+    <pre class="console"><code>$ kubectl exec app -c main -- cat /etc/hostname &gt; hostname.txt; cat hostname.txt
+app</code></pre>
+  </section>
+
+  <section id="pitfalls">
+    <h2>Частые ошибки</h2>
+    <div class="env warn" data-label="Нужен tar"><p>В distroless и scratch-образах tar нет — <code>kubectl cp</code> не сработает. Варианты: <code>exec … cat</code>, временный контейнер <a href="../debug/index.html"><code>kubectl debug</code></a> с общим пространством процессов или общий том.</p></div>
+    <div class="env warn" data-label="Не как cp -r"><p>Первый аргумент — откуда, второй — куда. Папка копируется <em>содержимым</em> в указанный путь, даже если он уже существует, а символические ссылки пропускаются. Проверяйте результат <code>ls</code>; для точной копии со ссылками — <code>k exec под -- tar cf - /путь | tar xf -</code>, как советует сам kubectl.</p></div>
+    <div class="env note" data-label="Файл живёт до перезапуска"><p>Положенный в контейнер файл (не на постоянном томе) исчезнет при перезапуске контейнера.</p></div>
+  </section>
+
+  <section id="exam">
+    <h2>На экзамене</h2>
+    <div class="env tip"><p>Если задание просит «скопировать файл из пода на узел», сначала найдите точное имя пода (<code>k get pod -l …</code>), затем <code>k cp ns/под:/путь /локальный/путь</code>. И проверьте, что файл на нужной машине: на экзамене задачи часто требуют результат на базовом узле.</p></div>
+  </section>
+
+  <section class="unnumbered" id="related">
+    <h2>Связанные команды</h2>
+    <ul class="kref-rel">
+      <li><a href="../exec/index.html"><code>kubectl exec</code></a> — выполнить команду в контейнере</li>
+      <li><a href="../debug/index.html"><code>kubectl debug</code></a> — отладочные контейнеры и копии подов</li>
+      <li><a href="../logs/index.html"><code>kubectl logs</code></a> — логи контейнера</li>
+    </ul>
+    <p class="kref-back"><a href="../index.html">Все команды kubectl</a> · <a href="../cheatsheet/index.html">Шпаргалка</a></p>
+  </section>
+</main>
+</body>
+</html>

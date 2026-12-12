@@ -1,0 +1,149 @@
+<!doctype html>
+<!-- Страницу собирает tools/kubectl.mjs из tools/kubectl/ — не правьте её руками. -->
+<html lang="ru" data-kubectl="api-resources">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>kubectl api-resources · Команды kubectl — DevOps по косточкам</title>
+  <meta name="description" content="kubectl api-resources: Все виды объектов кластера: короткие имена, группа и версия, namespaced, глаголы. Синтаксис, флаги, примеры с настоящим выводом, частые ошибки.">
+  <link rel="icon" href="../../assets/img/favicon.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600&family=STIX+Two+Text:ital,wght@0,400;0,500;1,400&family=JetBrains+Mono:wght@400&display=swap">
+  <link rel="stylesheet" href="../../assets/css/site.css">
+  <script src="../../assets/js/boot.js" data-root="../../" data-page="doc"></script>
+  <script type="application/json" id="dv-doc">{"up":{"href":"kubectl/index.html","text":"Команды kubectl"},"kicker":"Статья 39 из 45 · Прочие: API, конфигурация, плагины","title":"kubectl api-resources","subtitle":"Все виды объектов кластера: короткие имена, группа и версия, namespaced, глаголы","nav":{"prev":{"href":"kubectl/completion/index.html","n":"38","title":"kubectl completion"},"next":{"href":"kubectl/api-versions/index.html","n":"40","title":"kubectl api-versions"},"label":"Соседние статьи"}}</script>
+</head>
+<body>
+<main class="lesson kref">
+  <section class="unnumbered" id="about">
+    <h2>Коротко</h2>
+    <div class="table-wrap"><table class="data kref-facts">
+      <tbody>
+        <tr><td>Что делает</td><td>Типы ресурсов API</td></tr>
+        <tr><td>В справке kubectl</td><td><span lang="en">Print the supported API resources on the server.</span></td></tr>
+        <tr><td>Группа</td><td><a href="../index.html#g-other">Прочие: API, конфигурация, плагины</a> <span class="kref-en" lang="en">Other Commands</span></td></tr>
+        <tr><td>Официальная справка</td><td><a href="https://kubernetes.io/docs/reference/kubectl/generated/kubectl_api-resources/">kubernetes.io › kubectl api-resources</a></td></tr>
+        <tr><td>Проверено</td><td>kubectl v1.37.4 и настоящий кластер Kubernetes v1.37.0 (kind v0.33.0: lab-control-plane, lab-worker, lab-worker2; containerd 2.3, CNI kindnet, metrics-server v0.8.0), 12.12.2026</td></tr>
+      </tbody>
+    </table></div>
+    <pre data-title="Синтаксис"><code class="language-plaintext">kubectl api-resources [flags] [options]</code></pre>
+  </section>
+
+<section id="why">
+    <h2>Зачем</h2>
+    <p class="lead"><code>kubectl api-resources</code> — справочник типов объектов, которые знает именно этот кластер: имя для команд, короткое имя, группа и версия API, принадлежит ли тип namespace, его Kind и доступные глаголы. Нужен, когда вы пишете манифест (какой <code>apiVersion</code>?), Role (какая группа и имя ресурса?) или ищете ресурсы CRD.</p>
+  </section>
+
+  <section id="how">
+    <h2>Как работает</h2>
+    <p>kubectl выполняет обнаружение (discovery): спрашивает у API-сервера списки групп и ресурсов и кэширует их в <code>~/.kube/cache/discovery</code>. Поэтому в выводе есть и встроенные типы, и подключённые расширениями: ресурсы CRD, <code>metrics.k8s.io</code> от metrics-server, агрегированные API.</p>
+    <p>Столбцы: <code>NAME</code> — множественное имя для команд и правил RBAC; <code>SHORTNAMES</code> — сокращения (<code>po</code>, <code>deploy</code>); <code>APIVERSION</code> — для поля <code>apiVersion</code> манифеста; <code>NAMESPACED</code>; <code>KIND</code> — для поля <code>kind</code>. С <code>-o wide</code> — ещё глаголы и категории.</p>
+  </section>
+
+  <section id="flags">
+    <h2>Флаги</h2>
+    <div class="table-wrap"><table class="data flags">
+      <thead><tr><th>Флаг</th><th>Что делает</th></tr></thead>
+      <tbody>
+        <tr><td><code>--namespaced</code></td><td><code>true</code> — только ресурсы namespace, <code>false</code> — только кластерные (без флага — все).</td></tr>
+        <tr><td><code>--api-group</code></td><td>Только группа (<code>apps</code>, <code>rbac.authorization.k8s.io</code>; пустая строка — основная группа <code>v1</code>).</td></tr>
+        <tr><td><code>--verbs</code></td><td>Только ресурсы, поддерживающие все указанные глаголы.</td></tr>
+        <tr><td><code>--categories</code></td><td>Только ресурсы категории (например, <code>all</code> — то, что выводит <code>get all</code>).</td></tr>
+        <tr><td><code>-o</code>, <code>--output</code></td><td><code>wide</code> (с глаголами и категориями) или <code>name</code>.</td></tr>
+        <tr><td><code>--sort-by</code></td><td>Сортировать по <code>name</code> или <code>kind</code>.</td></tr>
+        <tr><td><code>--no-headers</code></td><td>Без заголовка.</td></tr>
+        <tr><td><code>--cached</code></td><td>Взять из кэша, не обращаясь к серверу.</td></tr>
+      </tbody>
+    </table></div>
+  </section>
+
+  <section id="examples">
+    <h2>Примеры</h2>
+    <pre class="console"><code>$ kubectl api-resources | head -12
+NAME                                SHORTNAMES   APIVERSION                        NAMESPACED   KIND
+bindings                                         v1                                true         Binding
+componentstatuses                   cs           v1                                false        ComponentStatus
+configmaps                          cm           v1                                true         ConfigMap
+endpoints                           ep           v1                                true         Endpoints
+events                              ev           v1                                true         Event
+limitranges                         limits       v1                                true         LimitRange
+namespaces                          ns           v1                                false        Namespace
+nodes                               no           v1                                false        Node
+persistentvolumeclaims              pvc          v1                                true         PersistentVolumeClaim
+persistentvolumes                   pv           v1                                false        PersistentVolume
+pods                                po           v1                                true         Pod
+$ kubectl api-resources | wc -l
+74</code></pre>
+    <p>Кластерные ресурсы (не принадлежат namespace) и число ресурсов namespace:</p>
+    <pre class="console"><code>$ kubectl api-resources --namespaced=false | head -8
+NAME                                SHORTNAMES   APIVERSION                        NAMESPACED   KIND
+componentstatuses                   cs           v1                                false        ComponentStatus
+namespaces                          ns           v1                                false        Namespace
+nodes                               no           v1                                false        Node
+persistentvolumes                   pv           v1                                false        PersistentVolume
+mutatingadmissionpolicies                        admissionregistration.k8s.io/v1   false        MutatingAdmissionPolicy
+mutatingadmissionpolicybindings                  admissionregistration.k8s.io/v1   false        MutatingAdmissionPolicyBinding
+mutatingwebhookconfigurations                    admissionregistration.k8s.io/v1   false        MutatingWebhookConfiguration
+$ kubectl api-resources --namespaced=true --no-headers | wc -l
+35</code></pre>
+    <p>Одна группа и поиск нужного типа — группа и короткое имя для манифеста и Role:</p>
+    <pre class="console"><code>$ kubectl api-resources --api-group=apps
+NAME                  SHORTNAMES   APIVERSION   NAMESPACED   KIND
+controllerrevisions                apps/v1      true         ControllerRevision
+daemonsets            ds           apps/v1      true         DaemonSet
+deployments           deploy       apps/v1      true         Deployment
+replicasets           rs           apps/v1      true         ReplicaSet
+statefulsets          sts          apps/v1      true         StatefulSet
+$ kubectl api-resources | grep -i networkpolic
+networkpolicies                     netpol       networking.k8s.io/v1              true         NetworkPolicy</code></pre>
+    <p>Глаголы для правил RBAC. У <code>pods</code> два ресурса: обычный и метрики от metrics-server (только чтение):</p>
+    <pre class="console"><code>$ kubectl api-resources --verbs=list,watch --api-group=rbac.authorization.k8s.io -o wide
+NAME                  SHORTNAMES   APIVERSION                     NAMESPACED   KIND                 VERBS                                                        CATEGORIES
+clusterrolebindings                rbac.authorization.k8s.io/v1   false        ClusterRoleBinding   create,delete,deletecollection,get,list,patch,update,watch   
+clusterroles                       rbac.authorization.k8s.io/v1   false        ClusterRole          create,delete,deletecollection,get,list,patch,update,watch   
+rolebindings                       rbac.authorization.k8s.io/v1   true         RoleBinding          create,delete,deletecollection,get,list,patch,update,watch   
+roles                              rbac.authorization.k8s.io/v1   true         Role                 create,delete,deletecollection,get,list,patch,update,watch   
+$ kubectl api-resources -o wide | grep -E '^(NAME|pods )'
+NAME                                SHORTNAMES   APIVERSION                        NAMESPACED   KIND                               VERBS                                                        CATEGORIES
+pods                                po           v1                                true         Pod                                create,delete,deletecollection,get,list,patch,update,watch   all
+pods                                             metrics.k8s.io/v1beta1            true         PodMetrics                         get,list                                                     </code></pre>
+    <p>Что входит в <code>kubectl get all</code> и только имена:</p>
+    <pre class="console"><code>$ kubectl api-resources --sort-by=name --categories=all | head -5
+NAME                       SHORTNAMES   APIVERSION       NAMESPACED   KIND
+cronjobs                   cj           batch/v1         true         CronJob
+daemonsets                 ds           apps/v1          true         DaemonSet
+deployments                deploy       apps/v1          true         Deployment
+horizontalpodautoscalers   hpa          autoscaling/v2   true         HorizontalPodAutoscaler
+$ kubectl api-resources -o name | head -4
+bindings
+componentstatuses
+configmaps
+endpoints</code></pre>
+  </section>
+
+  <section id="pitfalls">
+    <h2>Частые ошибки</h2>
+    <div class="env warn" data-label="get all — не всё"><p>Категория <code>all</code> включает только основные рабочие ресурсы: ConfigMap, Secret, Ingress, PVC, роли в неё не входят. Чтобы найти всё в namespace, перебирайте <code>api-resources --verbs=list --namespaced -o name</code> и <code>get</code> по каждому.</p></div>
+    <div class="env note" data-label="Группа в правилах RBAC"><p>В Role пишется группа без версии: <code>apiGroups: ["apps"]</code>, для основной группы — <code>[""]</code>, а ресурс — множественным именем из столбца <code>NAME</code> (<code>deployments</code>, не <code>Deployment</code>).</p></div>
+    <div class="env note" data-label="Новый CRD не виден"><p>Обнаружение кэшируется примерно на 6 часов, но kubectl сбрасывает кэш, если не находит тип. Если CRD только что установлен и всё равно не виден — удалите <code>~/.kube/cache/discovery</code>.</p></div>
+  </section>
+
+  <section id="exam">
+    <h2>На экзамене</h2>
+    <div class="env tip"><p>Задание «выведите все ресурсы кластерного уровня» — <code>k api-resources --namespaced=false</code>. При написании Role: <code>k api-resources | grep имя</code> даёт группу и множественное имя, а поля манифеста — <a href="../explain/index.html"><code>k explain</code></a>.</p></div>
+  </section>
+
+  <section class="unnumbered" id="related">
+    <h2>Связанные команды</h2>
+    <ul class="kref-rel">
+      <li><a href="../api-versions/index.html"><code>kubectl api-versions</code></a> — версии групп API</li>
+      <li><a href="../explain/index.html"><code>kubectl explain</code></a> — описание полей ресурса</li>
+      <li><a href="../get/index.html"><code>kubectl get</code></a> — показать объекты</li>
+      <li><a href="../auth/index.html"><code>kubectl auth</code></a> — проверить права</li>
+    </ul>
+    <p class="kref-back"><a href="../index.html">Все команды kubectl</a> · <a href="../cheatsheet/index.html">Шпаргалка</a></p>
+  </section>
+</main>
+</body>
+</html>

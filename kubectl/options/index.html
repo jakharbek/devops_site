@@ -1,0 +1,132 @@
+<!doctype html>
+<!-- Страницу собирает tools/kubectl.mjs из tools/kubectl/ — не правьте её руками. -->
+<html lang="ru" data-kubectl="options">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>kubectl options · Команды kubectl — DevOps по косточкам</title>
+  <meta name="description" content="kubectl options: Флаги любой команды: namespace, контекст, kubeconfig, имперсонация, таймаут, подробность журнала -v. Синтаксис, флаги, примеры с настоящим выводом, частые ошибки.">
+  <link rel="icon" href="../../assets/img/favicon.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600&family=STIX+Two+Text:ital,wght@0,400;0,500;1,400&family=JetBrains+Mono:wght@400&display=swap">
+  <link rel="stylesheet" href="../../assets/css/site.css">
+  <script src="../../assets/js/boot.js" data-root="../../" data-page="doc"></script>
+  <script type="application/json" id="dv-doc">{"up":{"href":"kubectl/index.html","text":"Команды kubectl"},"kicker":"Статья 45 из 45 · Глобальные флаги","title":"kubectl options","subtitle":"Флаги любой команды: namespace, контекст, kubeconfig, имперсонация, таймаут, подробность журнала -v","nav":{"prev":{"href":"kubectl/version/index.html","n":"44","title":"kubectl version"},"label":"Соседние статьи"}}</script>
+</head>
+<body>
+<main class="lesson kref">
+  <section class="unnumbered" id="about">
+    <h2>Коротко</h2>
+    <div class="table-wrap"><table class="data kref-facts">
+      <tbody>
+        <tr><td>Что делает</td><td>Глобальные флаги</td></tr>
+        <tr><td>В справке kubectl</td><td><span lang="en"></span></td></tr>
+        <tr><td>Группа</td><td><a href="../index.html#g-options">Глобальные флаги</a> <span class="kref-en" lang="en">Options</span></td></tr>
+        <tr><td>Официальная справка</td><td><a href="https://kubernetes.io/docs/reference/kubectl/generated/kubectl_options/">kubernetes.io › kubectl options</a></td></tr>
+        <tr><td>Проверено</td><td>kubectl v1.37.4 и настоящий кластер Kubernetes v1.37.0 (kind v0.33.0: lab-control-plane, lab-worker, lab-worker2; containerd 2.3, CNI kindnet, metrics-server v0.8.0), 12.12.2026</td></tr>
+      </tbody>
+    </table></div>
+    <pre data-title="Синтаксис"><code class="language-plaintext"></code></pre>
+  </section>
+
+<section id="why">
+    <h2>Зачем</h2>
+    <p class="lead"><code>kubectl options</code> печатает глобальные флаги — те, что работают с любой командой: выбор кластера и namespace, учётные данные, действие от чужого имени, таймауты, подробность журнала. Справка отдельных команд их не повторяет, поэтому список стоит знать.</p>
+  </section>
+
+  <section id="how">
+    <h2>Как работает</h2>
+    <p>Глобальные флаги переопределяют то, что kubectl взял бы из kubeconfig: <code>--context</code> вместо текущего контекста, <code>-n</code> вместо namespace контекста, <code>-s</code> и <code>--token</code> вместо адреса и учётных данных. Их можно ставить в любом месте строки: <code>kubectl -n kube-system get pods</code> и <code>kubectl get pods -n kube-system</code> — одно и то же.</p>
+    <p>Порядок поиска kubeconfig: флаг <code>--kubeconfig</code>, затем переменная <code>KUBECONFIG</code> (несколько файлов через <code>:</code> сливаются), затем <code>~/.kube/config</code>.</p>
+  </section>
+
+  <section id="flags">
+    <h2>Флаги</h2>
+    <p>Все глобальные флаги kubectl v1.37:</p>
+    <div class="table-wrap"><table class="data flags">
+      <thead><tr><th>Флаг</th><th>Что делает</th></tr></thead>
+      <tbody>
+        <tr><td><code>-n</code>, <code>--namespace</code></td><td>Namespace для этой команды.</td></tr>
+        <tr><td><code>--context</code></td><td>Контекст kubeconfig.</td></tr>
+        <tr><td><code>--cluster</code>, <code>--user</code></td><td>Кластер или пользователь из kubeconfig — поверх контекста.</td></tr>
+        <tr><td><code>--kubeconfig</code></td><td>Путь к файлу kubeconfig.</td></tr>
+        <tr><td><code>--kuberc</code></td><td>Путь к файлу пользовательских настроек <a href="../kuberc/index.html">kuberc</a>.</td></tr>
+        <tr><td><code>-s</code>, <code>--server</code></td><td>Адрес и порт API-сервера.</td></tr>
+        <tr><td><code>--token</code></td><td>Bearer-токен для аутентификации.</td></tr>
+        <tr><td><code>--username</code>, <code>--password</code></td><td>Базовая аутентификация (в современных кластерах не используется).</td></tr>
+        <tr><td><code>--client-certificate</code>, <code>--client-key</code></td><td>Клиентский сертификат и ключ TLS.</td></tr>
+        <tr><td><code>--certificate-authority</code></td><td>Сертификат удостоверяющего центра для проверки сервера.</td></tr>
+        <tr><td><code>--insecure-skip-tls-verify</code></td><td>Не проверять сертификат сервера — опасно.</td></tr>
+        <tr><td><code>--tls-server-name</code></td><td>Имя сервера для проверки сертификата, если отличается от адреса.</td></tr>
+        <tr><td><code>--proxy-url</code></td><td>HTTP-прокси для запросов к API-серверу.</td></tr>
+        <tr><td><code>--as</code></td><td>Действовать от имени пользователя или сервисного аккаунта.</td></tr>
+        <tr><td><code>--as-group</code></td><td>…и от имени группы (можно повторять).</td></tr>
+        <tr><td><code>--as-uid</code>, <code>--as-user-extra</code></td><td>UID и дополнительные атрибуты субъекта.</td></tr>
+        <tr><td><code>--request-timeout</code></td><td>Таймаут одного запроса (<code>10s</code>, <code>1m</code>); 0 — без таймаута.</td></tr>
+        <tr><td><code>--match-server-version</code></td><td>Требовать точного совпадения версий клиента и сервера.</td></tr>
+        <tr><td><code>--warnings-as-errors</code></td><td>Предупреждения сервера считать ошибками (код выхода не 0).</td></tr>
+        <tr><td><code>--disable-compression</code></td><td>Не сжимать ответы сервера.</td></tr>
+        <tr><td><code>--cache-dir</code></td><td>Папка кэша (по умолчанию <code>~/.kube/cache</code>).</td></tr>
+        <tr><td><code>-v</code>, <code>--v</code></td><td>Подробность журнала: 6 — запросы, 8 — с телами ответов, 9 — всё.</td></tr>
+        <tr><td><code>--vmodule</code></td><td>Подробность по файлам исходного кода.</td></tr>
+        <tr><td><code>--log-flush-frequency</code></td><td>Как часто сбрасывать журнал.</td></tr>
+        <tr><td><code>--profile</code>, <code>--profile-output</code></td><td>Профилирование самого kubectl (cpu, heap…) в файл.</td></tr>
+      </tbody>
+    </table></div>
+  </section>
+
+  <section id="examples">
+    <h2>Примеры</h2>
+    <p>Что делает kubectl «под капотом»: откуда взят kubeconfig и какие запросы ушли на сервер:</p>
+    <pre class="console"><code>$ kubectl get ns default -v=6 2&gt;&amp;1 | grep -E 'Config loaded|GET'
+I1212 10:31:15.429155   12477 loader.go:408] Config loaded from file:  /root/.kube/config
+I1212 10:31:15.439680   12477 round_trippers.go:632] "Response" verb="GET" url="https://127.0.0.1:44527/api/v1/namespaces/default" status="200 OK" milliseconds=5</code></pre>
+    <p>От имени другого пользователя — проверка прав без переключения kubeconfig:</p>
+    <pre class="console"><code>$ kubectl get deploy -n team-a --as=jane
+Error from server (Forbidden): deployments.apps is forbidden: User "jane" cannot list resource "deployments" in API group "apps" in the namespace "team-a"</code></pre>
+    <p>Таймаут запроса и предупреждения как ошибки (для CI):</p>
+    <pre class="console"><code>$ kubectl get pods -n kube-system --request-timeout=1ms
+Unable to connect to the server: context deadline exceeded
+$ kubectl get endpoints -n default kubernetes --warnings-as-errors; echo "код: $?"
+Warning: v1 Endpoints is deprecated in v1.33+; use discovery.k8s.io/v1 EndpointSlice
+NAME         ENDPOINTS         AGE
+kubernetes   172.18.0.3:6443   3m6s
+error: 1 warning received
+код: 1</code></pre>
+    <p>Ошибки конфигурации, которые стоит узнавать:</p>
+    <pre class="console"><code>$ kubectl get pods --context=nope
+Error in configuration: context was not found for specified context: nope
+$ kubectl --kubeconfig=/nonexistent get ns
+error: stat /nonexistent: no such file or directory
+$ kubectl get --raw /version -s https://127.0.0.1:1 --insecure-skip-tls-verify 2&gt;&amp;1 | tail -1
+The connection to the server 127.0.0.1:1 was refused - did you specify the right host or port?</code></pre>
+    <p><code>--match-server-version</code> требует полного совпадения — даже патч-версии (здесь клиент v1.37.4, сервер v1.37.0; вывод сокращён):</p>
+    <pre class="console"><code>$ kubectl get ns --match-server-version
+error: server version (&amp;version.Info{Major:"1", Minor:"37", … GitVersion:"v1.37.0", …}) differs from client version (version.Info{Major:"1", Minor:"37", … GitVersion:"v1.37.4", …})</code></pre>
+  </section>
+
+  <section id="pitfalls">
+    <h2>Частые ошибки</h2>
+    <div class="env danger" data-label="--insecure-skip-tls-verify и --token в истории"><p>Отключённая проверка сертификата открывает дорогу подмене сервера, а токен в командной строке остаётся в истории оболочки и виден в списке процессов. Храните учётные данные в kubeconfig с правами <code>600</code>.</p></div>
+    <div class="env warn" data-label="-n не меняет namespace насовсем"><p>Флаг действует на одну команду. Чтобы сменить namespace по умолчанию — <a href="../config/index.html#sub-set-context"><code>k config set-context --current --namespace=…</code></a>.</p></div>
+    <div class="env note" data-label="-v=8 и секреты"><p>На высоких уровнях журнала в вывод попадают тела ответов — с содержимым Secret и токенами. Не публикуйте такие журналы без проверки.</p></div>
+  </section>
+
+  <section id="exam">
+    <h2>На экзамене</h2>
+    <div class="env tip"><p>Самые нужные глобальные флаги на экзамене — <code>-n</code> (почти в каждой задаче свой namespace) и <code>--context</code> (если не хотите переключать контекст). Проверка прав сервисного аккаунта — <code>--as=system:serviceaccount:ns:sa</code>.</p></div>
+  </section>
+
+  <section class="unnumbered" id="related">
+    <h2>Связанные команды</h2>
+    <ul class="kref-rel">
+      <li><a href="../config/index.html"><code>kubectl config</code></a> — kubeconfig: кластеры, пользователи, контексты</li>
+      <li><a href="../auth/index.html"><code>kubectl auth</code></a> — проверить права</li>
+      <li><a href="../kuberc/index.html"><code>kubectl kuberc</code></a> — личные настройки kubectl (kuberc)</li>
+    </ul>
+    <p class="kref-back"><a href="../index.html">Все команды kubectl</a> · <a href="../cheatsheet/index.html">Шпаргалка</a></p>
+  </section>
+</main>
+</body>
+</html>

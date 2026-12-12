@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * Карта сайта для поисковиков: главная и готовые уроки на трёх языках со ссылками hreflang,
- * книги подготовки к сертификации (cka/, cks/).
+ * книги подготовки к сертификации (cka/, cks/), справочник «Команды kubectl» (kubectl/ — оглавление и статьи).
  *
  *   node tools/sitemap.mjs            # записать sitemap.xml
  *   node tools/sitemap.mjs --stdout   # вывести, не записывая (так его сверяет тест)
@@ -25,6 +25,9 @@ const { LESSONS, TR } = globalThis.DV.course.source;
 
 const pre = (lang) => (lang === 'ru' ? '' : lang + '/');
 const groups = [{ ru: '', en: 'en/', uz: 'uz/' }, { ru: 'cka/' }, { ru: 'cks/' }, { ru: 'lab/', en: 'en/lab/', uz: 'uz/lab/' }]; // книги подготовки к сертификации — пока только по-русски
+// справочник «Команды kubectl» (пока только по-русски): оглавление и статьи в порядке tools/kubectl/inventory.mjs
+const kref = await import(new URL('./kubectl/inventory.mjs', import.meta.url).href);
+groups.push({ ru: 'kubectl/' }, ...[kref.CHEATSHEET, ...kref.COMMANDS].map((a) => ({ ru: 'kubectl/' + a.id + '/' })));
 for (const l of LESSONS.filter((x) => x.status === 'ready')) {
   const rel = 'lessons/lesson_' + l.id.replace('.', '_') + '/';
   const g = { ru: rel };

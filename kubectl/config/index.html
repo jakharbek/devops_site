@@ -1,0 +1,278 @@
+<!doctype html>
+<!-- Страницу собирает tools/kubectl.mjs из tools/kubectl/ — не правьте её руками. -->
+<html lang="ru" data-kubectl="config">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>kubectl config · Команды kubectl — DevOps по косточкам</title>
+  <meta name="description" content="kubectl config: Все 15 подкоманд: переключение контекстов, namespace по умолчанию, добавление пользователя и кластера. Синтаксис, флаги, примеры с настоящим выводом, частые ошибки.">
+  <link rel="icon" href="../../assets/img/favicon.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600&family=STIX+Two+Text:ital,wght@0,400;0,500;1,400&family=JetBrains+Mono:wght@400&display=swap">
+  <link rel="stylesheet" href="../../assets/css/site.css">
+  <script src="../../assets/js/boot.js" data-root="../../" data-page="doc"></script>
+  <script type="application/json" id="dv-doc">{"up":{"href":"kubectl/index.html","text":"Команды kubectl"},"kicker":"Статья 41 из 45 · Прочие: API, конфигурация, плагины","title":"kubectl config","subtitle":"Все 15 подкоманд: переключение контекстов, namespace по умолчанию, добавление пользователя и кластера","nav":{"prev":{"href":"kubectl/api-versions/index.html","n":"40","title":"kubectl api-versions"},"next":{"href":"kubectl/kuberc/index.html","n":"42","title":"kubectl kuberc"},"label":"Соседние статьи"}}</script>
+</head>
+<body>
+<main class="lesson kref">
+  <section class="unnumbered" id="about">
+    <h2>Коротко</h2>
+    <div class="table-wrap"><table class="data kref-facts">
+      <tbody>
+        <tr><td>Что делает</td><td>Kubeconfig: кластеры, пользователи, контексты</td></tr>
+        <tr><td>В справке kubectl</td><td><span lang="en">Modify kubeconfig files using subcommands like &quot;kubectl config set current-context my-context&quot;.</span></td></tr>
+        <tr><td>Группа</td><td><a href="../index.html#g-other">Прочие: API, конфигурация, плагины</a> <span class="kref-en" lang="en">Other Commands</span></td></tr>
+        <tr><td>Подкоманды</td><td><span class="kref-subs"><a href="#sub-current-context"><code>current-context</code></a> <a href="#sub-delete-cluster"><code>delete-cluster</code></a> <a href="#sub-delete-context"><code>delete-context</code></a> <a href="#sub-delete-user"><code>delete-user</code></a> <a href="#sub-get-clusters"><code>get-clusters</code></a> <a href="#sub-get-contexts"><code>get-contexts</code></a> <a href="#sub-get-users"><code>get-users</code></a> <a href="#sub-rename-context"><code>rename-context</code></a> <a href="#sub-set"><code>set</code></a> <a href="#sub-set-cluster"><code>set-cluster</code></a> <a href="#sub-set-context"><code>set-context</code></a> <a href="#sub-set-credentials"><code>set-credentials</code></a> <a href="#sub-unset"><code>unset</code></a> <a href="#sub-use-context"><code>use-context</code></a> <a href="#sub-view"><code>view</code></a></span></td></tr>
+        <tr><td>Официальная справка</td><td><a href="https://kubernetes.io/docs/reference/kubectl/generated/kubectl_config/">kubernetes.io › kubectl config</a></td></tr>
+        <tr><td>Проверено</td><td>kubectl v1.37.4 и настоящий кластер Kubernetes v1.37.0 (kind v0.33.0: lab-control-plane, lab-worker, lab-worker2; containerd 2.3, CNI kindnet, metrics-server v0.8.0), 12.12.2026</td></tr>
+      </tbody>
+    </table></div>
+    <pre data-title="Синтаксис"><code class="language-plaintext">kubectl config SUBCOMMAND [options]</code></pre>
+  </section>
+
+<section id="why">
+    <h2>Зачем</h2>
+    <p class="lead"><code>kubectl config</code> управляет файлом kubeconfig — «адресной книгой» kubectl: какие есть кластеры, с какими учётными данными к ним ходить и какая пара «кластер + пользователь + namespace» используется сейчас. Переключение между кластерами, namespace по умолчанию, добавление пользователя — всё здесь.</p>
+  </section>
+
+  <section id="how">
+    <h2>Как работает</h2>
+    <p>kubeconfig — YAML с тремя списками и указателем:</p>
+    <ul>
+      <li><code>clusters</code> — адрес API-сервера и сертификат удостоверяющего центра;</li>
+      <li><code>users</code> — учётные данные: клиентский сертификат и ключ, токен или exec-плагин (облака, OIDC);</li>
+      <li><code>contexts</code> — именованные тройки «кластер + пользователь + namespace»;</li>
+      <li><code>current-context</code> — какой контекст используется по умолчанию.</li>
+    </ul>
+    <p>Файл ищется так: флаг <code>--kubeconfig</code>, затем переменная <code>KUBECONFIG</code> (несколько файлов через <code>:</code> — сливаются в один вид; при конфликте имён побеждает первый файл), затем <code>~/.kube/config</code>. Команды <code>config</code> меняют только файл на диске — к кластеру они не обращаются.</p>
+  </section>
+
+  <section id="subcommands">
+    <h2>Подкоманды</h2>
+    <h3 id="sub-current-context"><code>config current-context</code></h3>
+    <p>Имя текущего контекста.</p>
+    <h3 id="sub-use-context"><code>config use-context</code></h3>
+    <p>Сделать контекст текущим — переключиться на другой кластер или пользователя.</p>
+    <h3 id="sub-get-contexts"><code>config get-contexts</code></h3>
+    <p>Таблица контекстов: текущий отмечен <code>*</code>; <code>-o name</code> — только имена.</p>
+    <h3 id="sub-get-clusters"><code>config get-clusters</code></h3>
+    <p>Имена кластеров в файле.</p>
+    <h3 id="sub-get-users"><code>config get-users</code></h3>
+    <p>Имена пользователей в файле.</p>
+    <h3 id="sub-set-context"><code>config set-context</code></h3>
+    <p>Создать или изменить контекст: <code>--cluster</code>, <code>--user</code>, <code>--namespace</code>; <code>--current</code> — изменить текущий (так меняют namespace по умолчанию).</p>
+    <h3 id="sub-set-cluster"><code>config set-cluster</code></h3>
+    <p>Создать или изменить кластер: адрес, сертификат CA (<code>--embed-certs</code> — вписать содержимое, а не путь), имя сервера TLS, прокси.</p>
+    <h3 id="sub-set-credentials"><code>config set-credentials</code></h3>
+    <p>Создать или изменить пользователя: сертификат и ключ, токен, логин и пароль, exec-плагин или auth-provider.</p>
+    <h3 id="sub-rename-context"><code>config rename-context</code></h3>
+    <p>Переименовать контекст.</p>
+    <h3 id="sub-delete-context"><code>config delete-context</code></h3>
+    <p>Удалить контекст (кластер и пользователь остаются).</p>
+    <h3 id="sub-delete-cluster"><code>config delete-cluster</code></h3>
+    <p>Удалить кластер из файла.</p>
+    <h3 id="sub-delete-user"><code>config delete-user</code></h3>
+    <p>Удалить пользователя из файла.</p>
+    <h3 id="sub-set"><code>config set</code></h3>
+    <p>Записать любое поле по пути через точки: <code>contexts.ИМЯ.namespace</code>, <code>clusters.ИМЯ.server</code>, <code>users.ИМЯ.token</code>.</p>
+    <h3 id="sub-unset"><code>config unset</code></h3>
+    <p>Удалить поле по такому же пути.</p>
+    <h3 id="sub-view"><code>config view</code></h3>
+    <p>Показать итоговый kubeconfig (с учётом слияния файлов). Секретные данные скрыты как <code>DATA+OMITTED</code>; <code>--raw</code> показывает их, <code>--minify</code> оставляет только текущий контекст, <code>--flatten</code> вписывает файлы сертификатов внутрь — получается переносимый файл.</p>
+  </section>
+
+  <section id="flags">
+    <h2>Флаги</h2>
+    <div class="table-wrap"><table class="data flags">
+      <thead><tr><th>Флаг</th><th>Что делает</th></tr></thead>
+      <tbody>
+        <tr><td><code>--current</code></td><td><code>set-context</code>: изменить текущий контекст.</td></tr>
+        <tr><td><code>--cluster</code>, <code>--user</code>, <code>-n</code>, <code>--namespace</code></td><td><code>set-context</code>: части контекста.</td></tr>
+        <tr><td><code>--server</code></td><td><code>set-cluster</code>: адрес API-сервера.</td></tr>
+        <tr><td><code>--certificate-authority</code></td><td><code>set-cluster</code>: файл сертификата CA.</td></tr>
+        <tr><td><code>--embed-certs</code></td><td><code>set-cluster</code>, <code>set-credentials</code>: вписать содержимое файлов в kubeconfig.</td></tr>
+        <tr><td><code>--insecure-skip-tls-verify</code></td><td><code>set-cluster</code>: не проверять сертификат сервера.</td></tr>
+        <tr><td><code>--tls-server-name</code>, <code>--proxy-url</code></td><td><code>set-cluster</code>: имя для проверки TLS, прокси.</td></tr>
+        <tr><td><code>--client-certificate</code>, <code>--client-key</code></td><td><code>set-credentials</code>: сертификат и ключ пользователя.</td></tr>
+        <tr><td><code>--token</code></td><td><code>set-credentials</code>: bearer-токен.</td></tr>
+        <tr><td><code>--username</code>, <code>--password</code></td><td><code>set-credentials</code>: базовая аутентификация.</td></tr>
+        <tr><td><code>--exec-command</code>, <code>--exec-arg</code>, <code>--exec-env</code>, <code>--exec-api-version</code></td><td><code>set-credentials</code>: exec-плагин, выдающий учётные данные.</td></tr>
+        <tr><td><code>--exec-interactive-mode</code>, <code>--exec-provide-cluster-info</code></td><td><code>set-credentials</code>: режим ввода и передача данных о кластере плагину.</td></tr>
+        <tr><td><code>--auth-provider</code>, <code>--auth-provider-arg</code></td><td><code>set-credentials</code>: устаревший механизм auth-provider.</td></tr>
+        <tr><td><code>--set-raw-bytes</code></td><td><code>set</code>: записать значение байтового поля как есть, без base64.</td></tr>
+        <tr><td><code>--minify</code></td><td><code>view</code>: только текущий (или <code>--context</code>) контекст.</td></tr>
+        <tr><td><code>--raw</code></td><td><code>view</code>: показать сертификаты, ключи и токены.</td></tr>
+        <tr><td><code>--flatten</code></td><td><code>view</code>: вписать файлы внутрь, получить самодостаточный kubeconfig.</td></tr>
+        <tr><td><code>--merge</code></td><td><code>view</code>: сливать все файлы из <code>KUBECONFIG</code> (по умолчанию <code>true</code>).</td></tr>
+        <tr><td><code>-o</code>, <code>--output</code></td><td><code>view</code>, <code>get-contexts</code>: формат вывода.</td></tr>
+        <tr><td><code>--no-headers</code></td><td><code>get-contexts</code>: без заголовка.</td></tr>
+      </tbody>
+    </table></div>
+  </section>
+
+  <section id="examples">
+    <h2>Примеры</h2>
+    <p>Где я и что в файле (кластер kind; данные сертификатов скрыты):</p>
+    <pre class="console"><code>$ kubectl config current-context
+kind-lab
+$ kubectl config get-contexts
+CURRENT   NAME       CLUSTER    AUTHINFO   NAMESPACE
+*         kind-lab   kind-lab   kind-lab   
+$ kubectl config view
+apiVersion: v1
+clusters:
+- cluster:
+    certificate-authority-data: DATA+OMITTED
+    server: https://127.0.0.1:44527
+  name: kind-lab
+contexts:
+- context:
+    cluster: kind-lab
+    user: kind-lab
+  name: kind-lab
+current-context: kind-lab
+kind: Config
+users:
+- name: kind-lab
+  user:
+    client-certificate-data: DATA+OMITTED
+    client-key-data: DATA+OMITTED
+$ kubectl config view --minify -o jsonpath='{.clusters[0].cluster.server}{"\n"}'
+https://127.0.0.1:44527</code></pre>
+    <p>Namespace по умолчанию для текущего контекста — после этого <code>-n</code> не нужен:</p>
+    <pre class="console"><code>$ kubectl config set-context --current --namespace=kube-system
+Context "kind-lab" modified.
+$ kubectl get pods --no-headers | head -2
+coredns-559f6c778d-5jwvr                    1/1   Running   0     57m
+coredns-559f6c778d-pgfpx                    1/1   Running   0     57m
+$ kubectl config get-contexts
+CURRENT   NAME       CLUSTER    AUTHINFO   NAMESPACE
+*         kind-lab   kind-lab   kind-lab   kube-system</code></pre>
+    <p>Добавить кластер, двух пользователей и контексты. Сертификат и ключ пользователя <code>jane</code> выпущены через <a href="../certificate/index.html"><code>certificate approve</code></a>:</p>
+    <pre class="console"><code>$ kubectl config set-cluster staging --server=https://10.0.0.10:6443 --certificate-authority=/tmp/work/jane.crt --embed-certs
+Cluster "staging" set.
+$ kubectl config set-credentials jane --client-certificate=/tmp/work/jane.crt --client-key=/tmp/work/jane.key --embed-certs
+User "jane" set.
+$ kubectl config set-credentials ci --token=example-token
+User "ci" set.
+$ kubectl config set-context jane@kind --cluster=kind-lab --user=jane --namespace=dev
+Context "jane@kind" created.
+$ kubectl config set-context ci@staging --cluster=staging --user=ci
+Context "ci@staging" created.
+$ kubectl config get-clusters
+NAME
+staging
+kind-lab
+$ kubectl config get-users
+NAME
+ci
+jane
+kind-lab
+$ kubectl config get-contexts
+CURRENT   NAME         CLUSTER    AUTHINFO   NAMESPACE
+          ci@staging   staging    ci         
+          jane@kind    kind-lab   jane       dev
+*         kind-lab     kind-lab   kind-lab   kube-system
+$ kubectl config get-contexts -o name
+ci@staging
+jane@kind
+kind-lab</code></pre>
+    <p>Переключиться и проверить, кем мы стали. Разовая команда в другом контексте — флагом <code>--context</code>:</p>
+    <pre class="console"><code>$ kubectl config use-context jane@kind
+Switched to context "jane@kind".
+$ kubectl auth whoami
+ATTRIBUTE                                           VALUE
+Username                                            jane
+Groups                                              [devs system:authenticated]
+Extra: authentication.kubernetes.io/credential-id   [X509SHA256=aab593179516b2fdc369719e90305876b2a264cd0a8e6c81744fc23f24f2dc1d]
+$ kubectl get pods
+Error from server (Forbidden): pods is forbidden: User "jane" cannot list resource "pods" in API group "" in the namespace "dev"
+$ kubectl --context=kind-lab get ns dev
+Error from server (NotFound): namespaces "dev" not found
+$ kubectl config use-context kind-lab
+Switched to context "kind-lab".</code></pre>
+    <p>Переименовать, править отдельные поля, посмотреть один контекст:</p>
+    <pre class="console"><code>$ kubectl config rename-context ci@staging staging
+Context "ci@staging" renamed to "staging".
+$ kubectl config set contexts.staging.namespace web
+Property "contexts.staging.namespace" set.
+$ kubectl config view -o jsonpath='{.contexts[?(@.name=="staging")].context}{"\n"}'
+{"cluster":"staging","namespace":"web","user":"ci"}
+$ kubectl config unset contexts.staging.namespace
+Property "contexts.staging.namespace" unset.
+$ kubectl config view --minify --context=jane@kind | grep -A3 'users:'
+users:
+- name: jane
+  user:
+    client-certificate-data: DATA+OMITTED
+$ kubectl config view --raw --minify --context=jane@kind | grep client-key-data | cut -c1-40
+    client-key-data: LS0tLS1CRUdJTiBQUkl</code></pre>
+    <p>Удаление и ошибки имён:</p>
+    <pre class="console"><code>$ kubectl config delete-context staging
+deleted context staging from /tmp/work/kc.yaml
+$ kubectl config delete-cluster staging
+deleted cluster staging from /tmp/work/kc.yaml
+$ kubectl config delete-user ci
+deleted user ci from /tmp/work/kc.yaml
+$ kubectl config use-context nope
+error: no context exists with the name: "nope"
+$ kubectl config delete-context nope
+error: cannot delete context nope, not in /tmp/work/kc.yaml</code></pre>
+    <h3>Несколько файлов</h3>
+    <p><code>admin.yaml</code> — файл администратора, <code>jane-only.yaml</code> — выгрузка <code>view --raw --minify</code> одного контекста. Через <code>KUBECONFIG</code> они видны вместе, <code>--flatten</code> сохраняет слияние в один файл:</p>
+    <pre class="console"><code>$ KUBECONFIG=admin.yaml:jane-only.yaml kubectl config get-contexts
+CURRENT   NAME        CLUSTER    AUTHINFO   NAMESPACE
+          jane@kind   kind-lab   jane       dev
+*         kind-lab    kind-lab   kind-lab   
+$ KUBECONFIG=admin.yaml:jane-only.yaml kubectl config view --flatten &gt; merged.yaml; KUBECONFIG=merged.yaml kubectl config get-contexts
+CURRENT   NAME        CLUSTER    AUTHINFO   NAMESPACE
+          jane@kind   kind-lab   jane       dev
+*         kind-lab    kind-lab   kind-lab   
+$ grep -c 'DATA+OMITTED' merged.yaml
+0</code></pre>
+    <p>При слиянии <code>use-context</code> записывает выбор в <em>первый</em> файл списка:</p>
+    <pre class="console"><code>$ KUBECONFIG=admin.yaml:jane-only.yaml kubectl config use-context jane@kind
+Switched to context "jane@kind".
+$ kubectl config --kubeconfig=admin.yaml current-context
+jane@kind</code></pre>
+    <p>Несуществующий файл kubectl создаст сам:</p>
+    <pre class="console"><code>$ kubectl config set-credentials x --token=t --kubeconfig=new.yaml; cat new.yaml
+User "x" set.
+apiVersion: v1
+clusters: null
+contexts: null
+current-context: ""
+kind: Config
+users:
+- name: x
+  user:
+    token: t</code></pre>
+  </section>
+
+  <section id="pitfalls">
+    <h2>Частые ошибки</h2>
+    <div class="env danger" data-label="kubeconfig — это ключи от кластера"><p>Файл с вписанными сертификатами и токенами даёт полный доступ от имени пользователя. Права — <code>chmod 600</code>, в репозиторий и чаты — никогда. <code>view --raw</code> и <code>--flatten</code> выводят секреты открытым текстом.</p></div>
+    <div class="env warn" data-label="Пути вместо содержимого"><p>Без <code>--embed-certs</code> в kubeconfig записывается путь к файлу. Перенесёте kubeconfig на другую машину — kubectl не найдёт сертификаты. Для переноса — <code>view --flatten --minify</code>.</p></div>
+    <div class="env warn" data-label="set-context: --current или точное имя"><p>Без имени и без <code>--current</code> команда откажет: «error: you must specify a non-empty context name or --current». А опечатка в имени хуже: <code>set-context kind-lb --namespace=dev</code> молча <em>создаст</em> новый контекст (<code>Context "kind-lb" created.</code>), а текущий не изменится. Пишите <code>set-context --current --namespace=…</code>.</p></div>
+    <div class="env note" data-label="Удаление контекста не удаляет остальное"><p><code>delete-context</code> оставляет в файле кластер и пользователя — их удаляют <code>delete-cluster</code> и <code>delete-user</code>.</p></div>
+  </section>
+
+  <section id="exam">
+    <h2>На экзамене</h2>
+    <div class="env tip"><p>Каждая задача начинается с команды <code>kubectl config use-context …</code> — копируйте её из условия и выполняйте всегда, даже если кажется, что вы уже в нужном кластере. Задание «запишите имена всех контекстов в файл» — <code>k config get-contexts -o name &gt; /opt/…</code>; «текущий контекст» — <code>k config current-context</code>.</p></div>
+  </section>
+
+  <section class="unnumbered" id="related">
+    <h2>Связанные команды</h2>
+    <ul class="kref-rel">
+      <li><a href="../certificate/index.html"><code>kubectl certificate</code></a> — одобрить или отклонить CSR</li>
+      <li><a href="../auth/index.html"><code>kubectl auth</code></a> — проверить права</li>
+      <li><a href="../kuberc/index.html"><code>kubectl kuberc</code></a> — личные настройки kubectl (kuberc)</li>
+      <li><a href="../options/index.html"><code>kubectl options</code></a> — глобальные флаги</li>
+    </ul>
+    <p class="kref-back"><a href="../index.html">Все команды kubectl</a> · <a href="../cheatsheet/index.html">Шпаргалка</a></p>
+  </section>
+</main>
+</body>
+</html>

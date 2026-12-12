@@ -1,0 +1,61 @@
+  <section id="why">
+    <h2>Зачем</h2>
+    <p class="lead"><code>kubectl attach</code> подключается к <em>основному</em> процессу уже работающего контейнера: видеть его вывод и, если контейнер запущен с открытым вводом, печатать в него. В отличие от <a href="../exec/index.html"><code>exec</code></a>, новый процесс не создаётся.</p>
+  </section>
+
+  <section id="how">
+    <h2>Как работает</h2>
+    <p>Запрос идёт на подресурс <code>pods/attach</code>; kubelet подключает ваш терминал к stdin/stdout/stderr главного процесса контейнера. Ввод возможен только если контейнер создан с <code>stdin: true</code> (а для полноценной оболочки — ещё <code>tty: true</code>): так делает <a href="../run/index.html"><code>kubectl run -it</code></a>. Отключиться, не останавливая процесс, — комбинация <kbd>Ctrl+P</kbd> <kbd>Ctrl+Q</kbd> (меняется <code>--detach-keys</code>); <code>exit</code> в оболочке завершает сам процесс.</p>
+  </section>
+
+  <section id="flags">
+    <h2>Флаги</h2>
+    <div class="table-wrap"><table class="data flags">
+      <thead><tr><th>Флаг</th><th>Что делает</th></tr></thead>
+      <tbody>
+        <tr><td><code>-c</code>, <code>--container</code></td><td>Контейнер в поде.</td></tr>
+        <tr><td><code>-i</code>, <code>--stdin</code></td><td>Передавать ввод в процесс.</td></tr>
+        <tr><td><code>-t</code>, <code>--tty</code></td><td>Терминальный режим.</td></tr>
+        <tr><td><code>--detach-keys</code></td><td>Клавиши отключения (по умолчанию <code>ctrl-p,ctrl-q</code>).</td></tr>
+        <tr><td><code>-q</code>, <code>--quiet</code></td><td>Без служебных сообщений.</td></tr>
+        <tr><td><code>--pod-running-timeout</code></td><td>Сколько ждать запуска пода (по умолчанию 1 мин).</td></tr>
+      </tbody>
+    </table></div>
+  </section>
+
+  <section id="examples">
+    <h2>Примеры</h2>
+    <p>Подключиться к выводу пода-счётчика (прервано через 3 секунды). В отличие от <a href="../logs/index.html"><code>logs -f</code></a>, прошлых строк нет — только то, что выводится сейчас:</p>
+    <pre class="console"><code>$ kubectl run counter --image=busybox:1.37 -- sh -c 'i=0; while true; do i=$((i+1)); echo "count $i"; sleep 1; done'
+pod/counter created
+$ timeout 3 kubectl attach counter
+All commands and output from this session will be recorded in container logs, including credentials and sensitive information passed through the command prompt.
+If you don't see a command prompt, try pressing enter.
+count 9
+count 10
+count 11</code></pre>
+    <p>Под с открытым вводом и терминалом (<code>--attach=false</code> — создать, но не подключаться сразу): подключиться к его оболочке, выполнить команду и отключиться <kbd>Ctrl+P</kbd> <kbd>Ctrl+Q</kbd> — под продолжает работать:</p>
+    <pre class="console"><code>$ kubectl run shell --image=busybox:1.37 --stdin --tty --attach=false -- sh
+pod/shell created
+$ kubectl attach -it shell
+All commands and output from this session will be recorded in container logs, including credentials and sensitive information passed through the command prompt.
+If you don't see a command prompt, try pressing enter.
+/ # echo attached to $(hostname)
+attached to shell
+/ # Session ended, resume using 'kubectl attach shell -c shell -n default -i -t' command
+$ kubectl get pod shell
+NAME    READY   STATUS    RESTARTS   AGE
+shell   1/1     Running   0          16s</code></pre>
+  </section>
+
+  <section id="pitfalls">
+    <h2>Частые ошибки</h2>
+    <div class="env warn" data-label="Всё, что вы печатаете, попадёт в журнал"><p>Ввод и вывод сессии пишутся в журнал контейнера — kubectl прямо предупреждает об этом. Не вводите пароли и токены в attach-сессии.</p></div>
+    <div class="env warn" data-label="exit убивает контейнер"><p>В attach вы внутри главного процесса: <code>exit</code> завершит его, и контейнер перезапустится (или под завершится). Чтобы уйти, оставив его работать, — <kbd>Ctrl+P</kbd> <kbd>Ctrl+Q</kbd>.</p></div>
+    <div class="env note" data-label="attach или exec?"><p>Чтобы что-то сделать внутри контейнера, почти всегда нужен <code>exec</code>. <code>attach</code> — для процессов, которые ждут ввода в stdin, и для возврата в сессию <code>kubectl run -it</code>.</p></div>
+  </section>
+
+  <section id="exam">
+    <h2>На экзамене</h2>
+    <div class="env tip"><p>Самостоятельно attach на экзамене нужен редко. Но если ваш <code>kubectl run -it</code> оборвался (закрыли терминал), kubectl подсказывает команду возврата — та самая <code>kubectl attach … -i -t</code>.</p></div>
+  </section>

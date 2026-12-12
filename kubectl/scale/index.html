@@ -1,0 +1,116 @@
+<!doctype html>
+<!-- Страницу собирает tools/kubectl.mjs из tools/kubectl/ — не правьте её руками. -->
+<html lang="ru" data-kubectl="scale">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>kubectl scale · Команды kubectl — DevOps по косточкам</title>
+  <meta name="description" content="kubectl scale: Масштабирование Deployment, ReplicaSet, StatefulSet и Job с условиями на текущее состояние. Синтаксис, флаги, примеры с настоящим выводом, частые ошибки.">
+  <link rel="icon" href="../../assets/img/favicon.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600&family=STIX+Two+Text:ital,wght@0,400;0,500;1,400&family=JetBrains+Mono:wght@400&display=swap">
+  <link rel="stylesheet" href="../../assets/css/site.css">
+  <script src="../../assets/js/boot.js" data-root="../../" data-page="doc"></script>
+  <script type="application/json" id="dv-doc">{"up":{"href":"kubectl/index.html","text":"Команды kubectl"},"kicker":"Статья 11 из 45 · Развёртывание","title":"kubectl scale","subtitle":"Масштабирование Deployment, ReplicaSet, StatefulSet и Job с условиями на текущее состояние","nav":{"prev":{"href":"kubectl/rollout/index.html","n":"10","title":"kubectl rollout"},"next":{"href":"kubectl/autoscale/index.html","n":"12","title":"kubectl autoscale"},"label":"Соседние статьи"}}</script>
+</head>
+<body>
+<main class="lesson kref">
+  <section class="unnumbered" id="about">
+    <h2>Коротко</h2>
+    <div class="table-wrap"><table class="data kref-facts">
+      <tbody>
+        <tr><td>Что делает</td><td>Изменить число реплик</td></tr>
+        <tr><td>В справке kubectl</td><td><span lang="en">Set a new size for a deployment, replica set, replication controller, or stateful set.</span></td></tr>
+        <tr><td>Группа</td><td><a href="../index.html#g-deploy">Развёртывание</a> <span class="kref-en" lang="en">Deploy Commands</span></td></tr>
+        <tr><td>Официальная справка</td><td><a href="https://kubernetes.io/docs/reference/kubectl/generated/kubectl_scale/">kubernetes.io › kubectl scale</a></td></tr>
+        <tr><td>Проверено</td><td>kubectl v1.37.4 и настоящий кластер Kubernetes v1.37.0 (kind v0.33.0: lab-control-plane, lab-worker, lab-worker2; containerd 2.3, CNI kindnet, metrics-server v0.8.0), 12.12.2026</td></tr>
+      </tbody>
+    </table></div>
+    <pre data-title="Синтаксис"><code class="language-plaintext">kubectl scale [--resource-version=version] [--current-replicas=count] --replicas=COUNT (-f FILENAME | TYPE NAME) [options]</code></pre>
+  </section>
+
+<section id="why">
+    <h2>Зачем</h2>
+    <p class="lead"><code>kubectl scale</code> задаёт число реплик: у Deployment, ReplicaSet, ReplicationController и StatefulSet (и у любого ресурса с подресурсом <code>scale</code>, в том числе у CRD). <code>--replicas=0</code> останавливает приложение, не удаляя его.</p>
+  </section>
+
+  <section id="how">
+    <h2>Как работает</h2>
+    <p>kubectl меняет подресурс <code>/scale</code> объекта — поле <code>spec.replicas</code>, — а дальше работает контроллер: ReplicaSet создаёт или удаляет поды, StatefulSet делает это по порядку номеров (масштабирование вниз — с последнего). Шаблон пода не меняется, поэтому масштабирование не создаёт новой ревизии и не запускает выкладку.</p>
+    <p>Условия <code>--current-replicas</code> и <code>--resource-version</code> делают изменение условным: оно применится, только если объект в ожидаемом состоянии. Так два человека или скрипта не перетрут изменения друг друга.</p>
+  </section>
+
+  <section id="flags">
+    <h2>Флаги</h2>
+    <div class="table-wrap"><table class="data flags">
+      <thead><tr><th>Флаг</th><th>Что делает</th></tr></thead>
+      <tbody>
+        <tr><td><code>--replicas</code></td><td>Новое число реплик (обязателен).</td></tr>
+        <tr><td><code>--current-replicas</code></td><td>Менять, только если сейчас ровно столько реплик.</td></tr>
+        <tr><td><code>--resource-version</code></td><td>Менять, только если версия объекта совпадает.</td></tr>
+        <tr><td><code>--all</code></td><td>Все объекты указанного типа в namespace.</td></tr>
+        <tr><td><code>-l</code>, <code>--selector</code></td><td>Объекты по меткам.</td></tr>
+        <tr><td><code>--timeout</code></td><td>Ждать, пока масштабирование завершится (по умолчанию не ждать).</td></tr>
+        <tr><td><code>-f</code>, <code>-k</code>, <code>-R</code></td><td>Объекты из файлов или Kustomize.</td></tr>
+        <tr><td><code>--dry-run</code>, <code>-o</code></td><td>Проверить и напечатать, не меняя.</td></tr>
+      </tbody>
+    </table></div>
+  </section>
+
+  <section id="examples">
+    <h2>Примеры</h2>
+    <p>Увеличить число реплик — новые поды стартуют за несколько секунд:</p>
+    <pre class="console"><code>$ kubectl scale deployment web --replicas=5
+deployment.apps/web scaled
+$ kubectl get deploy web
+NAME   READY   UP-TO-DATE   AVAILABLE   AGE
+web    3/5     5            3           86s</code></pre>
+    <p>Условное изменение: первое не применилось, потому что реплик уже 5:</p>
+    <pre class="console"><code>$ kubectl scale deployment web --current-replicas=3 --replicas=2
+error: Expected replicas to be 3, was 5
+$ kubectl scale deployment web --current-replicas=5 --replicas=2
+deployment.apps/web scaled</code></pre>
+    <p>Несколько объектов и все объекты типа. В колонке <code>READY</code> сразу после команды ещё старое число готовых подов:</p>
+    <pre class="console"><code>$ kubectl scale deployment web db --replicas=0
+deployment.apps/web scaled
+deployment.apps/db scaled
+$ kubectl get deploy
+NAME   READY   UP-TO-DATE   AVAILABLE   AGE
+db     1/0     1            1           3s
+web    2/0     2            2           86s
+$ kubectl scale deploy --all --replicas=1
+deployment.apps/db scaled
+deployment.apps/web scaled</code></pre>
+    <p>Если у объекта есть HorizontalPodAutoscaler, ручное число продержится недолго: HPA с <code>--min=2</code> вернул 2 реплики через несколько секунд:</p>
+    <pre class="console"><code>$ kubectl scale deployment web --replicas=1
+deployment.apps/web scaled
+$ sleep 20; kubectl get deploy web
+NAME   READY   UP-TO-DATE   AVAILABLE   AGE
+web    2/2     2            2           4m54s</code></pre>
+  </section>
+
+  <section id="pitfalls">
+    <h2>Частые ошибки</h2>
+    <div class="env warn" data-label="scale против HPA и apply"><p>Ручное значение перезапишут: HPA — по метрикам, а следующий <code>kubectl apply</code> манифеста с <code>replicas:</code> — значением из файла. Под управлением HPA меняйте его границы (<code>minReplicas</code>, <code>maxReplicas</code>), а из манифеста, который применяет HPA-объект, поле <code>replicas</code> лучше убрать.</p></div>
+    <div class="env warn" data-label="DaemonSet не масштабируется"><p>У DaemonSet нет реплик — по поду на каждый подходящий узел. Число его подов меняют <code>nodeSelector</code>, affinity, taints и tolerations.</p></div>
+    <div class="env note" data-label="StatefulSet и тома"><p>При уменьшении StatefulSet поды удаляются с конца, а их PVC по умолчанию остаются (политика <code>persistentVolumeClaimRetentionPolicy</code>): при обратном увеличении поды получат прежние данные.</p></div>
+  </section>
+
+  <section id="exam">
+    <h2>На экзамене</h2>
+    <div class="env tip"><p>«Масштабируйте до N» — одна команда <code>k scale deploy имя --replicas=N</code>; убедитесь, что поды поднялись: <code>k get deploy имя</code> (<code>READY N/N</code>). Если реплики не появляются — смотрите события ReplicaSet: квота namespace, нехватка ресурсов, taints.</p></div>
+  </section>
+
+  <section class="unnumbered" id="related">
+    <h2>Связанные команды</h2>
+    <ul class="kref-rel">
+      <li><a href="../autoscale/index.html"><code>kubectl autoscale</code></a> — создать HorizontalPodAutoscaler</li>
+      <li><a href="../rollout/index.html"><code>kubectl rollout</code></a> — управлять выкладкой</li>
+      <li><a href="../get/index.html"><code>kubectl get</code></a> — показать объекты</li>
+    </ul>
+    <p class="kref-back"><a href="../index.html">Все команды kubectl</a> · <a href="../cheatsheet/index.html">Шпаргалка</a></p>
+  </section>
+</main>
+</body>
+</html>

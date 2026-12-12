@@ -1,0 +1,192 @@
+  <section id="why">
+    <h2>Зачем</h2>
+    <p class="lead"><code>kubectl kustomize</code> собирает итоговые манифесты из базы и наложений (overlays) по правилам Kustomize: одна база приложения, а для dev, stage и prod — только отличия (namespace, префикс имён, образ, число реплик, конфигурация). Без шаблонов и без отдельной утилиты: Kustomize встроен в kubectl.</p>
+  </section>
+
+  <section id="how">
+    <h2>Как работает</h2>
+    <p>В папке лежит <code>kustomization.yaml</code>: какие ресурсы взять (<code>resources</code> — файлы и другие папки-базы) и какие преобразования применить. Kustomize читает ресурсы, применяет преобразования и печатает результат в стандартный вывод. В кластер ничего не уходит — для этого <a href="../apply/index.html"><code>kubectl apply -k папка</code></a> (а также <code>get</code>, <code>delete</code>, <code>diff</code> с <code>-k</code>).</p>
+    <div class="table-wrap"><table class="data">
+      <thead><tr><th>Поле <code>kustomization.yaml</code></th><th>Что делает</th></tr></thead>
+      <tbody>
+        <tr><td><code>namespace</code>, <code>namePrefix</code>, <code>nameSuffix</code></td><td>Namespace и имена всех объектов; ссылки между объектами исправляются.</td></tr>
+        <tr><td><code>labels</code>, <code>commonAnnotations</code></td><td>Метки и аннотации всем объектам (селекторы — только с <code>includeSelectors: true</code>).</td></tr>
+        <tr><td><code>images</code></td><td>Заменить образ или тег: <code>newName</code>, <code>newTag</code>, <code>digest</code>.</td></tr>
+        <tr><td><code>replicas</code></td><td>Число реплик по имени объекта.</td></tr>
+        <tr><td><code>configMapGenerator</code>, <code>secretGenerator</code></td><td>Создать ConfigMap и Secret из литералов, файлов, env-файлов; к имени добавляется хеш содержимого.</td></tr>
+        <tr><td><code>patches</code></td><td>Стратегические патчи и JSON Patch к выбранным объектам.</td></tr>
+        <tr><td><code>components</code></td><td>Переиспользуемые наборы изменений.</td></tr>
+      </tbody>
+    </table></div>
+    <p>Встроенная версия Kustomize указана в <a href="../version/index.html"><code>kubectl version</code></a>; в kubectl v1.37 — v5.8.1.</p>
+  </section>
+
+  <section id="flags">
+    <h2>Флаги</h2>
+    <div class="table-wrap"><table class="data flags">
+      <thead><tr><th>Флаг</th><th>Что делает</th></tr></thead>
+      <tbody>
+        <tr><td><code>-o</code>, <code>--output</code></td><td>Записать результат в файл (или папку) вместо стандартного вывода.</td></tr>
+        <tr><td><code>--load-restrictor</code></td><td><code>LoadRestrictionsNone</code> разрешает читать файлы вне папки kustomization (по умолчанию нельзя).</td></tr>
+        <tr><td><code>--enable-helm</code></td><td>Разрешить генератор <code>helmCharts</code> (нужна утилита helm).</td></tr>
+        <tr><td><code>--helm-command</code>, <code>--helm-api-versions</code>, <code>--helm-kube-version</code>, <code>--helm-debug</code></td><td>Настройки запуска helm для <code>helmCharts</code>.</td></tr>
+        <tr><td><code>--enable-alpha-plugins</code></td><td>Включить плагины Kustomize (функции KRM).</td></tr>
+        <tr><td><code>-e</code>, <code>--env</code>; <code>--mount</code>; <code>--network</code>, <code>--network-name</code>; <code>--as-current-user</code></td><td>Окружение, тома, сеть и пользователь для функций-плагинов в контейнерах.</td></tr>
+      </tbody>
+    </table></div>
+  </section>
+
+  <section id="examples">
+    <h2>Примеры</h2>
+    <pre class="tree"><b>.</b>
+├── <b>base</b>
+│   ├── deployment.yaml      <i># Deployment web, nginx:1.27, 1 реплика</i>
+│   └── kustomization.yaml
+└── <b>overlays</b>
+    └── <b>prod</b>
+        └── kustomization.yaml</pre>
+    <pre data-title="base/kustomization.yaml"><code class="language-yaml">resources:
+- deployment.yaml
+configMapGenerator:
+- name: web-config
+  literals:
+  - LOG_LEVEL=info
+labels:
+- pairs:
+    app.kubernetes.io/name: web</code></pre>
+    <pre data-title="base/deployment.yaml"><code class="language-yaml">apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: web
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: web
+  template:
+    metadata:
+      labels:
+        app: web
+    spec:
+      containers:
+      - name: nginx
+        image: nginx:1.27
+        envFrom:
+        - configMapRef:
+            name: web-config</code></pre>
+    <pre data-title="overlays/prod/kustomization.yaml"><code class="language-yaml">resources:
+- ../../base
+namespace: prod
+namePrefix: prod-
+images:
+- name: nginx
+  newTag: "1.28"
+replicas:
+- name: web
+  count: 3
+configMapGenerator:
+- name: web-config
+  behavior: merge
+  literals:
+  - LOG_LEVEL=warn</code></pre>
+    <p>База: ConfigMap получил хеш в имени, и ссылка на него в Deployment исправлена автоматически:</p>
+    <pre class="console"><code>$ kubectl kustomize base
+apiVersion: v1
+data:
+  LOG_LEVEL: info
+kind: ConfigMap
+metadata:
+  labels:
+    app.kubernetes.io/name: web
+  name: web-config-hf678c7m2b
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  labels:
+    app.kubernetes.io/name: web
+  name: web
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: web
+  template:
+    metadata:
+      labels:
+        app: web
+    spec:
+      containers:
+      - envFrom:
+        - configMapRef:
+            name: web-config-hf678c7m2b
+        image: nginx:1.27
+        name: nginx</code></pre>
+    <p>Наложение prod: namespace, префикс, новый тег, 3 реплики и изменённая конфигурация — новый хеш, поэтому поды перезапустятся при смене конфигурации:</p>
+    <pre class="console"><code>$ kubectl kustomize overlays/prod
+apiVersion: v1
+data:
+  LOG_LEVEL: warn
+kind: ConfigMap
+metadata:
+  labels:
+    app.kubernetes.io/name: web
+  name: prod-web-config-dfk4bdbtkk
+  namespace: prod
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  labels:
+    app.kubernetes.io/name: web
+  name: prod-web
+  namespace: prod
+spec:
+  replicas: 3
+  selector:
+    matchLabels:
+      app: web
+  template:
+    metadata:
+      labels:
+        app: web
+    spec:
+      containers:
+      - envFrom:
+        - configMapRef:
+            name: prod-web-config-dfk4bdbtkk
+        image: nginx:1.28
+        name: nginx</code></pre>
+    <p>Применить и удалить тем же <code>-k</code>:</p>
+    <pre class="console"><code>$ kubectl apply -k overlays/prod
+configmap/prod-web-config-dfk4bdbtkk created
+deployment.apps/prod-web created
+$ kubectl get deploy,cm -n prod
+NAME                       READY   UP-TO-DATE   AVAILABLE   AGE
+deployment.apps/prod-web   0/3     3            0           0s
+
+NAME                                   DATA   AGE
+configmap/kube-root-ca.crt             1      0s
+configmap/prod-web-config-dfk4bdbtkk   1      0s
+$ kubectl delete -k overlays/prod
+configmap "prod-web-config-dfk4bdbtkk" deleted from prod namespace
+deployment.apps "prod-web" deleted from prod namespace</code></pre>
+    <p>Версия встроенного Kustomize и ошибка пути:</p>
+    <pre class="console"><code>$ kubectl version --client | grep Kustomize
+Kustomize Version: v5.8.1
+$ kubectl kustomize nope
+error: must build at directory: not a valid directory: evalsymlink failure on 'nope' : lstat /tmp/work/kz/nope: no such file or directory</code></pre>
+  </section>
+
+  <section id="pitfalls">
+    <h2>Частые ошибки</h2>
+    <div class="env warn" data-label="Namespace должен существовать"><p>Поле <code>namespace</code> только проставляет его объектам. Сам namespace Kustomize не создаёт — добавьте манифест Namespace в ресурсы или создайте его заранее, иначе apply упадёт с <code>namespaces "prod" not found</code>.</p></div>
+    <div class="env warn" data-label="Старые ConfigMap копятся"><p>Каждое изменение генератора даёт новый ConfigMap с новым хешем, а старые остаются в кластере. Их чистят вручную или через <code>apply --prune</code> с осторожностью.</p></div>
+    <div class="env note" data-label="labels и селекторы"><p><code>labels</code> без <code>includeSelectors: true</code> не трогают селекторы — это безопасно для существующих Deployment (селектор неизменяем). Устаревшее поле <code>commonLabels</code> меняет и селекторы.</p></div>
+    <div class="env note" data-label="Встроенная или отдельная утилита"><p>Отдельный <code>kustomize</code> может быть новее встроенного, и у них бывают различия в поддержке полей. Если вывод отличается, сравните версии.</p></div>
+  </section>
+
+  <section id="exam">
+    <h2>На экзамене</h2>
+    <div class="env tip"><p>Задание с готовой папкой Kustomize: сначала посмотрите результат <code>k kustomize папка</code>, затем <code>k apply -k папка</code>. Не применяйте <code>-f</code> к файлам внутри папки — тогда не сработают генераторы и преобразования.</p></div>
+  </section>

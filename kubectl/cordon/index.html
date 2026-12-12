@@ -1,0 +1,93 @@
+<!doctype html>
+<!-- Страницу собирает tools/kubectl.mjs из tools/kubectl/ — не правьте её руками. -->
+<html lang="ru" data-kubectl="cordon">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>kubectl cordon · Команды kubectl — DevOps по косточкам</title>
+  <meta name="description" content="kubectl cordon: Пометить узел unschedulable: новые поды на него не попадут, старые остаются. Синтаксис, флаги, примеры с настоящим выводом, частые ошибки.">
+  <link rel="icon" href="../../assets/img/favicon.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600&family=STIX+Two+Text:ital,wght@0,400;0,500;1,400&family=JetBrains+Mono:wght@400&display=swap">
+  <link rel="stylesheet" href="../../assets/css/site.css">
+  <script src="../../assets/js/boot.js" data-root="../../" data-page="doc"></script>
+  <script type="application/json" id="dv-doc">{"up":{"href":"kubectl/index.html","text":"Команды kubectl"},"kicker":"Статья 16 из 45 · Управление кластером","title":"kubectl cordon","subtitle":"Пометить узел unschedulable: новые поды на него не попадут, старые остаются","nav":{"prev":{"href":"kubectl/top/index.html","n":"15","title":"kubectl top"},"next":{"href":"kubectl/uncordon/index.html","n":"17","title":"kubectl uncordon"},"label":"Соседние статьи"}}</script>
+</head>
+<body>
+<main class="lesson kref">
+  <section class="unnumbered" id="about">
+    <h2>Коротко</h2>
+    <div class="table-wrap"><table class="data kref-facts">
+      <tbody>
+        <tr><td>Что делает</td><td>Запретить размещение на узле</td></tr>
+        <tr><td>В справке kubectl</td><td><span lang="en">Mark node as unschedulable.</span></td></tr>
+        <tr><td>Группа</td><td><a href="../index.html#g-cluster">Управление кластером</a> <span class="kref-en" lang="en">Cluster Management Commands</span></td></tr>
+        <tr><td>Официальная справка</td><td><a href="https://kubernetes.io/docs/reference/kubectl/generated/kubectl_cordon/">kubernetes.io › kubectl cordon</a></td></tr>
+        <tr><td>Проверено</td><td>kubectl v1.37.4 и настоящий кластер Kubernetes v1.37.0 (kind v0.33.0: lab-control-plane, lab-worker, lab-worker2; containerd 2.3, CNI kindnet, metrics-server v0.8.0), 12.12.2026</td></tr>
+      </tbody>
+    </table></div>
+    <pre data-title="Синтаксис"><code class="language-plaintext">kubectl cordon NODE [options]</code></pre>
+  </section>
+
+<section id="why">
+    <h2>Зачем</h2>
+    <p class="lead"><code>kubectl cordon</code> помечает узел как недоступный для планирования: новые поды на него больше не попадут, а работающие остаются на месте. Это первый шаг обслуживания узла и безопасная пауза, когда с узлом что-то не так.</p>
+  </section>
+
+  <section id="how">
+    <h2>Как работает</h2>
+    <p>kubectl ставит в объекте Node поле <code>spec.unschedulable: true</code>. Контроллер узлов в ответ добавляет taint <code>node.kubernetes.io/unschedulable:NoSchedule</code>, и планировщик перестаёт выбирать этот узел. В <code>kubectl get nodes</code> статус узла дополняется словом <code>SchedulingDisabled</code>.</p>
+    <p>Поды DaemonSet по умолчанию имеют допуск (toleration) к этому taint, поэтому их контроллер может создать под и на закрытом узле. Вернуть узел — <a href="../uncordon/index.html"><code>kubectl uncordon</code></a>; закрыть и выселить поды — <a href="../drain/index.html"><code>kubectl drain</code></a>.</p>
+  </section>
+
+  <section id="flags">
+    <h2>Флаги</h2>
+    <div class="table-wrap"><table class="data flags">
+      <thead><tr><th>Флаг</th><th>Что делает</th></tr></thead>
+      <tbody>
+        <tr><td><code>-l</code>, <code>--selector</code></td><td>Все узлы с метками вместо имени.</td></tr>
+        <tr><td><code>--dry-run</code></td><td><code>client</code> или <code>server</code> — показать, не меняя.</td></tr>
+      </tbody>
+    </table></div>
+  </section>
+
+  <section id="examples">
+    <h2>Примеры</h2>
+    <pre class="console"><code>$ kubectl cordon lab-worker
+node/lab-worker cordoned
+$ kubectl get nodes
+NAME                STATUS                     ROLES           AGE   VERSION
+lab-control-plane   Ready                      control-plane   32m   v1.37.0
+lab-worker          Ready,SchedulingDisabled   &lt;none&gt;          32m   v1.37.0
+lab-worker2         Ready                      &lt;none&gt;          32m   v1.37.0</code></pre>
+    <p>Повторный вызов ничего не ломает, а taint, который поставил контроллер, виден в спецификации узла:</p>
+    <pre class="console"><code>$ kubectl cordon lab-worker
+node/lab-worker already cordoned
+$ kubectl get node lab-worker -o jsonpath='{.spec.taints}'; echo
+[{"effect":"NoSchedule","key":"node.kubernetes.io/unschedulable","timeAdded":"2026-12-12T10:08:23Z"}]</code></pre>
+  </section>
+
+  <section id="pitfalls">
+    <h2>Частые ошибки</h2>
+    <div class="env warn" data-label="cordon не выселяет поды"><p>После <code>cordon</code> всё, что работало на узле, продолжает работать. Если узел нужно освободить (обновление, перезагрузка), используйте <a href="../drain/index.html"><code>drain</code></a> — он сам делает cordon.</p></div>
+    <div class="env note" data-label="Не забудьте вернуть"><p>Закрытый узел остаётся закрытым и после перезагрузки. Частая причина «поды в Pending, хотя узлов хватает» — забытый <code>SchedulingDisabled</code>.</p></div>
+  </section>
+
+  <section id="exam">
+    <h2>На экзамене</h2>
+    <div class="env tip"><p>«Сделайте узел недоступным для новых подов, не трогая работающие» — это именно <code>k cordon</code>, а не drain и не taint. Проверка — <code>SchedulingDisabled</code> в <code>k get nodes</code>.</p></div>
+  </section>
+
+  <section class="unnumbered" id="related">
+    <h2>Связанные команды</h2>
+    <ul class="kref-rel">
+      <li><a href="../uncordon/index.html"><code>kubectl uncordon</code></a> — разрешить размещение на узле</li>
+      <li><a href="../drain/index.html"><code>kubectl drain</code></a> — освободить узел перед обслуживанием</li>
+      <li><a href="../taint/index.html"><code>kubectl taint</code></a> — taints узлов</li>
+    </ul>
+    <p class="kref-back"><a href="../index.html">Все команды kubectl</a> · <a href="../cheatsheet/index.html">Шпаргалка</a></p>
+  </section>
+</main>
+</body>
+</html>

@@ -1,0 +1,141 @@
+<!doctype html>
+<!-- Страницу собирает tools/kubectl.mjs из tools/kubectl/ — не правьте её руками. -->
+<html lang="ru" data-kubectl="diff">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>kubectl diff · Команды kubectl — DevOps по косточкам</title>
+  <meta name="description" content="kubectl diff: Что изменит apply — до применения; код выхода, свой diff, серверная проверка. Синтаксис, флаги, примеры с настоящим выводом, частые ошибки.">
+  <link rel="icon" href="../../assets/img/favicon.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600&family=STIX+Two+Text:ital,wght@0,400;0,500;1,400&family=JetBrains+Mono:wght@400&display=swap">
+  <link rel="stylesheet" href="../../assets/css/site.css">
+  <script src="../../assets/js/boot.js" data-root="../../" data-page="doc"></script>
+  <script type="application/json" id="dv-doc">{"up":{"href":"kubectl/index.html","text":"Команды kubectl"},"kicker":"Статья 30 из 45 · Декларативная работа","title":"kubectl diff","subtitle":"Что изменит apply — до применения; код выхода, свой diff, серверная проверка","nav":{"prev":{"href":"kubectl/events/index.html","n":"29","title":"kubectl events"},"next":{"href":"kubectl/apply/index.html","n":"31","title":"kubectl apply"},"label":"Соседние статьи"}}</script>
+</head>
+<body>
+<main class="lesson kref">
+  <section class="unnumbered" id="about">
+    <h2>Коротко</h2>
+    <div class="table-wrap"><table class="data kref-facts">
+      <tbody>
+        <tr><td>Что делает</td><td>Сравнить манифест с кластером</td></tr>
+        <tr><td>В справке kubectl</td><td><span lang="en">Diff configurations specified by file name or stdin between the current online configuration, and the configuration as it would be if applied.</span></td></tr>
+        <tr><td>Группа</td><td><a href="../index.html#g-advanced">Декларативная работа</a> <span class="kref-en" lang="en">Advanced Commands</span></td></tr>
+        <tr><td>Официальная справка</td><td><a href="https://kubernetes.io/docs/reference/kubectl/generated/kubectl_diff/">kubernetes.io › kubectl diff</a></td></tr>
+        <tr><td>Проверено</td><td>kubectl v1.37.4 и настоящий кластер Kubernetes v1.37.0 (kind v0.33.0: lab-control-plane, lab-worker, lab-worker2; containerd 2.3, CNI kindnet, metrics-server v0.8.0), 12.12.2026</td></tr>
+      </tbody>
+    </table></div>
+    <pre data-title="Синтаксис"><code class="language-plaintext">kubectl diff -f FILENAME [options]</code></pre>
+  </section>
+
+<section id="why">
+    <h2>Зачем</h2>
+    <p class="lead"><code>kubectl diff</code> показывает, что изменится в кластере, если применить манифест, — до того как вы его примените. Это <code>git diff</code> для <a href="../apply/index.html"><code>kubectl apply</code></a>: проверка перед выкладкой, ловля ручных правок, расхождений и опечаток.</p>
+  </section>
+
+  <section id="how">
+    <h2>Как работает</h2>
+    <p>Для каждого объекта из манифеста kubectl берёт живую версию (LIVE) и просит сервер выполнить apply в режиме <code>--dry-run=server</code> — получается объединённая версия (MERGED), уже с умолчаниями, допуском и мутациями вебхуков. Обе раскладываются по временным папкам и сравниваются программой <code>diff -u -N</code> (заменяется переменной окружения <code>KUBECTL_EXTERNAL_DIFF</code>). Секреты по умолчанию маскируются.</p>
+    <p>Код выхода — как у <code>diff</code>: <code>0</code> — различий нет, <code>1</code> — есть различия, больше <code>1</code> — ошибка kubectl или diff. Так команду удобно ставить в CI.</p>
+  </section>
+
+  <section id="flags">
+    <h2>Флаги</h2>
+    <div class="table-wrap"><table class="data flags">
+      <thead><tr><th>Флаг</th><th>Что делает</th></tr></thead>
+      <tbody>
+        <tr><td><code>-f</code>, <code>--filename</code></td><td>Манифесты: файл, папка, URL или <code>-</code>.</td></tr>
+        <tr><td><code>-k</code>, <code>--kustomize</code></td><td>Папка Kustomize.</td></tr>
+        <tr><td><code>-R</code>, <code>--recursive</code></td><td>Обходить вложенные папки.</td></tr>
+        <tr><td><code>-l</code>, <code>--selector</code></td><td>Только объекты с метками.</td></tr>
+        <tr><td><code>--server-side</code></td><td>Сравнивать с результатом server-side apply.</td></tr>
+        <tr><td><code>--force-conflicts</code></td><td>С <code>--server-side</code>: как будто конфликты решены в вашу пользу.</td></tr>
+        <tr><td><code>--field-manager</code></td><td>Имя менеджера полей.</td></tr>
+        <tr><td><code>--prune</code>, <code>--prune-allowlist</code></td><td>Показать и объекты, которые <code>apply --prune</code> удалил бы.</td></tr>
+        <tr><td><code>--show-secrets</code></td><td>Не маскировать значения Secret.</td></tr>
+        <tr><td><code>--show-managed-fields</code></td><td>Включить <code>managedFields</code> в сравнение.</td></tr>
+        <tr><td><code>--concurrency</code></td><td>Сколько объектов обрабатывать параллельно (по умолчанию 1).</td></tr>
+      </tbody>
+    </table></div>
+  </section>
+
+  <section id="examples">
+    <h2>Примеры</h2>
+    <p>Манифест <code>web.yaml</code> (Deployment и ConfigMap) уже применён. В файле поменяли число реплик и уровень журнала:</p>
+    <pre class="console"><code>$ sed -i 's/replicas: 2/replicas: 3/; s/LOG_LEVEL: info/LOG_LEVEL: debug/' web.yaml
+$ kubectl diff -f web.yaml; echo "код: $?"
+diff -u -N /tmp/LIVE-3184263270/apps.v1.Deployment.default.web /tmp/MERGED-2152481315/apps.v1.Deployment.default.web
+--- /tmp/LIVE-3184263270/apps.v1.Deployment.default.web	2026-12-12 10:22:39.229585386 +0000
++++ /tmp/MERGED-2152481315/apps.v1.Deployment.default.web	2026-12-12 10:22:39.229585386 +0000
+@@ -6,7 +6,7 @@
+     kubectl.kubernetes.io/last-applied-configuration: |
+       {"apiVersion":"apps/v1","kind":"Deployment","metadata":{"annotations":{},"labels":{"app":"web"},"name":"web","namespace":"default"},"spec":{"replicas":2,"selector":{"matchLabels":{"app":"web"}},"template":{"metadata":{"labels":{"app":"web"}},"spec":{"containers":[{"image":"nginx:1.27","name":"nginx","ports":[{"containerPort":80}]}]}}}}
+   creationTimestamp: "2026-12-12T10:22:38Z"
+-  generation: 1
++  generation: 2
+   labels:
+     app: web
+   name: web
+@@ -15,7 +15,7 @@
+   uid: 1932392d-e14d-43aa-8e95-1a362d290f61
+ spec:
+   progressDeadlineSeconds: 600
+-  replicas: 2
++  replicas: 3
+   revisionHistoryLimit: 10
+   selector:
+     matchLabels:
+diff -u -N /tmp/LIVE-3184263270/v1.ConfigMap.default.web-config /tmp/MERGED-2152481315/v1.ConfigMap.default.web-config
+--- /tmp/LIVE-3184263270/v1.ConfigMap.default.web-config	2026-12-12 10:22:39.367706605 +0000
++++ /tmp/MERGED-2152481315/v1.ConfigMap.default.web-config	2026-12-12 10:22:39.367706605 +0000
+@@ -1,6 +1,6 @@
+ apiVersion: v1
+ data:
+-  LOG_LEVEL: info
++  LOG_LEVEL: debug
+ kind: ConfigMap
+ metadata:
+   annotations:
+код: 1</code></pre>
+    <p>После apply различий нет — код 0:</p>
+    <pre class="console"><code>$ kubectl apply -f web.yaml
+deployment.apps/web configured
+configmap/web-config configured
+$ kubectl diff -f web.yaml; echo "код: $?"
+код: 0</code></pre>
+    <p>Кто-то вручную изменил число реплик. Короткий вывод — своей программой сравнения: <code>-U0</code> убирает контекст, а <code>grep</code> оставляет изменённые строки:</p>
+    <pre class="console"><code>$ kubectl scale deploy web --replicas=4
+deployment.apps/web scaled
+$ KUBECTL_EXTERNAL_DIFF='diff -U0' kubectl diff -f web.yaml | grep -E '^[-+] '
+-  generation: 5
++  generation: 6
+-  replicas: 4
++  replicas: 3</code></pre>
+  </section>
+
+  <section id="pitfalls">
+    <h2>Частые ошибки</h2>
+    <div class="env warn" data-label="Код 1 — это не ошибка"><p>В скриптах с <code>set -e</code> <code>kubectl diff</code> «падает», как только находит различия. Проверяйте код явно: 0 — нет изменений, 1 — есть, больше 1 — сбой.</p></div>
+    <div class="env note" data-label="Шумные поля"><p>В выводе меняются служебные <code>generation</code>, <code>resourceVersion</code> и аннотация <code>last-applied-configuration</code> — это нормально. Смотрите на поля спецификации.</p></div>
+    <div class="env note" data-label="Нужны права на dry-run"><p>diff — это запрос apply в пробном режиме: нужны те же права (<code>patch</code>, <code>create</code>), что и для apply. Без них — <code>Forbidden</code>, даже если читать вы можете.</p></div>
+  </section>
+
+  <section id="exam">
+    <h2>На экзамене</h2>
+    <div class="env tip"><p>Перед <code>k apply -f</code> изменённого манифеста работающего ресурса быстрый <code>k diff -f файл</code> покажет, не затрёте ли вы что-то лишнее, например число реплик, выставленное HPA.</p></div>
+  </section>
+
+  <section class="unnumbered" id="related">
+    <h2>Связанные команды</h2>
+    <ul class="kref-rel">
+      <li><a href="../apply/index.html"><code>kubectl apply</code></a> — декларативно применить манифесты</li>
+      <li><a href="../kustomize/index.html"><code>kubectl kustomize</code></a> — собрать Kustomize</li>
+      <li><a href="../replace/index.html"><code>kubectl replace</code></a> — заменить объект целиком</li>
+    </ul>
+    <p class="kref-back"><a href="../index.html">Все команды kubectl</a> · <a href="../cheatsheet/index.html">Шпаргалка</a></p>
+  </section>
+</main>
+</body>
+</html>
