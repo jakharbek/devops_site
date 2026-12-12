@@ -1,0 +1,58 @@
+  <section id="why">
+    <h2>Зачем</h2>
+    <p class="lead"><code>kubectl port-forward</code> пробрасывает порт с вашей машины в под: открыть веб-интерфейс, подключиться к базе данных или проверить сервис, не публикуя его наружу. Туннель живёт, пока работает команда.</p>
+  </section>
+
+  <section id="how">
+    <h2>Как работает</h2>
+    <p>kubectl слушает локальный порт и для каждого соединения открывает поток через API-сервер к kubelet (подресурс <code>pods/portforward</code>), а kubelet соединяется с портом внутри сетевого пространства пода, на <code>localhost</code>. Поэтому приложение в поде должно слушать и на 127.0.0.1 (обычно слушают <code>0.0.0.0</code>), а сетевые политики (NetworkPolicy) на такой трафик не действуют.</p>
+    <p>Если указать сервис или Deployment, kubectl один раз выбирает <em>один</em> под и дальше работает только с ним: балансировки нет, и если этот под умрёт, туннель оборвётся. Для сервиса номер порта переводится в <code>targetPort</code> пода.</p>
+    <p>Запись портов: <code>ЛОКАЛЬНЫЙ:УДАЛЁННЫЙ</code>, просто <code>ПОРТ</code> (одинаковые) или <code>:УДАЛЁННЫЙ</code> — случайный свободный локальный.</p>
+  </section>
+
+  <section id="flags">
+    <h2>Флаги</h2>
+    <div class="table-wrap"><table class="data flags">
+      <thead><tr><th>Флаг</th><th>Что делает</th></tr></thead>
+      <tbody>
+        <tr><td><code>--address</code></td><td>На каких адресах слушать (по умолчанию <code>localhost</code>); через запятую или <code>0.0.0.0</code> — на всех.</td></tr>
+        <tr><td><code>--pod-running-timeout</code></td><td>Сколько ждать запуска пода (по умолчанию 1 мин).</td></tr>
+      </tbody>
+    </table></div>
+  </section>
+
+  <section id="examples">
+    <h2>Примеры</h2>
+    <p>Сервис <code>web</code> (nginx) на локальном порту 8080. Команда занимает терминал; во втором терминале — запрос:</p>
+    <pre class="console"><code>$ kubectl port-forward svc/web 8080:80
+Forwarding from 127.0.0.1:8080 -> 80
+Handling connection for 8080</code></pre>
+    <pre class="console" data-title="второй терминал"><code>$ curl -s localhost:8080 | grep -o '&lt;title&gt;.*&lt;/title&gt;'
+&lt;title&gt;Welcome to nginx!&lt;/title&gt;</code></pre>
+    <p>Случайный локальный порт и прослушивание на всех адресах машины:</p>
+    <pre class="console"><code>$ kubectl port-forward deploy/web :80
+Forwarding from 127.0.0.1:45359 -> 80
+$ kubectl port-forward svc/web 8082:80 --address 0.0.0.0
+Forwarding from 0.0.0.0:8082 -> 80</code></pre>
+    <p>В поде на этом порту никто не слушает — туннель создаётся, но первое же соединение обрывает его (сообщение сокращено):</p>
+    <pre class="console"><code>$ kubectl port-forward pod/app 8081:80
+Forwarding from 127.0.0.1:8081 -> 80
+Handling connection for 8081
+E1212 10:15:32.982082   31843 portforward.go:549] "An error occurred forwarding" err="error forwarding port 80 to pod … failed to connect to localhost:80 inside namespace …: connect: connection refused …" localPort=8081 remotePort=80
+error: lost connection to pod</code></pre>
+    <p>У сервиса нет такого порта:</p>
+    <pre class="console"><code>$ kubectl port-forward svc/web 8080:8080
+error: Service web does not have a service port 8080</code></pre>
+  </section>
+
+  <section id="pitfalls">
+    <h2>Частые ошибки</h2>
+    <div class="env warn" data-label="Это не проверка сервиса"><p>port-forward к <code>svc/…</code> идёт прямо в один под, минуя ClusterIP, kube-proxy и сетевые политики. То, что через туннель всё работает, не доказывает, что сервис доступен другим подам. Проверяйте из пода: <code>k exec клиент -- wget -qO- http://web</code>.</p></div>
+    <div class="env warn" data-label="--address 0.0.0.0 открывает доступ всем"><p>С этим флагом туннель в кластер доступен любому, кто достучится до вашей машины. Используйте только в изолированной сети и закрывайте сразу после работы.</p></div>
+    <div class="env note" data-label="Работа в фоне"><p>Чтобы терминал не был занят, запустите с <code>&amp;</code> и остановите потом <code>kill %1</code>. Туннель не переподключается сам: после перезапуска пода запустите команду снова.</p></div>
+  </section>
+
+  <section id="exam">
+    <h2>На экзамене</h2>
+    <div class="env tip"><p>Задачи требуют проверить доступность из кластера, а не с вашей машины, поэтому port-forward на экзамене нужен редко. Если всё же нужен — <code>k port-forward svc/имя 8080:80 &amp;</code>, проверка <code>curl localhost:8080</code>, затем <code>kill %1</code>.</p></div>
+  </section>

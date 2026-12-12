@@ -1,0 +1,72 @@
+  <section id="why">
+    <h2>Зачем</h2>
+    <p class="lead"><code>kubectl completion</code> печатает скрипт автодополнения для оболочки: после его подключения <kbd>Tab</kbd> дописывает команды, флаги, типы ресурсов и даже имена объектов из кластера. Это экономит больше времени, чем любой другой приём работы с kubectl.</p>
+  </section>
+
+  <section id="how">
+    <h2>Как работает</h2>
+    <p>Команда выводит код для <code>bash</code>, <code>zsh</code>, <code>fish</code> или <code>powershell</code>. Оболочка выполняет его (<code>source</code>), и с этого момента при нажатии <kbd>Tab</kbd> вызывается функция, которая спрашивает у kubectl варианты (скрытой командой <code>kubectl __complete</code>). Имена объектов kubectl получает с сервера, поэтому для них нужен рабочий kubeconfig.</p>
+    <p>Для bash нужен пакет <code>bash-completion</code> (функция <code>_get_comp_words_by_ref</code>); для zsh — версия 5.2 или новее.</p>
+  </section>
+
+  <section id="flags">
+    <h2>Флаги</h2>
+    <p>Собственных флагов нет; единственный аргумент — имя оболочки: <code>bash</code>, <code>zsh</code>, <code>fish</code>, <code>powershell</code>.</p>
+  </section>
+
+  <section id="examples">
+    <h2>Примеры</h2>
+    <p>Что выводит команда:</p>
+    <pre class="console"><code>$ kubectl completion bash | head -3
+
+# Copyright 2016 The Kubernetes Authors.
+#
+$ kubectl completion bash | wc -l
+440
+$ kubectl completion zsh | head -2
+#compdef kubectl
+compdef _kubectl kubectl
+$ kubectl completion tcsh
+error: Unsupported shell type "tcsh".
+See 'kubectl completion -h' for help and examples</code></pre>
+    <p>Постоянная настройка для bash и короткий псевдоним <code>k</code> с тем же автодополнением:</p>
+    <div class="tabs" data-group="shell">
+      <div class="tab" data-label="bash">
+        <pre data-title="~/.bashrc"><code class="language-bash">source /usr/share/bash-completion/bash_completion   # если не подключается системой
+source &lt;(kubectl completion bash)
+alias k=kubectl
+complete -o default -F __start_kubectl k</code></pre>
+      </div>
+      <div class="tab" data-label="zsh">
+        <pre data-title="~/.zshrc"><code class="language-bash">autoload -Uz compinit &amp;&amp; compinit
+source &lt;(kubectl completion zsh)
+alias k=kubectl</code></pre>
+      </div>
+    </div>
+    <p>В работе: варианты подкоманд с описаниями по двойному <kbd>Tab</kbd>, имя объекта из кластера, namespace, флаг:</p>
+    <pre class="console"><code>$ kubectl rollout     # Tab Tab
+history  (View rollout history)
+pause    (Mark the provided resource as paused)
+restart  (Restart a resource)
+resume   (Resume a paused resource)
+status   (Show the status of the rollout)
+undo     (Undo a previous rollout)
+$ k get deploy w      # Tab → k get deploy web
+$ k -n kube-sy        # Tab → k -n kube-system
+$ k get pod --sel     # Tab → k get pod --selector</code></pre>
+    <p>Без пакета <code>bash-completion</code> подключение «проходит», но каждый <kbd>Tab</kbd> заканчивается ошибкой:</p>
+    <pre class="console"><code>$ source &lt;(kubectl completion bash)
+$ kubectl rollout     # Tab
+bash: _get_comp_words_by_ref: command not found</code></pre>
+  </section>
+
+  <section id="pitfalls">
+    <h2>Частые ошибки</h2>
+    <div class="env warn" data-label="Псевдоним без complete"><p><code>alias k=kubectl</code> сам по себе автодополнения не даёт — нужна строка <code>complete -o default -F __start_kubectl k</code> (bash). В zsh дополнение для псевдонима работает само.</p></div>
+    <div class="env note" data-label="Имена объектов не дополняются"><p>Значит, kubectl не может обратиться к кластеру: проверьте <code>k get ns</code>. Дополнение берёт текущий контекст и namespace, а также <code>-n</code> из уже набранной строки.</p></div>
+  </section>
+
+  <section id="exam">
+    <h2>На экзамене</h2>
+    <div class="env tip"><p>В среде экзамена псевдоним <code>k</code> и автодополнение обычно уже настроены. Проверьте в первую минуту: <code>k get no</code> и <kbd>Tab</kbd> после <code>k get po</code>. Если нет — две строки выше в <code>~/.bashrc</code> и <code>source ~/.bashrc</code>; инструкция есть в разделе документации «kubectl Quick Reference».</p></div>
+  </section>

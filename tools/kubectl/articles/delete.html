@@ -1,0 +1,105 @@
+  <section id="why">
+    <h2>Зачем</h2>
+    <p class="lead"><code>kubectl delete</code> удаляет объекты: по типу и имени, по файлу, по меткам или все объекты типа в namespace. Вместе с объектом по умолчанию удаляются и зависимые — ReplicaSet и поды у Deployment, поды у Job.</p>
+  </section>
+
+  <section id="how">
+    <h2>Как работает</h2>
+    <p>kubectl отправляет <code>DELETE</code>, и сервер ставит объекту <code>metadata.deletionTimestamp</code>. Дальше:</p>
+    <ul>
+      <li><b>Finalizers.</b> Пока в <code>metadata.finalizers</code> есть записи, объект не исчезает — ждёт, пока их снимут контроллеры (например, <code>kubernetes.io/pvc-protection</code> у PVC, который ещё используется подом).</li>
+      <li><b>Поды и период ожидания.</b> kubelet посылает основному процессу контейнера сигнал <code>SIGTERM</code>, ждёт <code>terminationGracePeriodSeconds</code> (по умолчанию 30 секунд), затем <code>SIGKILL</code>. <code>--grace-period</code> задаёт своё время, <code>--now</code> — 1 секунду.</li>
+      <li><b>Каскадное удаление</b> зависимых (по <code>ownerReferences</code>): <code>--cascade=background</code> (по умолчанию) — сначала владелец, зависимых удалит сборщик мусора; <code>foreground</code> — владелец исчезнет последним; <code>orphan</code> — зависимые остаются без владельца.</li>
+    </ul>
+    <p>По умолчанию (<code>--wait=true</code>) kubectl ждёт, пока объекты действительно исчезнут, — поэтому удаление пода может занять полминуты.</p>
+  </section>
+
+  <section id="flags">
+    <h2>Флаги</h2>
+    <div class="table-wrap"><table class="data flags">
+      <thead><tr><th>Флаг</th><th>Что делает</th></tr></thead>
+      <tbody>
+        <tr><td><code>-f</code>, <code>--filename</code>; <code>-k</code>; <code>-R</code></td><td>Удалить объекты из файла, каталога, Kustomize.</td></tr>
+        <tr><td><code>-l</code>, <code>--selector</code></td><td>По меткам.</td></tr>
+        <tr><td><code>--field-selector</code></td><td>По полям: <code>--field-selector=status.phase=Failed</code>.</td></tr>
+        <tr><td><code>--all</code></td><td>Все объекты типа в namespace.</td></tr>
+        <tr><td><code>-A</code>, <code>--all-namespaces</code></td><td>Вместе с <code>-l</code> или <code>--all</code> — во всех namespace.</td></tr>
+        <tr><td><code>--grace-period</code></td><td>Секунды на корректное завершение; <code>0</code> — только вместе с <code>--force</code>.</td></tr>
+        <tr><td><code>--now</code></td><td>То же, что <code>--grace-period=1</code>.</td></tr>
+        <tr><td><code>--force</code></td><td>С <code>--grace-period=0</code>: убрать объект из API сразу, не дожидаясь kubelet.</td></tr>
+        <tr><td><code>--cascade</code></td><td><code>background</code>, <code>foreground</code> или <code>orphan</code>.</td></tr>
+        <tr><td><code>--wait</code></td><td>Ждать исчезновения объектов (по умолчанию <code>true</code>, ждёт и finalizers).</td></tr>
+        <tr><td><code>--timeout</code></td><td>Сколько ждать; <code>0</code> — вычислить по размеру объекта.</td></tr>
+        <tr><td><code>--ignore-not-found</code></td><td>Не считать ошибкой отсутствие объекта.</td></tr>
+        <tr><td><code>-i</code>, <code>--interactive</code></td><td>Спросить подтверждение перед удалением.</td></tr>
+        <tr><td><code>--dry-run</code></td><td><code>server</code> — проверить права и допуск, ничего не удаляя.</td></tr>
+        <tr><td><code>--raw</code></td><td>Сырой DELETE по пути API.</td></tr>
+      </tbody>
+    </table></div>
+  </section>
+
+  <section id="examples">
+    <h2>Примеры</h2>
+    <p>Период ожидания на деле. <code>sleep</code> в busybox — процесс с PID 1 и без обработчика <code>SIGTERM</code>, сигнал он игнорирует, поэтому kubelet ждёт все 30 секунд и убивает его <code>SIGKILL</code>. С <code>--now</code> — секунда ожидания и около трёх секунд всего:</p>
+    <pre class="console"><code>$ time kubectl delete pod sl
+pod "sl" deleted from default namespace
+
+real	0m31.192s
+user	0m0.054s
+sys	0m0.021s
+$ time kubectl delete pod sl2 --now
+pod "sl2" deleted from default namespace
+
+real	0m2.996s
+user	0m0.060s
+sys	0m0.018s</code></pre>
+    <p>По меткам и с проверкой существования:</p>
+    <pre class="console"><code>$ kubectl delete pods -l tmp=yes --now
+pod "p1" deleted from default namespace
+pod "p2" deleted from default namespace
+$ kubectl delete pod web-nope
+Error from server (NotFound): pods "web-nope" not found
+$ kubectl delete pod web-nope --ignore-not-found</code></pre>
+    <p><code>--cascade=orphan</code>: Deployment удалён, а его ReplicaSet и поды продолжают работать без владельца. Удалить их — отдельной командой:</p>
+    <pre class="console"><code>$ kubectl delete deploy web --cascade=orphan
+deployment.apps "web" deleted from default namespace
+$ kubectl get rs,pods -l app=web
+NAME                             DESIRED   CURRENT   READY   AGE
+replicaset.apps/web-69c6f74b8b   4         4         4       2m12s
+
+NAME                       READY   STATUS    RESTARTS   AGE
+pod/web-69c6f74b8b-drd6c   1/1     Running   0          51s
+pod/web-69c6f74b8b-mldw4   1/1     Running   0          2m12s
+pod/web-69c6f74b8b-plb2d   1/1     Running   0          2m12s
+pod/web-69c6f74b8b-rhxpw   1/1     Running   0          2m12s
+$ kubectl delete rs -l app=web
+replicaset.apps "web-69c6f74b8b" deleted from default namespace</code></pre>
+    <p>Finalizer держит объект: удаление принято (есть <code>deletionTimestamp</code>), но объект остаётся, пока finalizer не снят:</p>
+    <pre class="console"><code>$ kubectl delete cm fin --wait=false
+configmap "fin" deleted from default namespace
+$ kubectl get cm fin -o jsonpath='{.metadata.deletionTimestamp} {.metadata.finalizers}'; echo
+2026-12-12T09:57:34Z ["example.com/keep"]
+$ kubectl patch cm fin --type=json -p '[{"op":"remove","path":"/metadata/finalizers"}]'
+configmap/fin patched
+$ kubectl get cm fin
+Error from server (NotFound): configmaps "fin" not found</code></pre>
+    <p>Проверка без удаления и немедленное удаление пода:</p>
+    <pre class="console"><code>$ kubectl delete ns dev --dry-run=server
+namespace "dev" deleted (server dry run)
+$ kubectl delete pod db --force --grace-period=0
+Warning: Immediate deletion does not wait for confirmation that the running resource has been terminated. The resource may continue to run on the cluster indefinitely.
+pod "db" force deleted from default namespace</code></pre>
+  </section>
+
+  <section id="pitfalls">
+    <h2>Частые ошибки</h2>
+    <div class="env danger" data-label="--force --grace-period=0"><p>Принудительное удаление убирает под из API, не дожидаясь kubelet: контейнер может продолжать работать на узле. Для StatefulSet это опасно — новый под с тем же именем и тем же томом может запуститься, пока старый ещё пишет. Применяйте, когда узел недоступен или под завис в <code>Terminating</code>, и понимайте последствия.</p></div>
+    <div class="env danger" data-label="Широкие удаления"><p><code>kubectl delete pods --all -A</code>, <code>kubectl delete ns …</code> и <code>delete</code> с опечаткой в <code>-l</code> необратимы. Сначала посмотрите, что попадёт под удаление: тот же запрос с <code>get</code> или <code>--dry-run=server</code>, или удаляйте с <code>-i</code>.</p></div>
+    <div class="env warn" data-label="Под из Deployment возвращается"><p>Удалённый под Deployment, ReplicaSet, DaemonSet или StatefulSet контроллер тут же создаст заново — так и задумано. Чтобы убрать поды, удаляйте или масштабируйте владельца.</p></div>
+    <div class="env warn" data-label="Namespace в Terminating"><p>Namespace удаляется вместе со всем содержимым и висит в <code>Terminating</code>, пока не удалены все объекты внутри. Причина почти всегда — finalizer какого-то объекта или недоступный APIService: смотрите <code>kubectl get ns имя -o yaml</code> (<code>status.conditions</code>).</p></div>
+  </section>
+
+  <section id="exam">
+    <h2>На экзамене</h2>
+    <div class="env tip"><p>30 секунд ожидания на каждое удаление пода — заметная потеря времени. Переменная <code>export now="--force --grace-period=0"</code> и <code>k delete pod web $now</code> экономят их там, где пересоздаёте свой же под (<code>replace --force</code> делает то же самое).</p></div>
+  </section>

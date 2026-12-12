@@ -1,0 +1,175 @@
+<!doctype html>
+<!-- Страницу собирает tools/kubectl.mjs из tools/kubectl/ — не правьте её руками. -->
+<html lang="ru" data-kubectl="index">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Команды kubectl: справочник — DevOps по косточкам</title>
+  <meta name="description" content="Все команды и подкоманды kubectl v1.37.4 — по статье на каждую: синтаксис, флаги, примеры с настоящим выводом, частые ошибки. Шпаргалка для CKA.">
+  <link rel="icon" href="../assets/img/favicon.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600&family=STIX+Two+Text:ital,wght@0,400;0,500;1,400&family=JetBrains+Mono:wght@400&display=swap">
+  <link rel="stylesheet" href="../assets/css/site.css">
+  <script src="../assets/js/boot.js" data-root="../" data-page="doc"></script>
+  <script type="application/json" id="dv-doc">{"kicker":"Справочник · kubectl v1.37.4","title":"Команды kubectl","subtitle":"Все команды и подкоманды kubectl — по статье на каждую: зачем, синтаксис, флаги, примеры с настоящим выводом, подводные камни"}</script>
+</head>
+<body>
+<main class="lesson kref">
+  <section class="unnumbered" id="about">
+    <h2>О разделе</h2>
+    <p class="lead">kubectl — клиент командной строки Kubernetes: каждая его команда — это один или несколько запросов к API-серверу кластера. Здесь собраны все команды kubectl v1.37.4 — 44 команды и 65 подкоманд, — и о каждой команде написана статья.</p>
+    <div class="cert-stats">
+      <div><b>45</b><span>статей: шпаргалка и по одной на команду</span></div>
+      <div><b>44</b><span>команды в 9 группах, как в <code>kubectl --help</code></span></div>
+      <div><b>65</b><span>подкоманд — разобраны внутри статей</span></div>
+      <div><b>33</b><span>глобальных флага — в статье <a href="options/index.html">kubectl options</a></span></div>
+    </div>
+    <p>Как устроена статья: «Коротко» (что делает команда, её описание в справке kubectl, синтаксис и ссылка на официальную справку kubernetes.io), затем как команда работает, главные флаги, примеры, частые ошибки и советы для экзаменов CKA и CKS. Состав команд, синтаксис и флаги сверены со справкой настоящего kubectl; каждая команда в примерах запускалась, и вывод в терминалах — настоящий: kubectl v1.37.4 и настоящий кластер Kubernetes v1.37.0 (kind v0.33.0: lab-control-plane, lab-worker, lab-worker2; containerd 2.3, CNI kindnet, metrics-server v0.8.0), 12.12.2026. У вас будут другие имена узлов, IP-адреса, суффиксы подов и возраст объектов.</p>
+    <p>Потренироваться можно без своего кластера — в <a href="../lab/index.html">эмуляторе Kubernetes</a>: там те же команды kubectl и задачи по главам <a href="../cka/index.html">CKA</a> и <a href="../cks/index.html">CKS</a>.</p>
+  </section>
+
+  <section id="start">
+    <h2>Начните со шпаргалки</h2>
+    <div class="cards">
+      <a class="card" href="cheatsheet/index.html"><span class="kicker">Статья 1</span><b>Шпаргалка kubectl для CKA</b><p>Топ-25 команд, настройка терминала и команды по каждой теме экзамена CKA на одной странице.</p><span class="go">Открыть шпаргалку →</span></a>
+    </div>
+  </section>
+
+  <section id="g-basic">
+    <h2>Основные: создание объектов</h2>
+    <p>Создать объект одной командой, опубликовать его как Service, запустить под и поменять отдельные поля. <span class="kref-en" lang="en">Basic Commands (Beginner)</span></p>
+    <div class="table-wrap"><table class="data kref-list">
+      <thead><tr><th>Команда</th><th>Что делает</th><th>Подкоманды</th></tr></thead>
+      <tbody>
+          <tr><td><span class="kref-n">2</span><a href="create/index.html"><code>create</code></a></td><td>Создать объект из файла или одной командой</td><td><span class="kref-subs"><a href="create/index.html#sub-clusterrole" title="Create a cluster role."><code>clusterrole</code></a> <a href="create/index.html#sub-clusterrolebinding" title="Create a cluster role binding for a particular cluster role."><code>clusterrolebinding</code></a> <a href="create/index.html#sub-configmap" title="Create a config map based on a file, directory, or specified literal value."><code>configmap</code></a> <a href="create/index.html#sub-cronjob" title="Create a cron job with the specified name."><code>cronjob</code></a> <a href="create/index.html#sub-deployment" title="Create a deployment with the specified name."><code>deployment</code></a> <a href="create/index.html#sub-ingress" title="Create an ingress with the specified name."><code>ingress</code></a> <a href="create/index.html#sub-job" title="Create a job with the specified name."><code>job</code></a> <a href="create/index.html#sub-namespace" title="Create a namespace with the specified name."><code>namespace</code></a> <a href="create/index.html#sub-poddisruptionbudget" title="Create a pod disruption budget with the specified name, selector, and desired minimum available pods."><code>poddisruptionbudget</code></a> <a href="create/index.html#sub-priorityclass" title="Create a priority class with the specified name, value, globalDefault and description."><code>priorityclass</code></a> <a href="create/index.html#sub-quota" title="Create a resource quota with the specified name, hard limits, and optional scopes."><code>quota</code></a> <a href="create/index.html#sub-role" title="Create a role with single rule."><code>role</code></a> <a href="create/index.html#sub-rolebinding" title="Create a role binding for a particular role or cluster role."><code>rolebinding</code></a> <a href="create/index.html#sub-secret" title="Create a secret with specified type."><code>secret</code></a> <a href="create/index.html#sub-secret-docker-registry" title="Create a new secret for use with Docker registries."><code>secret docker-registry</code></a> <a href="create/index.html#sub-secret-generic" title="Create a secret based on a file, directory, or specified literal value."><code>secret generic</code></a> <a href="create/index.html#sub-secret-tls" title="Create a TLS secret from the given public/private key pair."><code>secret tls</code></a> <a href="create/index.html#sub-service" title="Create a service using a specified subcommand."><code>service</code></a> <a href="create/index.html#sub-service-clusterip" title="Create a ClusterIP service with the specified name."><code>service clusterip</code></a> <a href="create/index.html#sub-service-externalname" title="Create an ExternalName service with the specified name."><code>service externalname</code></a> <a href="create/index.html#sub-service-loadbalancer" title="Create a LoadBalancer service with the specified name."><code>service loadbalancer</code></a> <a href="create/index.html#sub-service-nodeport" title="Create a NodePort service with the specified name."><code>service nodeport</code></a> <a href="create/index.html#sub-serviceaccount" title="Create a service account with the specified name."><code>serviceaccount</code></a> <a href="create/index.html#sub-token" title="Request a service account token."><code>token</code></a></span></td></tr>
+          <tr><td><span class="kref-n">3</span><a href="expose/index.html"><code>expose</code></a></td><td>Опубликовать под или Deployment как Service</td><td><span class="kref-none">—</span></td></tr>
+          <tr><td><span class="kref-n">4</span><a href="run/index.html"><code>run</code></a></td><td>Запустить под с образом</td><td><span class="kref-none">—</span></td></tr>
+          <tr><td><span class="kref-n">5</span><a href="set/index.html"><code>set</code></a></td><td>Изменить отдельные поля объекта</td><td><span class="kref-subs"><a href="set/index.html#sub-env" title="Update environment variables on a pod template."><code>env</code></a> <a href="set/index.html#sub-image" title="Update existing container image(s) of resources."><code>image</code></a> <a href="set/index.html#sub-resources" title="Specify compute resource requirements (CPU, memory) for any resource that defines a pod template.  If a pod is successfully scheduled, it is guaranteed the amount of resource requested, but may burst up to its specified limits."><code>resources</code></a> <a href="set/index.html#sub-selector" title="Set the selector on a resource. Note that the new selector will overwrite the old selector if the resource had one prior to the invocation of 'set selector'."><code>selector</code></a> <a href="set/index.html#sub-serviceaccount" title="Update the service account of pod template resources."><code>serviceaccount</code></a> <a href="set/index.html#sub-subject" title="Update the user, group, or service account in a role binding or cluster role binding."><code>subject</code></a></span></td></tr>
+      </tbody>
+    </table></div>
+  </section>
+
+  <section id="g-inter">
+    <h2>Основные: чтение и правка</h2>
+    <p>Посмотреть объекты, узнать поля схемы, поправить и удалить. <span class="kref-en" lang="en">Basic Commands (Intermediate)</span></p>
+    <div class="table-wrap"><table class="data kref-list">
+      <thead><tr><th>Команда</th><th>Что делает</th><th>Подкоманды</th></tr></thead>
+      <tbody>
+          <tr><td><span class="kref-n">6</span><a href="explain/index.html"><code>explain</code></a></td><td>Описание полей ресурса</td><td><span class="kref-none">—</span></td></tr>
+          <tr><td><span class="kref-n">7</span><a href="get/index.html"><code>get</code></a></td><td>Показать объекты</td><td><span class="kref-none">—</span></td></tr>
+          <tr><td><span class="kref-n">8</span><a href="edit/index.html"><code>edit</code></a></td><td>Править объект в редакторе</td><td><span class="kref-none">—</span></td></tr>
+          <tr><td><span class="kref-n">9</span><a href="delete/index.html"><code>delete</code></a></td><td>Удалить объекты</td><td><span class="kref-none">—</span></td></tr>
+      </tbody>
+    </table></div>
+  </section>
+
+  <section id="g-deploy">
+    <h2>Развёртывание</h2>
+    <p>Выкладка, откат и масштабирование рабочих нагрузок. <span class="kref-en" lang="en">Deploy Commands</span></p>
+    <div class="table-wrap"><table class="data kref-list">
+      <thead><tr><th>Команда</th><th>Что делает</th><th>Подкоманды</th></tr></thead>
+      <tbody>
+          <tr><td><span class="kref-n">10</span><a href="rollout/index.html"><code>rollout</code></a></td><td>Управлять выкладкой</td><td><span class="kref-subs"><a href="rollout/index.html#sub-history" title="View previous rollout revisions and configurations."><code>history</code></a> <a href="rollout/index.html#sub-pause" title="Mark the provided resource as paused."><code>pause</code></a> <a href="rollout/index.html#sub-restart" title="Restart a resource."><code>restart</code></a> <a href="rollout/index.html#sub-resume" title="Resume a paused resource."><code>resume</code></a> <a href="rollout/index.html#sub-status" title="Show the status of the rollout."><code>status</code></a> <a href="rollout/index.html#sub-undo" title="Roll back to a previous rollout."><code>undo</code></a></span></td></tr>
+          <tr><td><span class="kref-n">11</span><a href="scale/index.html"><code>scale</code></a></td><td>Изменить число реплик</td><td><span class="kref-none">—</span></td></tr>
+          <tr><td><span class="kref-n">12</span><a href="autoscale/index.html"><code>autoscale</code></a></td><td>Создать HorizontalPodAutoscaler</td><td><span class="kref-none">—</span></td></tr>
+      </tbody>
+    </table></div>
+  </section>
+
+  <section id="g-cluster">
+    <h2>Управление кластером</h2>
+    <p>Узлы, их taints и обслуживание, сертификаты, потребление ресурсов. <span class="kref-en" lang="en">Cluster Management Commands</span></p>
+    <div class="table-wrap"><table class="data kref-list">
+      <thead><tr><th>Команда</th><th>Что делает</th><th>Подкоманды</th></tr></thead>
+      <tbody>
+          <tr><td><span class="kref-n">13</span><a href="certificate/index.html"><code>certificate</code></a></td><td>Одобрить или отклонить CSR</td><td><span class="kref-subs"><a href="certificate/index.html#sub-approve" title="Approve a certificate signing request."><code>approve</code></a> <a href="certificate/index.html#sub-deny" title="Deny a certificate signing request."><code>deny</code></a></span></td></tr>
+          <tr><td><span class="kref-n">14</span><a href="cluster-info/index.html"><code>cluster-info</code></a></td><td>Адреса кластера и дамп состояния</td><td><span class="kref-subs"><a href="cluster-info/index.html#sub-dump" title="Dump cluster information out suitable for debugging and diagnosing cluster problems.  By default, dumps everything to stdout. You can optionally specify a directory with --output-directory.  If you specify a directory, Kubernetes will build a set of files in that directory.  By default, only dumps things in the current namespace and 'kube-system' namespace, but you can switch to a different namespace with the --namespaces flag, or specify --all-namespaces to dump all namespaces."><code>dump</code></a></span></td></tr>
+          <tr><td><span class="kref-n">15</span><a href="top/index.html"><code>top</code></a></td><td>Потребление CPU и памяти</td><td><span class="kref-subs"><a href="top/index.html#sub-node" title="Display resource (CPU/memory) usage of nodes."><code>node</code></a> <a href="top/index.html#sub-pod" title="Display resource (CPU/memory) usage of pods."><code>pod</code></a></span></td></tr>
+          <tr><td><span class="kref-n">16</span><a href="cordon/index.html"><code>cordon</code></a></td><td>Запретить размещение на узле</td><td><span class="kref-none">—</span></td></tr>
+          <tr><td><span class="kref-n">17</span><a href="uncordon/index.html"><code>uncordon</code></a></td><td>Разрешить размещение на узле</td><td><span class="kref-none">—</span></td></tr>
+          <tr><td><span class="kref-n">18</span><a href="drain/index.html"><code>drain</code></a></td><td>Освободить узел перед обслуживанием</td><td><span class="kref-none">—</span></td></tr>
+          <tr><td><span class="kref-n">19</span><a href="taint/index.html"><code>taint</code></a></td><td>Taints узлов</td><td><span class="kref-none">—</span></td></tr>
+      </tbody>
+    </table></div>
+  </section>
+
+  <section id="g-debug">
+    <h2>Диагностика и отладка</h2>
+    <p>События, логи, вход в контейнер, проброс портов, копирование файлов, проверка прав, отладочные контейнеры. <span class="kref-en" lang="en">Troubleshooting and Debugging Commands</span></p>
+    <div class="table-wrap"><table class="data kref-list">
+      <thead><tr><th>Команда</th><th>Что делает</th><th>Подкоманды</th></tr></thead>
+      <tbody>
+          <tr><td><span class="kref-n">20</span><a href="describe/index.html"><code>describe</code></a></td><td>Подробно об объекте и его событиях</td><td><span class="kref-none">—</span></td></tr>
+          <tr><td><span class="kref-n">21</span><a href="logs/index.html"><code>logs</code></a></td><td>Логи контейнера</td><td><span class="kref-none">—</span></td></tr>
+          <tr><td><span class="kref-n">22</span><a href="attach/index.html"><code>attach</code></a></td><td>Подключиться к работающему контейнеру</td><td><span class="kref-none">—</span></td></tr>
+          <tr><td><span class="kref-n">23</span><a href="exec/index.html"><code>exec</code></a></td><td>Выполнить команду в контейнере</td><td><span class="kref-none">—</span></td></tr>
+          <tr><td><span class="kref-n">24</span><a href="port-forward/index.html"><code>port-forward</code></a></td><td>Пробросить порт к поду</td><td><span class="kref-none">—</span></td></tr>
+          <tr><td><span class="kref-n">25</span><a href="proxy/index.html"><code>proxy</code></a></td><td>Прокси к API-серверу</td><td><span class="kref-none">—</span></td></tr>
+          <tr><td><span class="kref-n">26</span><a href="cp/index.html"><code>cp</code></a></td><td>Копировать файлы в контейнер и из него</td><td><span class="kref-none">—</span></td></tr>
+          <tr><td><span class="kref-n">27</span><a href="auth/index.html"><code>auth</code></a></td><td>Проверить права</td><td><span class="kref-subs"><a href="auth/index.html#sub-can-i" title="Check whether an action is allowed."><code>can-i</code></a> <a href="auth/index.html#sub-reconcile" title="Reconciles rules for RBAC role, role binding, cluster role, and cluster role binding objects."><code>reconcile</code></a> <a href="auth/index.html#sub-whoami" title="Experimental: Check who you are and your attributes (groups, extra)."><code>whoami</code></a></span></td></tr>
+          <tr><td><span class="kref-n">28</span><a href="debug/index.html"><code>debug</code></a></td><td>Отладочные контейнеры и копии подов</td><td><span class="kref-none">—</span></td></tr>
+          <tr><td><span class="kref-n">29</span><a href="events/index.html"><code>events</code></a></td><td>События кластера</td><td><span class="kref-none">—</span></td></tr>
+      </tbody>
+    </table></div>
+  </section>
+
+  <section id="g-advanced">
+    <h2>Декларативная работа</h2>
+    <p>Применить манифесты, сравнить с кластером, точечно пропатчить, заменить, дождаться состояния, собрать Kustomize. <span class="kref-en" lang="en">Advanced Commands</span></p>
+    <div class="table-wrap"><table class="data kref-list">
+      <thead><tr><th>Команда</th><th>Что делает</th><th>Подкоманды</th></tr></thead>
+      <tbody>
+          <tr><td><span class="kref-n">30</span><a href="diff/index.html"><code>diff</code></a></td><td>Сравнить манифест с кластером</td><td><span class="kref-none">—</span></td></tr>
+          <tr><td><span class="kref-n">31</span><a href="apply/index.html"><code>apply</code></a></td><td>Декларативно применить манифесты</td><td><span class="kref-subs"><a href="apply/index.html#sub-edit-last-applied" title="Edit the latest last-applied-configuration annotations of resources from the default editor."><code>edit-last-applied</code></a> <a href="apply/index.html#sub-set-last-applied" title="Set the latest last-applied-configuration annotations by setting it to match the contents of a file. This results in the last-applied-configuration being updated as though 'kubectl apply -f&lt;file&gt; ' was run, without updating any other parts of the object."><code>set-last-applied</code></a> <a href="apply/index.html#sub-view-last-applied" title="View the latest last-applied-configuration annotations by type/name or file."><code>view-last-applied</code></a></span></td></tr>
+          <tr><td><span class="kref-n">32</span><a href="patch/index.html"><code>patch</code></a></td><td>Точечно изменить поля</td><td><span class="kref-none">—</span></td></tr>
+          <tr><td><span class="kref-n">33</span><a href="replace/index.html"><code>replace</code></a></td><td>Заменить объект целиком</td><td><span class="kref-none">—</span></td></tr>
+          <tr><td><span class="kref-n">34</span><a href="wait/index.html"><code>wait</code></a></td><td>Дождаться состояния</td><td><span class="kref-none">—</span></td></tr>
+          <tr><td><span class="kref-n">35</span><a href="kustomize/index.html"><code>kustomize</code></a></td><td>Собрать Kustomize</td><td><span class="kref-none">—</span></td></tr>
+      </tbody>
+    </table></div>
+  </section>
+
+  <section id="g-settings">
+    <h2>Метки, аннотации, оболочка</h2>
+    <p>Метки и аннотации объектов, автодополнение в оболочке. <span class="kref-en" lang="en">Settings Commands</span></p>
+    <div class="table-wrap"><table class="data kref-list">
+      <thead><tr><th>Команда</th><th>Что делает</th><th>Подкоманды</th></tr></thead>
+      <tbody>
+          <tr><td><span class="kref-n">36</span><a href="label/index.html"><code>label</code></a></td><td>Метки объектов</td><td><span class="kref-none">—</span></td></tr>
+          <tr><td><span class="kref-n">37</span><a href="annotate/index.html"><code>annotate</code></a></td><td>Аннотации объектов</td><td><span class="kref-none">—</span></td></tr>
+          <tr><td><span class="kref-n">38</span><a href="completion/index.html"><code>completion</code></a></td><td>Автодополнение в оболочке</td><td><span class="kref-none">—</span></td></tr>
+      </tbody>
+    </table></div>
+  </section>
+
+  <section id="g-other">
+    <h2>Прочие: API, конфигурация, плагины</h2>
+    <p>Что умеет API-сервер, kubeconfig и kuberc, плагины, версии. <span class="kref-en" lang="en">Other Commands</span></p>
+    <div class="table-wrap"><table class="data kref-list">
+      <thead><tr><th>Команда</th><th>Что делает</th><th>Подкоманды</th></tr></thead>
+      <tbody>
+          <tr><td><span class="kref-n">39</span><a href="api-resources/index.html"><code>api-resources</code></a></td><td>Типы ресурсов API</td><td><span class="kref-none">—</span></td></tr>
+          <tr><td><span class="kref-n">40</span><a href="api-versions/index.html"><code>api-versions</code></a></td><td>Версии групп API</td><td><span class="kref-none">—</span></td></tr>
+          <tr><td><span class="kref-n">41</span><a href="config/index.html"><code>config</code></a></td><td>Kubeconfig: кластеры, пользователи, контексты</td><td><span class="kref-subs"><a href="config/index.html#sub-current-context" title="Display the current-context."><code>current-context</code></a> <a href="config/index.html#sub-delete-cluster" title="Delete the specified cluster from the kubeconfig."><code>delete-cluster</code></a> <a href="config/index.html#sub-delete-context" title="Delete the specified context from the kubeconfig."><code>delete-context</code></a> <a href="config/index.html#sub-delete-user" title="Delete the specified user from the kubeconfig."><code>delete-user</code></a> <a href="config/index.html#sub-get-clusters" title="Display clusters defined in the kubeconfig."><code>get-clusters</code></a> <a href="config/index.html#sub-get-contexts" title="Display one or many contexts from the kubeconfig file."><code>get-contexts</code></a> <a href="config/index.html#sub-get-users" title="Display users defined in the kubeconfig."><code>get-users</code></a> <a href="config/index.html#sub-rename-context" title="Renames a context from the kubeconfig file."><code>rename-context</code></a> <a href="config/index.html#sub-set" title="Set an individual value in a kubeconfig file."><code>set</code></a> <a href="config/index.html#sub-set-cluster" title="Set a cluster entry in kubeconfig."><code>set-cluster</code></a> <a href="config/index.html#sub-set-context" title="Set a context entry in kubeconfig."><code>set-context</code></a> <a href="config/index.html#sub-set-credentials" title="Set a user entry in kubeconfig."><code>set-credentials</code></a> <a href="config/index.html#sub-unset" title="Unset an individual value in a kubeconfig file."><code>unset</code></a> <a href="config/index.html#sub-use-context" title="Set the current-context in a kubeconfig file."><code>use-context</code></a> <a href="config/index.html#sub-view" title="Display merged kubeconfig settings or a specified kubeconfig file."><code>view</code></a></span></td></tr>
+          <tr><td><span class="kref-n">42</span><a href="kuberc/index.html"><code>kuberc</code></a></td><td>Личные настройки kubectl (kuberc)</td><td><span class="kref-subs"><a href="kuberc/index.html#sub-set" title="Set values in the kuberc configuration file."><code>set</code></a> <a href="kuberc/index.html#sub-view" title="Display the contents of the kuberc file in the specified output format."><code>view</code></a></span></td></tr>
+          <tr><td><span class="kref-n">43</span><a href="plugin/index.html"><code>plugin</code></a></td><td>Плагины kubectl</td><td><span class="kref-subs"><a href="plugin/index.html#sub-list" title="List all available plugin files on a user's PATH. To see plugins binary names without the full path use --name-only flag."><code>list</code></a></span></td></tr>
+          <tr><td><span class="kref-n">44</span><a href="version/index.html"><code>version</code></a></td><td>Версии клиента и сервера</td><td><span class="kref-none">—</span></td></tr>
+      </tbody>
+    </table></div>
+    <p class="kref-note">Группы <code>kubectl alpha</code> в справке нет: в kubectl v1.37.4 она пуста («»). Новые возможности появляются как флаги существующих команд или как отдельные команды в статусе beta — например, <a href="kuberc/index.html"><code>kuberc</code></a>.</p>
+  </section>
+
+  <section id="g-options">
+    <h2>Глобальные флаги</h2>
+    <p>Флаги, которые принимает любая команда kubectl. <span class="kref-en" lang="en">kubectl options</span></p>
+    <div class="table-wrap"><table class="data kref-list">
+      <thead><tr><th>Команда</th><th>Что делает</th><th>Подкоманды</th></tr></thead>
+      <tbody>
+          <tr><td><span class="kref-n">45</span><a href="options/index.html"><code>options</code></a></td><td>Глобальные флаги</td><td><span class="kref-none">—</span></td></tr>
+      </tbody>
+    </table></div>
+  </section>
+</main>
+</body>
+</html>

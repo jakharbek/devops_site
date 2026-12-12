@@ -1,0 +1,172 @@
+<!doctype html>
+<!-- Страницу собирает tools/kubectl.mjs из tools/kubectl/ — не правьте её руками. -->
+<html lang="ru" data-kubectl="taint">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>kubectl taint · Команды kubectl — DevOps по косточкам</title>
+  <meta name="description" content="kubectl taint: Добавить, изменить и снять taint; эффекты NoSchedule, PreferNoSchedule, NoExecute и tolerations. Синтаксис, флаги, примеры с настоящим выводом, частые ошибки.">
+  <link rel="icon" href="../../assets/img/favicon.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600&family=STIX+Two+Text:ital,wght@0,400;0,500;1,400&family=JetBrains+Mono:wght@400&display=swap">
+  <link rel="stylesheet" href="../../assets/css/site.css">
+  <script src="../../assets/js/boot.js" data-root="../../" data-page="doc"></script>
+  <script type="application/json" id="dv-doc">{"up":{"href":"kubectl/index.html","text":"Команды kubectl"},"kicker":"Статья 19 из 45 · Управление кластером","title":"kubectl taint","subtitle":"Добавить, изменить и снять taint; эффекты NoSchedule, PreferNoSchedule, NoExecute и tolerations","nav":{"prev":{"href":"kubectl/drain/index.html","n":"18","title":"kubectl drain"},"next":{"href":"kubectl/describe/index.html","n":"20","title":"kubectl describe"},"label":"Соседние статьи"}}</script>
+</head>
+<body>
+<main class="lesson kref">
+  <section class="unnumbered" id="about">
+    <h2>Коротко</h2>
+    <div class="table-wrap"><table class="data kref-facts">
+      <tbody>
+        <tr><td>Что делает</td><td>Taints узлов</td></tr>
+        <tr><td>В справке kubectl</td><td><span lang="en">Update the taints on one or more nodes.</span></td></tr>
+        <tr><td>Группа</td><td><a href="../index.html#g-cluster">Управление кластером</a> <span class="kref-en" lang="en">Cluster Management Commands</span></td></tr>
+        <tr><td>Официальная справка</td><td><a href="https://kubernetes.io/docs/reference/kubectl/generated/kubectl_taint/">kubernetes.io › kubectl taint</a></td></tr>
+        <tr><td>Проверено</td><td>kubectl v1.37.4 и настоящий кластер Kubernetes v1.37.0 (kind v0.33.0: lab-control-plane, lab-worker, lab-worker2; containerd 2.3, CNI kindnet, metrics-server v0.8.0), 12.12.2026</td></tr>
+      </tbody>
+    </table></div>
+    <pre data-title="Синтаксис"><code class="language-plaintext">kubectl taint NODE NAME KEY_1=VAL_1:TAINT_EFFECT_1 ... KEY_N=VAL_N:TAINT_EFFECT_N [options]</code></pre>
+  </section>
+
+<section id="why">
+    <h2>Зачем</h2>
+    <p class="lead"><code>kubectl taint</code> ставит на узел «запрет» (taint): поды, у которых нет соответствующего допуска (toleration), туда не планируются или даже выселяются. Так выделяют узлы под особые задачи (GPU, базы данных), закрывают узел управления и выводят узел на обслуживание.</p>
+  </section>
+
+  <section id="how">
+    <h2>Как работает</h2>
+    <p>Taint — тройка <code>ключ=значение:эффект</code> в <code>spec.taints</code> узла; значение необязательно. Эффекты:</p>
+    <div class="table-wrap"><table class="data">
+      <thead><tr><th>Эффект</th><th>Новые поды без допуска</th><th>Работающие поды без допуска</th></tr></thead>
+      <tbody>
+        <tr><td><code>NoSchedule</code></td><td>не планируются</td><td>остаются</td></tr>
+        <tr><td><code>PreferNoSchedule</code></td><td>планировщик старается избегать узла</td><td>остаются</td></tr>
+        <tr><td><code>NoExecute</code></td><td>не планируются</td><td>выселяются (сразу или через <code>tolerationSeconds</code> из допуска)</td></tr>
+      </tbody>
+    </table></div>
+    <p>Допуск в поде (<code>spec.tolerations</code>) разрешает узел, но не притягивает к нему: чтобы под шёл <em>именно</em> на выделенный узел, нужен ещё <code>nodeSelector</code> или node affinity. Синтаксис команды: добавить — <code>ключ=значение:эффект</code>, удалить — тот же taint с минусом в конце (<code>ключ:эффект-</code>) или все taints с ключом (<code>ключ-</code>).</p>
+  </section>
+
+  <section id="flags">
+    <h2>Флаги</h2>
+    <div class="table-wrap"><table class="data flags">
+      <thead><tr><th>Флаг</th><th>Что делает</th></tr></thead>
+      <tbody>
+        <tr><td><code>--overwrite</code></td><td>Заменить значение taint с тем же ключом и эффектом.</td></tr>
+        <tr><td><code>-l</code>, <code>--selector</code></td><td>Узлы по меткам.</td></tr>
+        <tr><td><code>--all</code></td><td>Все узлы кластера.</td></tr>
+        <tr><td><code>--dry-run</code>, <code>-o</code></td><td>Показать результат, не меняя.</td></tr>
+        <tr><td><code>--field-manager</code></td><td>Имя менеджера полей (по умолчанию <code>kubectl-taint</code>).</td></tr>
+        <tr><td><code>--validate</code></td><td>Проверка схемы на сервере: <code>strict</code> (по умолчанию), <code>warn</code>, <code>ignore</code>.</td></tr>
+      </tbody>
+    </table></div>
+  </section>
+
+  <section id="examples">
+    <h2>Примеры</h2>
+    <p>Выделить <code>lab-worker2</code> под задачи с GPU. Повторно с другим значением — только с <code>--overwrite</code>:</p>
+    <pre class="console"><code>$ kubectl taint nodes lab-worker2 gpu=true:NoSchedule
+node/lab-worker2 tainted
+$ kubectl describe node lab-worker2 | grep -A1 Taints
+Taints:             gpu=true:NoSchedule
+Unschedulable:      false
+$ kubectl taint nodes lab-worker2 gpu=false:NoSchedule
+error: node lab-worker2 already has gpu taint(s) with same effect(s) and --overwrite is false
+$ kubectl taint nodes lab-worker2 gpu=false:NoSchedule --overwrite
+node/lab-worker2 modified</code></pre>
+    <p>Под с допуском (и <code>nodeSelector</code> на этот узел) запускается, обычный — нет:</p>
+    <pre data-title="tol.yaml"><code class="language-yaml">apiVersion: v1
+kind: Pod
+metadata:
+  name: gpu-job
+spec:
+  tolerations:
+  - key: gpu
+    operator: Equal
+    value: "true"
+    effect: NoSchedule
+  nodeSelector:
+    kubernetes.io/hostname: lab-worker2
+  containers:
+  - name: app
+    image: busybox:1.37
+    command: ["sleep", "1d"]</code></pre>
+    <pre class="console"><code>$ kubectl taint nodes lab-worker2 gpu=true:NoSchedule --overwrite
+node/lab-worker2 modified
+$ kubectl run plain --image=busybox:1.37 --overrides='{"spec":{"nodeSelector":{"kubernetes.io/hostname":"lab-worker2"}}}' -- sleep 1d
+pod/plain created
+$ kubectl apply -f tol.yaml
+pod/gpu-job created
+$ sleep 5; kubectl get pods plain gpu-job -o wide
+NAME      READY   STATUS    RESTARTS   AGE   IP            NODE          NOMINATED NODE   READINESS GATES
+plain     0/1     Pending   0          5s    &lt;none&gt;        &lt;none&gt;        &lt;none&gt;           &lt;none&gt;
+gpu-job   1/1     Running   0          5s    10.244.2.37   lab-worker2   &lt;none&gt;           &lt;none&gt;
+$ kubectl describe pod plain | tail -3
+  Type     Reason            Age   From               Message
+  ----     ------            ----  ----               -------
+  Warning  FailedScheduling  5s    default-scheduler  0/3 nodes are available: 1 node(s) didn't match Pod's node affinity/selector, 2 node(s) had untolerated taint(s). preemption: 0/3 nodes are available: 3 Preemption is not helpful for scheduling.</code></pre>
+    <p>Taints всех узлов одной таблицей и удаление:</p>
+    <pre class="console"><code>$ kubectl get nodes -o custom-columns=NAME:.metadata.name,TAINTS:.spec.taints[*].key
+NAME                TAINTS
+lab-control-plane   node-role.kubernetes.io/control-plane
+lab-worker          &lt;none&gt;
+lab-worker2         gpu
+$ kubectl taint nodes lab-worker2 gpu:NoSchedule-
+node/lab-worker2 untainted
+$ kubectl taint nodes lab-worker2 gpu-
+error: taint "gpu" not found</code></pre>
+    <p><code>NoExecute</code> выселяет работающие поды: через несколько секунд поды <code>web</code> переехали с <code>lab-worker</code>:</p>
+    <pre class="console"><code>$ kubectl get pods -o wide --no-headers | awk '{print $1, $7}'
+db-65cc7bdb49-zrczt lab-worker2
+web-5f4f444c77-62vbs lab-worker
+web-5f4f444c77-qpzkw lab-worker2
+web-5f4f444c77-x7qhb lab-worker
+web-5f4f444c77-zgs84 lab-worker2
+$ kubectl taint nodes lab-worker maintenance=now:NoExecute
+node/lab-worker tainted
+$ sleep 8; kubectl get pods -o wide --no-headers | awk '{print $1, $7}'
+db-65cc7bdb49-zrczt lab-worker2
+web-5f4f444c77-6g5vt lab-worker2
+web-5f4f444c77-kwj7p lab-worker2
+web-5f4f444c77-qpzkw lab-worker2
+web-5f4f444c77-zgs84 lab-worker2
+$ kubectl taint nodes lab-worker maintenance-
+node/lab-worker untainted</code></pre>
+    <p>Несколько taints за раз и опечатка в эффекте:</p>
+    <pre class="console"><code>$ kubectl taint nodes lab-worker dedicated=ops:NoSchedule dedicated=ops:PreferNoSchedule
+node/lab-worker tainted
+$ kubectl taint nodes lab-worker dedicated-
+node/lab-worker untainted
+$ kubectl taint nodes lab-worker2 gpu=true:NoSchedulee
+error: invalid taint effect: NoSchedulee, unsupported taint effect
+See 'kubectl taint -h' for help and examples</code></pre>
+  </section>
+
+  <section id="pitfalls">
+    <h2>Частые ошибки</h2>
+    <div class="env danger" data-label="NoExecute не смотрит на PodDisruptionBudget"><p>Выселение по taint — это удаление подов, а не Eviction API: бюджет PDB не защищает. В примере выше у <code>web</code> был PDB <code>minAvailable: 3</code>, но оба пода ушли с узла, хотя бюджет при четырёх репликах разрешал потерять только один. Для бережного освобождения узла используйте <a href="../drain/index.html"><code>drain</code></a>.</p></div>
+    <div class="env warn" data-label="Допуск не значит «только туда»"><p>Под с toleration может попасть на любой узел без taint. Выделенный узел = taint на узле + toleration в поде + <code>nodeSelector</code> или affinity.</p></div>
+    <div class="env note" data-label="Пустое значение в допуске"><p>Для taint без значения (<code>gpu:NoSchedule</code>) допуск пишется с <code>operator: Exists</code>. С <code>Equal</code> сравнение идёт со значением, и пустое не совпадёт с <code>"true"</code>.</p></div>
+    <div class="env note" data-label="Встроенные допуски"><p>Каждый под по умолчанию получает допуски к <code>node.kubernetes.io/not-ready</code> и <code>unreachable</code> с <code>NoExecute</code> и <code>tolerationSeconds: 300</code> — поэтому при падении узла поды переезжают примерно через 5 минут.</p></div>
+  </section>
+
+  <section id="exam">
+    <h2>На экзамене</h2>
+    <div class="env tip"><p>Запомните три формы: поставить <code>k taint node узел key=value:NoSchedule</code>, снять <code>k taint node узел key:NoSchedule-</code>, посмотреть <code>k describe node узел | grep Taints</code>. Поле toleration в YAML копируйте из документации (поиск «Taints and Tolerations») или из <a href="../explain/index.html"><code>k explain pod.spec.tolerations</code></a>.</p></div>
+  </section>
+
+  <section class="unnumbered" id="related">
+    <h2>Связанные команды</h2>
+    <ul class="kref-rel">
+      <li><a href="../cordon/index.html"><code>kubectl cordon</code></a> — запретить размещение на узле</li>
+      <li><a href="../drain/index.html"><code>kubectl drain</code></a> — освободить узел перед обслуживанием</li>
+      <li><a href="../label/index.html"><code>kubectl label</code></a> — метки объектов</li>
+      <li><a href="../describe/index.html"><code>kubectl describe</code></a> — подробно об объекте и его событиях</li>
+    </ul>
+    <p class="kref-back"><a href="../index.html">Все команды kubectl</a> · <a href="../cheatsheet/index.html">Шпаргалка</a></p>
+  </section>
+</main>
+</body>
+</html>

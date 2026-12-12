@@ -1,0 +1,143 @@
+<!doctype html>
+<!-- Страницу собирает tools/kubectl.mjs из tools/kubectl/ — не правьте её руками. -->
+<html lang="ru" data-kubectl="wait">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>kubectl wait · Команды kubectl — DevOps по косточкам</title>
+  <meta name="description" content="kubectl wait: Условия, удаление, создание и произвольный JSONPath — для скриптов и проверок. Синтаксис, флаги, примеры с настоящим выводом, частые ошибки.">
+  <link rel="icon" href="../../assets/img/favicon.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600&family=STIX+Two+Text:ital,wght@0,400;0,500;1,400&family=JetBrains+Mono:wght@400&display=swap">
+  <link rel="stylesheet" href="../../assets/css/site.css">
+  <script src="../../assets/js/boot.js" data-root="../../" data-page="doc"></script>
+  <script type="application/json" id="dv-doc">{"up":{"href":"kubectl/index.html","text":"Команды kubectl"},"kicker":"Статья 34 из 45 · Декларативная работа","title":"kubectl wait","subtitle":"Условия, удаление, создание и произвольный JSONPath — для скриптов и проверок","nav":{"prev":{"href":"kubectl/replace/index.html","n":"33","title":"kubectl replace"},"next":{"href":"kubectl/kustomize/index.html","n":"35","title":"kubectl kustomize"},"label":"Соседние статьи"}}</script>
+</head>
+<body>
+<main class="lesson kref">
+  <section class="unnumbered" id="about">
+    <h2>Коротко</h2>
+    <div class="table-wrap"><table class="data kref-facts">
+      <tbody>
+        <tr><td>Что делает</td><td>Дождаться состояния</td></tr>
+        <tr><td>В справке kubectl</td><td><span lang="en">Wait for a specific condition on one or many resources.</span></td></tr>
+        <tr><td>Группа</td><td><a href="../index.html#g-advanced">Декларативная работа</a> <span class="kref-en" lang="en">Advanced Commands</span></td></tr>
+        <tr><td>Официальная справка</td><td><a href="https://kubernetes.io/docs/reference/kubectl/generated/kubectl_wait/">kubernetes.io › kubectl wait</a></td></tr>
+        <tr><td>Проверено</td><td>kubectl v1.37.4 и настоящий кластер Kubernetes v1.37.0 (kind v0.33.0: lab-control-plane, lab-worker, lab-worker2; containerd 2.3, CNI kindnet, metrics-server v0.8.0), 12.12.2026</td></tr>
+      </tbody>
+    </table></div>
+    <pre data-title="Синтаксис"><code class="language-plaintext">kubectl wait ([-f FILENAME] | resource.group/resource.name | resource.group [(-l label | --all)]) [--for=create|--for=delete|--for condition=available|--for=jsonpath='{}'[=value]] [options]</code></pre>
+  </section>
+
+<section id="why">
+    <h2>Зачем</h2>
+    <p class="lead"><code>kubectl wait</code> блокирует выполнение, пока объекты не придут в нужное состояние: под готов, Job завершилась, объект создан или удалён. Без него скрипты и CI пишут циклы с <code>sleep</code>; с ним — одна строка с понятным таймаутом и кодом выхода.</p>
+  </section>
+
+  <section id="how">
+    <h2>Как работает</h2>
+    <p>kubectl подписывается на изменения объектов (watch) и проверяет условие для каждого:</p>
+    <div class="table-wrap"><table class="data">
+      <thead><tr><th>Условие</th><th>Что проверяется</th></tr></thead>
+      <tbody>
+        <tr><td><code>--for=condition=Ready</code></td><td>В <code>status.conditions</code> есть условие с этим типом и статусом <code>True</code> (или указанным: <code>condition=Ready=false</code>).</td></tr>
+        <tr><td><code>--for=jsonpath='{…}'=значение</code></td><td>Поле по JSONPath равно значению; без значения — поле просто появилось.</td></tr>
+        <tr><td><code>--for=create</code></td><td>Объект появился.</td></tr>
+        <tr><td><code>--for=delete</code></td><td>Объект исчез (с учётом финализаторов).</td></tr>
+      </tbody>
+    </table></div>
+    <p>Флагов <code>--for</code> может быть несколько — они проверяются по очереди и должны выполниться все (<code>create</code> — всегда первым). <code>--timeout</code> (по умолчанию 30 секунд) — общее время на <em>все</em> объекты. Условие выполнено — код выхода 0, таймаут — 1.</p>
+  </section>
+
+  <section id="flags">
+    <h2>Флаги</h2>
+    <div class="table-wrap"><table class="data flags">
+      <thead><tr><th>Флаг</th><th>Что делает</th></tr></thead>
+      <tbody>
+        <tr><td><code>--for</code></td><td>Условие: <code>create</code>, <code>delete</code>, <code>condition=…[=…]</code>, <code>jsonpath='{…}'[=…]</code>.</td></tr>
+        <tr><td><code>--timeout</code></td><td>Общее время ожидания (по умолчанию 30 с; 0 — проверить один раз; отрицательное — неделя).</td></tr>
+        <tr><td><code>-l</code>, <code>--selector</code></td><td>Объекты по меткам.</td></tr>
+        <tr><td><code>--all</code></td><td>Все объекты типа в namespace.</td></tr>
+        <tr><td><code>-A</code>, <code>--all-namespaces</code></td><td>Во всех namespace.</td></tr>
+        <tr><td><code>--field-selector</code></td><td>Объекты по полям.</td></tr>
+        <tr><td><code>-f</code>, <code>-R</code></td><td>Объекты из манифестов.</td></tr>
+        <tr><td><code>--local</code></td><td>Не обращаться к серверу (проверить файл).</td></tr>
+        <tr><td><code>-o</code>, <code>--output</code></td><td>Печатать объекты при выполнении условия.</td></tr>
+      </tbody>
+    </table></div>
+  </section>
+
+  <section id="examples">
+    <h2>Примеры</h2>
+    <p>Готовность пода и доступность Deployment:</p>
+    <pre class="console"><code>$ kubectl wait --for=condition=Ready pod/solo --timeout=60s
+pod/solo condition met
+$ kubectl wait --for=condition=Available deploy/web
+deployment.apps/web condition met</code></pre>
+    <p>Дождаться завершения Job — например, миграции перед выкладкой:</p>
+    <pre class="console"><code>$ kubectl create job pi --image=busybox:1.37 -- sh -c 'sleep 5; echo done'
+job.batch/pi created
+$ kubectl wait --for=condition=Complete job/pi --timeout=60s
+job.batch/pi condition met</code></pre>
+    <p>По полю через JSONPath, по меткам:</p>
+    <pre class="console"><code>$ kubectl wait --for=jsonpath='{.status.phase}'=Running pod -l app=web
+pod/web-69c6f74b8b-6d7pt condition met
+pod/web-69c6f74b8b-ldcfp condition met
+$ kubectl wait --for=jsonpath='{.spec.replicas}'=2 deploy/web
+deployment.apps/web condition met</code></pre>
+    <p>Появления и исчезновения объекта:</p>
+    <pre class="console"><code>$ (sleep 3; kubectl create secret generic later --from-literal=a=1 &gt;/dev/null) &amp; kubectl wait --for=create secret/later --timeout=30s
+secret/later condition met
+$ kubectl delete pod solo --wait=false; kubectl wait --for=delete pod/solo --timeout=60s
+pod "solo" deleted from default namespace
+pod/solo condition met</code></pre>
+    <p>Под не стартует (нет образа) — таймаут и код 1. Обратное условие выполняется сразу:</p>
+    <pre class="console"><code>$ kubectl run never --image=nginx:1.99-nope
+pod/never created
+$ kubectl wait --for=condition=Ready pod/never --timeout=10s; echo "код: $?"
+error: timed out waiting for the condition on pods/never
+код: 1
+$ kubectl wait --for=condition=Ready=false pod/never --timeout=10s
+pod/never condition met</code></pre>
+    <p>Таймаут общий. Здесь первым ждали под <code>never</code> — он съел все 5 секунд, и оставшиеся объекты тоже получили «timed out», хотя поды <code>web</code> готовы, а под Job <code>pi</code> завершён (<code>Completed</code> — это не <code>Ready</code>):</p>
+    <pre class="console"><code>$ kubectl wait --for=condition=Ready pods --all --timeout=5s; echo "код: $?"
+timed out waiting for the condition on pods/never
+timed out waiting for the condition on pods/pi-g5stx
+timed out waiting for the condition on pods/web-69c6f74b8b-6d7pt
+timed out waiting for the condition on pods/web-69c6f74b8b-ldcfp
+код: 1
+$ kubectl wait --for=condition=Ready pod -l app=web --timeout=5s
+pod/web-69c6f74b8b-6d7pt condition met
+pod/web-69c6f74b8b-ldcfp condition met</code></pre>
+    <p>Ошибки: объекта нет (без <code>--for=create</code>) и несколько условий подряд, когда первое не выполнилось:</p>
+    <pre class="console"><code>$ kubectl wait --for=condition=Ready pod/broken-x --timeout=5s
+Error from server (NotFound): pods "broken-x" not found
+$ kubectl wait --for=condition=Ready --for=create pod/never2 --timeout=3s
+error: timed out waiting for the condition</code></pre>
+  </section>
+
+  <section id="pitfalls">
+    <h2>Частые ошибки</h2>
+    <div class="env warn" data-label="Ждать Deployment, а не поды"><p>Поды Deployment меняются при выкладке — <code>wait pod -l …</code> может застать старые, которые сейчас удалятся. Для Deployment надёжнее <code>--for=condition=Available</code> или <a href="../rollout/index.html#sub-status"><code>rollout status</code></a>, который ждёт именно новую ревизию.</p></div>
+    <div class="env warn" data-label="Условия у каждого типа свои"><p>У пода — <code>Ready</code>, <code>ContainersReady</code>, <code>PodScheduled</code>; у Deployment — <code>Available</code>, <code>Progressing</code>; у Job — <code>Complete</code>, <code>Failed</code>; у узла — <code>Ready</code>. Ждать <code>Ready</code> у Deployment бесполезно — такого условия нет, будет таймаут. Список условий — <code>k get … -o jsonpath='{.status.conditions[*].type}'</code>.</p></div>
+    <div class="env note" data-label="Объект ещё не создан"><p>Сразу после <code>apply</code> контроллер может не успеть создать поды — <code>wait pod -l …</code> ответит <code>error: no matching resources found</code>. Ждите сначала родителя или добавьте <code>--for=create</code>.</p></div>
+  </section>
+
+  <section id="exam">
+    <h2>На экзамене</h2>
+    <div class="env tip"><p>После создания объекта, от которого зависит следующий шаг, — <code>k wait --for=condition=Ready pod/x --timeout=60s</code>: так вы не будете проверять под, который ещё запускается. А в CI одной строкой: <code>k apply -f job.yaml &amp;&amp; k wait --for=condition=Complete job/migrate --timeout=5m</code>.</p></div>
+  </section>
+
+  <section class="unnumbered" id="related">
+    <h2>Связанные команды</h2>
+    <ul class="kref-rel">
+      <li><a href="../rollout/index.html"><code>kubectl rollout</code></a> — управлять выкладкой</li>
+      <li><a href="../get/index.html"><code>kubectl get</code></a> — показать объекты</li>
+      <li><a href="../delete/index.html"><code>kubectl delete</code></a> — удалить объекты</li>
+    </ul>
+    <p class="kref-back"><a href="../index.html">Все команды kubectl</a> · <a href="../cheatsheet/index.html">Шпаргалка</a></p>
+  </section>
+</main>
+</body>
+</html>

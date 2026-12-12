@@ -30,6 +30,7 @@
 ├── lessons/lesson_X_Y/index.html             # урок (ru): только содержание; en/lessons/…, uz/lessons/… — переводы
 ├── styleguide/index.html                     # «Образец оформления»: все компоненты (noindex) — и сценарий QA
 ├── cka/index.html, cks/index.html            # книги подготовки к CKA и CKS (пока оглавления, ru) — собирает tools/cert.mjs
+├── kubectl/                                  # справочник «Команды kubectl» (ru): оглавление и статья на каждую команду — собирает tools/kubectl.mjs
 ├── lab/                                      # эмулятор Kubernetes: index.html (ru), lab.js (интерфейс), lab.css, engine/*.js (движок), i18n/en.js и uz.js (словари); en/lab/, uz/lab/ — страницы на других языках
 ├── 404.html                                  # одна страница на три языка (пути от корня)
 ├── assets/
@@ -44,8 +45,8 @@
 │       ├── markdown.js, assistant.js         # ИИ-наставник (DV.md, DV.assistant): на каждой странице, стили — css/assistant.css
 │       └── analytics.js                      # GA4: GA_ID; только на devops.javharbek.uz, без рекламных cookie
 ├── sitemap.xml, robots.txt, site.webmanifest
-├── tools/                                    # new_lesson.mjs, sitemap.mjs, images.mjs, qa.mjs, qa_assistant.mjs, serve.py, cert.mjs + cert/*.mjs
-├── tests/js/                                 # node --test: программа, переводы, ссылки, карта сайта, аналитика, главная, эмулятор (lab.test.js, lab-i18n.test.js, vim.test.js, busyvi.test.js), наставник
+├── tools/                                    # new_lesson.mjs, sitemap.mjs, images.mjs, qa.mjs, qa_assistant.mjs, serve.py, cert.mjs + cert/*.mjs, kubectl.mjs + kubectl/
+├── tests/js/                                 # node --test: программа, переводы, ссылки, карта сайта, аналитика, главная, справочник kubectl (kubectl.test.js), эмулятор (lab.test.js, lab-i18n.test.js, vim.test.js, busyvi.test.js), наставник
 └── .github/workflows/                        # pages.yml — публикация из main; ci.yml — проверка pull request
 ```
 
@@ -234,7 +235,25 @@ makefile…) плюс `dockerfile` и `nginx` (подключает `boot.js`). 
 * **Проверка:** `node --test tests/js/lab.test.js`, затем `node tools/qa.mjs --only lab` (решает задачу через интерфейс,
   проверяет vim, Ctrl+R, пробный экзамен, заказ у подставного ИИ с отбраковкой, проверку ИИ / эмулятором, «Следующий шаг» и его историю).
 
-## 3в. ИИ-наставник (`assistant.js`, `markdown.js`, `css/assistant.css`)
+## 3в. Справочник «Команды kubectl» (`kubectl/`)
+
+* Статья на каждую команду kubectl (44, по группам `kubectl --help`, плюс `kubectl options`); первая статья — шпаргалка
+  для CKA (`cheatsheet`). Подкоманды (65) разобраны внутри статьи своей команды, раздел `h3 id="sub-<путь через ->"`
+  (`create secret generic` → `#sub-secret-generic`).
+* Источники: `tools/kubectl/help.json` — снимок справки настоящего kubectl (состав команд, синтаксис, флаги; обновляет
+  `node tools/kubectl/snapshot.mjs` с нужной версией kubectl в PATH), `tools/kubectl/inventory.mjs` — названия групп,
+  подзаголовки, связанные команды и дата/версии проверки (`CHECKED`), `tools/kubectl/articles/<id>.html` — текст статьи.
+  `node tools/kubectl.mjs` собирает `kubectl/index.html` и `kubectl/<id>/index.html` (шапка «Коротко» с синтаксисом и
+  ссылкой на kubernetes.io, «Связанные команды», переходы «Назад / Дальше» — `meta.nav` в `page.js`). Страницы руками не правьте.
+* Статья: `#why` (lead) → `#how` → `#subcommands` (если есть) → `#flags` (`table.data.flags`, только настоящие флаги) →
+  `#examples` (`pre.console` с настоящим выводом) → `#pitfalls` → `#exam`. Вывод снят на реальном кластере (kind с
+  Kubernetes той же версии, что в `CHECKED`); длинные служебные строки можно сокращать «…» с пометкой в тексте.
+* Тест `kubectl.test.js`: страницы актуальны, статьи на все команды справки, разделы всех подкоманд, обязательные разделы,
+  флаги таблиц есть в справке kubectl, внутренние ссылки и якоря целы, числа в карточках на главных. Новая версия kubectl:
+  снимок справки → тест покажет новые команды, подкоманды и флаги → статьи → `CHECKED` → пересборка.
+* Пока только по-русски (как книги CKA/CKS); в `sitemap.xml` — оглавление и статьи.
+
+## 3г. ИИ-наставник (`assistant.js`, `markdown.js`, `css/assistant.css`)
 
 Выделил текст → «Спросить ИИ» (или `Alt+I`, или кнопка в шапке рядом с темой) → панель чата справа. Перенесён из
 блога javharbek.uz (а туда — из курсов): тот же бэкенд `claude-server` (порт 8137, OpenAI-совместимый
@@ -281,6 +300,7 @@ node --test "tests/js/*.test.js"    # обязательно перед комм
 node tools/qa.mjs                   # браузер: ошибки JS, прокрутка на 390 px, каркас, код, вкладки, тест; обе темы
 node tools/sitemap.mjs              # после публикации или перевода урока (тест сверяет sitemap.xml)
 node tools/cert.mjs                 # после правки tools/cert/*.mjs или задач эмулятора — пересобрать cka/ и cks/
+node tools/kubectl.mjs              # после правки tools/kubectl/ — пересобрать справочник kubectl/
 ```
 
 Чек-лист перед завершением: тесты зелёные; `qa.mjs` без проблем; страница просмотрена глазами в светлой и

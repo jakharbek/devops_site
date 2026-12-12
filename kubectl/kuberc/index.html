@@ -1,0 +1,181 @@
+<!doctype html>
+<!-- Страницу собирает tools/kubectl.mjs из tools/kubectl/ — не правьте её руками. -->
+<html lang="ru" data-kubectl="kuberc">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>kubectl kuberc · Команды kubectl — DevOps по косточкам</title>
+  <meta name="description" content="kubectl kuberc: Файл ~/.kube/kuberc: свои псевдонимы команд и флаги по умолчанию. Синтаксис, флаги, примеры с настоящим выводом, частые ошибки.">
+  <link rel="icon" href="../../assets/img/favicon.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600&family=STIX+Two+Text:ital,wght@0,400;0,500;1,400&family=JetBrains+Mono:wght@400&display=swap">
+  <link rel="stylesheet" href="../../assets/css/site.css">
+  <script src="../../assets/js/boot.js" data-root="../../" data-page="doc"></script>
+  <script type="application/json" id="dv-doc">{"up":{"href":"kubectl/index.html","text":"Команды kubectl"},"kicker":"Статья 42 из 45 · Прочие: API, конфигурация, плагины","title":"kubectl kuberc","subtitle":"Файл ~/.kube/kuberc: свои псевдонимы команд и флаги по умолчанию","nav":{"prev":{"href":"kubectl/config/index.html","n":"41","title":"kubectl config"},"next":{"href":"kubectl/plugin/index.html","n":"43","title":"kubectl plugin"},"label":"Соседние статьи"}}</script>
+</head>
+<body>
+<main class="lesson kref">
+  <section class="unnumbered" id="about">
+    <h2>Коротко</h2>
+    <div class="table-wrap"><table class="data kref-facts">
+      <tbody>
+        <tr><td>Что делает</td><td>Личные настройки kubectl (kuberc)</td></tr>
+        <tr><td>В справке kubectl</td><td><span lang="en">Manage user preferences (kuberc) file.</span></td></tr>
+        <tr><td>Группа</td><td><a href="../index.html#g-other">Прочие: API, конфигурация, плагины</a> <span class="kref-en" lang="en">Other Commands</span></td></tr>
+        <tr><td>Подкоманды</td><td><span class="kref-subs"><a href="#sub-set"><code>set</code></a> <a href="#sub-view"><code>view</code></a></span></td></tr>
+        <tr><td>Официальная справка</td><td><a href="https://kubernetes.io/docs/reference/kubectl/generated/kubectl_kuberc/">kubernetes.io › kubectl kuberc</a></td></tr>
+        <tr><td>Проверено</td><td>kubectl v1.37.4 и настоящий кластер Kubernetes v1.37.0 (kind v0.33.0: lab-control-plane, lab-worker, lab-worker2; containerd 2.3, CNI kindnet, metrics-server v0.8.0), 12.12.2026</td></tr>
+      </tbody>
+    </table></div>
+    <pre data-title="Синтаксис"><code class="language-plaintext">kubectl kuberc SUBCOMMAND [options]</code></pre>
+  </section>
+
+<section id="why">
+    <h2>Зачем</h2>
+    <p class="lead"><code>kubectl kuberc</code> управляет файлом личных настроек kubectl <code>~/.kube/kuberc</code>: значения флагов по умолчанию (например, всегда <code>-o wide</code> у <code>get</code> или подтверждение перед <code>delete</code>), собственные псевдонимы команд и политику для плагинов учётных данных. В отличие от kubeconfig, здесь нет кластеров и паролей — только ваши предпочтения.</p>
+  </section>
+
+  <section id="how">
+    <h2>Как работает</h2>
+    <p>При каждом запуске kubectl читает <code>~/.kube/kuberc</code> (другой путь — флаг <code>--kuberc</code> или переменная <code>KUBERC</code>; отключить — <code>KUBECTL_KUBERC=false</code>). Объект вида <code>Preference</code> (<code>kubectl.config.k8s.io/v1beta1</code>) содержит три раздела:</p>
+    <ul>
+      <li><code>defaults</code> — значения флагов для команд; явный флаг в командной строке важнее;</li>
+      <li><code>aliases</code> — новые команды: имя, базовая команда, аргументы до (<code>prependArgs</code>) и после (<code>appendArgs</code>), флаги;</li>
+      <li><code>credentialPluginPolicy</code> и <code>credentialPluginAllowlist</code> — каким exec-плагинам учётных данных из kubeconfig разрешено запускаться.</li>
+    </ul>
+    <p>Файл можно править руками; подкоманды делают это без ошибок в YAML.</p>
+  </section>
+
+  <section id="subcommands">
+    <h2>Подкоманды</h2>
+    <h3 id="sub-set"><code>kuberc set</code></h3>
+    <p>Добавить или изменить запись: <code>--section defaults|aliases|credentialplugin</code>, команда <code>--command</code> (для подкоманд — в кавычках: <code>"set env"</code>), флаги <code>--option имя=значение</code>. Существующая запись заменяется только с <code>--overwrite</code>.</p>
+    <h3 id="sub-view"><code>kuberc view</code></h3>
+    <p>Показать текущий файл (YAML по умолчанию). Если файла нет, предлагает создать его с рекомендуемыми настройками.</p>
+  </section>
+
+  <section id="flags">
+    <h2>Флаги</h2>
+    <div class="table-wrap"><table class="data flags">
+      <thead><tr><th>Флаг</th><th>Что делает</th></tr></thead>
+      <tbody>
+        <tr><td><code>--section</code></td><td><code>set</code>: раздел — <code>defaults</code>, <code>aliases</code> или <code>credentialplugin</code>.</td></tr>
+        <tr><td><code>--command</code></td><td><code>set</code>: команда kubectl (<code>get</code>, <code>"set env"</code>) — без ресурсов.</td></tr>
+        <tr><td><code>--option</code></td><td><code>set</code>: значение флага <code>имя=значение</code> (можно несколько).</td></tr>
+        <tr><td><code>--name</code></td><td><code>set</code>: имя псевдонима (обязательно для <code>aliases</code>).</td></tr>
+        <tr><td><code>--prependarg</code>, <code>--appendarg</code></td><td><code>set</code>: аргументы псевдонима перед и после введённых.</td></tr>
+        <tr><td><code>--overwrite</code></td><td><code>set</code>: заменить существующую запись.</td></tr>
+        <tr><td><code>--policy</code></td><td><code>set</code>: политика плагинов учётных данных — <code>AllowAll</code>, <code>DenyAll</code>, <code>Allowlist</code>.</td></tr>
+        <tr><td><code>--allowlist-entry</code></td><td><code>set</code>: элемент списка разрешённых, <code>поле=значение</code>.</td></tr>
+        <tr><td><code>-o</code>, <code>--output</code></td><td><code>view</code>: формат (по умолчанию <code>yaml</code>).</td></tr>
+        <tr><td><code>--kuberc</code></td><td>Путь к файлу настроек (глобальный флаг).</td></tr>
+      </tbody>
+    </table></div>
+  </section>
+
+  <section id="examples">
+    <h2>Примеры</h2>
+    <p>Файла ещё нет — <code>view</code> предлагает создать его с рекомендуемыми настройками: apply на стороне сервера и подтверждение перед удалением:</p>
+    <pre class="console"><code>$ echo y | kubectl kuberc view
+kuberc file not found at /root/.kube/kuberc
+Would you like to generate a default kuberc file with recommended options? (y/N): Updated /root/.kube/kuberc
+$ cat ~/.kube/kuberc
+aliases: null
+apiVersion: kubectl.config.k8s.io/v1beta1
+defaults:
+- command: apply
+  options:
+  - default: "true"
+    name: server-side
+- command: delete
+  options:
+  - default: "true"
+    name: interactive
+kind: Preference</code></pre>
+    <p>Свои настройки (в чистом файле): <code>get</code> всегда широкий, <code>delete</code> спрашивает подтверждение, псевдоним <code>getn</code> — узлы в широком виде:</p>
+    <pre class="console"><code>$ kubectl kuberc set --section defaults --command get --option output=wide
+Updated /root/.kube/kuberc
+$ kubectl kuberc set --section defaults --command delete --option interactive=true
+Updated /root/.kube/kuberc
+$ kubectl kuberc set --section aliases --name getn --command get --prependarg nodes --option output=wide
+Updated /root/.kube/kuberc
+$ kubectl kuberc view
+aliases:
+- command: get
+  name: getn
+  options:
+  - default: wide
+    name: output
+  prependArgs:
+  - nodes
+apiVersion: kubectl.config.k8s.io/v1beta1
+defaults:
+- command: get
+  options:
+  - default: wide
+    name: output
+- command: delete
+  options:
+  - default: "true"
+    name: interactive
+kind: Preference</code></pre>
+    <p>Действие настроек: широкий вывод без флага, явный <code>-o</code> важнее, подтверждение удаления, отключение файла переменной:</p>
+    <pre class="console"><code>$ kubectl get pods -n kube-system -l k8s-app=kube-dns
+NAME                       READY   STATUS    RESTARTS   AGE   IP           NODE                NOMINATED NODE   READINESS GATES
+coredns-559f6c778d-5jwvr   1/1     Running   0          56m   10.244.0.3   lab-control-plane   &lt;none&gt;           &lt;none&gt;
+coredns-559f6c778d-pgfpx   1/1     Running   0          56m   10.244.0.2   lab-control-plane   &lt;none&gt;           &lt;none&gt;
+$ kubectl get pods -n kube-system -l k8s-app=kube-dns -o name
+pod/coredns-559f6c778d-5jwvr
+pod/coredns-559f6c778d-pgfpx
+$ echo n | kubectl delete cm temp
+You are about to delete the following 1 resource(s):
+configmap/temp
+Do you want to continue? (y/N): deletion is cancelled
+$ KUBECTL_KUBERC=false kubectl get pods -n kube-system -l k8s-app=kube-dns
+NAME                       READY   STATUS    RESTARTS   AGE
+coredns-559f6c778d-5jwvr   1/1     Running   0          56m
+coredns-559f6c778d-pgfpx   1/1     Running   0          56m</code></pre>
+    <p>Псевдоним:</p>
+    <pre class="console"><code>$ kubectl getn
+NAME                STATUS   ROLES           AGE   VERSION   INTERNAL-IP   EXTERNAL-IP   OS-IMAGE                       KERNEL-VERSION             CONTAINER-RUNTIME
+lab-control-plane   Ready    control-plane   57m   v1.37.0   172.18.0.3    &lt;none&gt;        Debian GNU/Linux 13 (trixie)   6.18.44-fc-v1607 (amd64)   containerd://2.3.4
+lab-worker          Ready    &lt;none&gt;          56m   v1.37.0   172.18.0.2    &lt;none&gt;        Debian GNU/Linux 13 (trixie)   6.18.44-fc-v1607 (amd64)   containerd://2.3.4
+lab-worker2         Ready    &lt;none&gt;          56m   v1.37.0   172.18.0.4    &lt;none&gt;        Debian GNU/Linux 13 (trixie)   6.18.44-fc-v1607 (amd64)   containerd://2.3.4</code></pre>
+    <p>Замена — только с <code>--overwrite</code>; политика плагинов учётных данных; обязательное имя псевдонима:</p>
+    <pre class="console"><code>$ kubectl kuberc set --section defaults --command get --option output=json
+error: defaults for command "get" already exist, use --overwrite to replace
+$ kubectl kuberc set --section defaults --command get --option output=yaml --overwrite
+Updated /root/.kube/kuberc
+$ kubectl kuberc set --section credentialplugin --policy Allowlist --allowlist-entry command=cloud-credential-helper
+Updated /root/.kube/kuberc
+$ kubectl kuberc view -o json | jq -c .credentialPluginAllowlist
+[{"command":"cloud-credential-helper"}]
+$ kubectl kuberc set --section aliases --command get
+error: --name is required when --section=aliases</code></pre>
+  </section>
+
+  <section id="pitfalls">
+    <h2>Частые ошибки</h2>
+    <div class="env warn" data-label="Скрипты и чужие настройки"><p>Значения по умолчанию из kuberc действуют и на скрипты: <code>get</code> с <code>output=yaml</code> по умолчанию сломает разбор таблицы, <code>interactive=true</code> — неинтерактивный <code>delete</code>. В скриптах и CI ставьте <code>KUBECTL_KUBERC=false</code>.</p></div>
+    <div class="env note" data-label="Ответ «n» в kubectl v1.37.4"><p>Если на вопрос <code>kuberc view</code> о создании файла ответить «n», kubectl v1.37.4 завершается аварийно (panic с трассировкой стека). Файл при этом не создаётся, ничего не ломается — это ошибка самой версии kubectl.</p></div>
+    <div class="env note" data-label="Не путать с kubeconfig"><p>kuberc не содержит кластеров и учётных данных и не заменяет <a href="../config/index.html"><code>kubectl config</code></a>. Его удобно хранить в репозитории с личными настройками (dotfiles).</p></div>
+  </section>
+
+  <section id="exam">
+    <h2>На экзамене</h2>
+    <div class="env tip"><p>На экзамене kuberc не нужен, а сюрпризы в поведении команд вредны. Если поведение <code>get</code> или <code>delete</code> кажется странным, проверьте, нет ли файла <code>~/.kube/kuberc</code>.</p></div>
+  </section>
+
+  <section class="unnumbered" id="related">
+    <h2>Связанные команды</h2>
+    <ul class="kref-rel">
+      <li><a href="../config/index.html"><code>kubectl config</code></a> — kubeconfig: кластеры, пользователи, контексты</li>
+      <li><a href="../completion/index.html"><code>kubectl completion</code></a> — автодополнение в оболочке</li>
+      <li><a href="../options/index.html"><code>kubectl options</code></a> — глобальные флаги</li>
+    </ul>
+    <p class="kref-back"><a href="../index.html">Все команды kubectl</a> · <a href="../cheatsheet/index.html">Шпаргалка</a></p>
+  </section>
+</main>
+</body>
+</html>

@@ -1,0 +1,65 @@
+  <section id="why">
+    <h2>Зачем</h2>
+    <p class="lead"><code>kubectl cp</code> копирует файлы и папки между вашей машиной и контейнером: забрать конфигурацию, дамп или отчёт из пода, положить в под тестовый файл.</p>
+  </section>
+
+  <section id="how">
+    <h2>Как работает</h2>
+    <p>Отдельного API для файлов нет: kubectl запускает в контейнере <code>tar</code> через <a href="../exec/index.html"><code>exec</code></a> и передаёт архив через поток. Отсюда главное ограничение — в образе должен быть <code>tar</code>. Путь в поде записывается как <code>под:/путь</code> или <code>namespace/под:/путь</code>; указать ресурс вроде <code>deploy/web</code> нельзя — только имя пода.</p>
+  </section>
+
+  <section id="flags">
+    <h2>Флаги</h2>
+    <div class="table-wrap"><table class="data flags">
+      <thead><tr><th>Флаг</th><th>Что делает</th></tr></thead>
+      <tbody>
+        <tr><td><code>-c</code>, <code>--container</code></td><td>Контейнер в поде.</td></tr>
+        <tr><td><code>--no-preserve</code></td><td>Не сохранять владельца и права файлов при копировании в контейнер.</td></tr>
+        <tr><td><code>--retries</code></td><td>Сколько раз повторить при обрыве из контейнера (по умолчанию 0 — без повторов; отрицательное — бесконечно).</td></tr>
+      </tbody>
+    </table></div>
+  </section>
+
+  <section id="examples">
+    <h2>Примеры</h2>
+    <p>С машины в контейнер и проверка:</p>
+    <pre class="console"><code>$ kubectl cp site.conf app:/tmp/site.conf -c helper
+$ kubectl exec app -c helper -- cat /tmp/site.conf
+server_name demo;</code></pre>
+    <p>Из контейнера на машину. Сообщение tar о ведущем <code>/</code> — норма:</p>
+    <pre class="console"><code>$ kubectl cp app:/etc/hostname ./hostname.txt -c main; cat hostname.txt
+tar: removing leading '/' from member names
+app
+$ kubectl cp web-69c6f74b8b-kgc6r:/etc/nginx/nginx.conf ./nginx.conf; head -3 nginx.conf
+
+user  nginx;
+worker_processes  auto;</code></pre>
+    <p>Папку целиком. Обратите внимание: содержимое <code>/etc/nginx</code> легло прямо в существующую <code>x</code>, а не в <code>x/nginx</code>, как сделал бы <code>cp -r</code>; символические ссылки пропускаются:</p>
+    <pre class="console"><code>$ mkdir x; kubectl cp web-69c6f74b8b-kgc6r:/etc/nginx ./x
+warning: skipping symlink: "x/modules" -&gt; "/usr/lib/nginx/modules" (consider using "kubectl exec -n "" "web-69c6f74b8b-kgc6r" -- tar cf - "/etc/nginx" | tar xf -")
+$ ls x
+conf.d
+fastcgi_params
+mime.types
+nginx.conf
+scgi_params
+uwsgi_params</code></pre>
+    <p>Ресурс вместо пода не работает — kubectl ищет под с именем <code>web</code>:</p>
+    <pre class="console"><code>$ kubectl cp deploy/web:/etc/nginx/nginx.conf ./nginx.conf
+Error from server (NotFound): pods "web" not found</code></pre>
+    <p>Когда <code>tar</code> в образе нет, но есть <code>cat</code>, файл можно забрать через exec (для текстовых и небольших файлов):</p>
+    <pre class="console"><code>$ kubectl exec app -c main -- cat /etc/hostname &gt; hostname.txt; cat hostname.txt
+app</code></pre>
+  </section>
+
+  <section id="pitfalls">
+    <h2>Частые ошибки</h2>
+    <div class="env warn" data-label="Нужен tar"><p>В distroless и scratch-образах tar нет — <code>kubectl cp</code> не сработает. Варианты: <code>exec … cat</code>, временный контейнер <a href="../debug/index.html"><code>kubectl debug</code></a> с общим пространством процессов или общий том.</p></div>
+    <div class="env warn" data-label="Не как cp -r"><p>Первый аргумент — откуда, второй — куда. Папка копируется <em>содержимым</em> в указанный путь, даже если он уже существует, а символические ссылки пропускаются. Проверяйте результат <code>ls</code>; для точной копии со ссылками — <code>k exec под -- tar cf - /путь | tar xf -</code>, как советует сам kubectl.</p></div>
+    <div class="env note" data-label="Файл живёт до перезапуска"><p>Положенный в контейнер файл (не на постоянном томе) исчезнет при перезапуске контейнера.</p></div>
+  </section>
+
+  <section id="exam">
+    <h2>На экзамене</h2>
+    <div class="env tip"><p>Если задание просит «скопировать файл из пода на узел», сначала найдите точное имя пода (<code>k get pod -l …</code>), затем <code>k cp ns/под:/путь /локальный/путь</code>. И проверьте, что файл на нужной машине: на экзамене задачи часто требуют результат на базовом узле.</p></div>
+  </section>

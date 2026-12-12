@@ -1,0 +1,104 @@
+<!doctype html>
+<!-- Страницу собирает tools/kubectl.mjs из tools/kubectl/ — не правьте её руками. -->
+<html lang="ru" data-kubectl="uncordon">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>kubectl uncordon · Команды kubectl — DevOps по косточкам</title>
+  <meta name="description" content="kubectl uncordon: Вернуть узел в работу после обслуживания. Синтаксис, флаги, примеры с настоящим выводом, частые ошибки.">
+  <link rel="icon" href="../../assets/img/favicon.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600&family=STIX+Two+Text:ital,wght@0,400;0,500;1,400&family=JetBrains+Mono:wght@400&display=swap">
+  <link rel="stylesheet" href="../../assets/css/site.css">
+  <script src="../../assets/js/boot.js" data-root="../../" data-page="doc"></script>
+  <script type="application/json" id="dv-doc">{"up":{"href":"kubectl/index.html","text":"Команды kubectl"},"kicker":"Статья 17 из 45 · Управление кластером","title":"kubectl uncordon","subtitle":"Вернуть узел в работу после обслуживания","nav":{"prev":{"href":"kubectl/cordon/index.html","n":"16","title":"kubectl cordon"},"next":{"href":"kubectl/drain/index.html","n":"18","title":"kubectl drain"},"label":"Соседние статьи"}}</script>
+</head>
+<body>
+<main class="lesson kref">
+  <section class="unnumbered" id="about">
+    <h2>Коротко</h2>
+    <div class="table-wrap"><table class="data kref-facts">
+      <tbody>
+        <tr><td>Что делает</td><td>Разрешить размещение на узле</td></tr>
+        <tr><td>В справке kubectl</td><td><span lang="en">Mark node as schedulable.</span></td></tr>
+        <tr><td>Группа</td><td><a href="../index.html#g-cluster">Управление кластером</a> <span class="kref-en" lang="en">Cluster Management Commands</span></td></tr>
+        <tr><td>Официальная справка</td><td><a href="https://kubernetes.io/docs/reference/kubectl/generated/kubectl_uncordon/">kubernetes.io › kubectl uncordon</a></td></tr>
+        <tr><td>Проверено</td><td>kubectl v1.37.4 и настоящий кластер Kubernetes v1.37.0 (kind v0.33.0: lab-control-plane, lab-worker, lab-worker2; containerd 2.3, CNI kindnet, metrics-server v0.8.0), 12.12.2026</td></tr>
+      </tbody>
+    </table></div>
+    <pre data-title="Синтаксис"><code class="language-plaintext">kubectl uncordon NODE [options]</code></pre>
+  </section>
+
+<section id="why">
+    <h2>Зачем</h2>
+    <p class="lead"><code>kubectl uncordon</code> снимает с узла запрет на планирование, поставленный <a href="../cordon/index.html"><code>cordon</code></a> или <a href="../drain/index.html"><code>drain</code></a>. Завершающий шаг обслуживания узла.</p>
+  </section>
+
+  <section id="how">
+    <h2>Как работает</h2>
+    <p>kubectl ставит <code>spec.unschedulable: false</code>, контроллер убирает taint <code>node.kubernetes.io/unschedulable</code>, и планировщик снова может выбирать узел для <em>новых</em> подов. Уже работающие поды Kubernetes сам не переносит: распределение выровняется, когда поды будут пересоздаваться.</p>
+  </section>
+
+  <section id="flags">
+    <h2>Флаги</h2>
+    <div class="table-wrap"><table class="data flags">
+      <thead><tr><th>Флаг</th><th>Что делает</th></tr></thead>
+      <tbody>
+        <tr><td><code>-l</code>, <code>--selector</code></td><td>Все узлы с метками вместо имени.</td></tr>
+        <tr><td><code>--dry-run</code></td><td><code>client</code> или <code>server</code> — показать, не меняя.</td></tr>
+      </tbody>
+    </table></div>
+  </section>
+
+  <section id="examples">
+    <h2>Примеры</h2>
+    <p>После <code>drain</code> все поды переехали на <code>lab-worker2</code>. Узел открыт, но поды остались там же:</p>
+    <pre class="console"><code>$ kubectl uncordon lab-worker
+node/lab-worker uncordoned
+$ kubectl uncordon lab-worker
+node/lab-worker already uncordoned
+$ kubectl get pods -o wide --no-headers | awk '{print $1, $7}'
+db-65cc7bdb49-zrczt lab-worker2
+web-549c74d5d8-2s6fz lab-worker2
+web-549c74d5d8-4tzr4 lab-worker2
+web-549c74d5d8-dmlb8 lab-worker2
+web-549c74d5d8-g74kw lab-worker2</code></pre>
+    <p>Чтобы распределить их заново, пересоздайте поды — например, <a href="../rollout/index.html#sub-restart"><code>rollout restart</code></a>; планировщик учтёт освободившийся узел:</p>
+    <pre class="console"><code>$ kubectl rollout restart deploy web
+deployment.apps/web restarted
+$ sleep 15; kubectl get pods -o wide --no-headers | awk '{print $1, $7}'
+db-65cc7bdb49-zrczt lab-worker2
+web-5f4f444c77-62vbs lab-worker
+web-5f4f444c77-qpzkw lab-worker2
+web-5f4f444c77-x7qhb lab-worker
+web-5f4f444c77-zgs84 lab-worker2</code></pre>
+    <p>Все узлы по метке, сначала пробно:</p>
+    <pre class="console"><code>$ kubectl uncordon -l kubernetes.io/os=linux --dry-run=client
+node/lab-control-plane already uncordoned (dry run)
+node/lab-worker already uncordoned (dry run)
+node/lab-worker2 already uncordoned (dry run)</code></pre>
+  </section>
+
+  <section id="pitfalls">
+    <h2>Частые ошибки</h2>
+    <div class="env note" data-label="Поды не возвращаются сами"><p>Это ожидаемо: Kubernetes не перебалансирует работающие поды. Для этого есть <code>rollout restart</code> или отдельный проект Descheduler.</p></div>
+    <div class="env warn" data-label="uncordon не снимает ваши taints"><p>Команда убирает только запрет планирования. Taint, поставленный вручную через <a href="../taint/index.html"><code>kubectl taint</code></a> (например, <code>NoExecute</code> на время обслуживания), снимается отдельно.</p></div>
+  </section>
+
+  <section id="exam">
+    <h2>На экзамене</h2>
+    <div class="env tip"><p>В задаче обновления кластера (kubeadm upgrade) последний шаг для каждого узла — <code>k uncordon узел</code>. Пропустить его — значит оставить узел закрытым, и проверка задачи не пройдёт.</p></div>
+  </section>
+
+  <section class="unnumbered" id="related">
+    <h2>Связанные команды</h2>
+    <ul class="kref-rel">
+      <li><a href="../cordon/index.html"><code>kubectl cordon</code></a> — запретить размещение на узле</li>
+      <li><a href="../drain/index.html"><code>kubectl drain</code></a> — освободить узел перед обслуживанием</li>
+    </ul>
+    <p class="kref-back"><a href="../index.html">Все команды kubectl</a> · <a href="../cheatsheet/index.html">Шпаргалка</a></p>
+  </section>
+</main>
+</body>
+</html>

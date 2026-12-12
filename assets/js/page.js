@@ -134,11 +134,17 @@
     );
   }
 
+  /**
+   * Заголовок страницы-документа. meta.up = {href, text} — раздел, к которому относится страница
+   * (ссылка в надзаголовке перед meta.kicker), например «Команды kubectl» у статьи справочника.
+   */
   function docHero(meta) {
+    const r = rootPath();
+    const up = meta.up && meta.up.href ? H('a', { href: r + meta.up.href }, meta.up.text) : null;
     return H(
       'section',
       { class: 'lesson-hero wrap-xs' },
-      meta.kicker ? H('span', { class: 'kicker rise' }, meta.kicker) : null,
+      up || meta.kicker ? H('span', { class: 'kicker rise' }, up, up && meta.kicker ? H('i', null, '·') : null, meta.kicker ? H('span', null, meta.kicker) : null) : null,
       H('h1', { class: 'rise' }, meta.title || doc.title),
       meta.subtitle ? H('p', { class: 'dek rise' }, meta.subtitle) : null
     );
@@ -478,6 +484,17 @@
     return [end, nav];
   }
 
+  /**
+   * Соседние страницы документа: meta.nav = {prev: {href, n, title}, next: {…}, label} — пути от корня сайта.
+   * Так связаны статьи справочника «Команды kubectl».
+   */
+  function docNav(nav) {
+    const r = rootPath();
+    const card = (p, dir) =>
+      H('a', { class: dir, href: r + p.href, rel: dir }, H('span', { class: 'kicker' }, dir === 'prev' ? T.prevPage : T.nextPage), H('span', { class: 'big' }, p.n ? H('span', { class: 'n' }, p.n) : null, p.title));
+    return H('nav', { class: 'lesson-nav', 'aria-label': nav.label || T.neighbours }, H('div', { class: 'wrap-m' }, nav.prev ? card(nav.prev, 'prev') : null, nav.next ? card(nav.next, 'next') : null));
+  }
+
   /* --------------------------------- инициализация --------------------------------- */
   /** Разметка содержания, общая для урока и документа. */
   function enhance(main) {
@@ -500,8 +517,8 @@
 
     let lesson = null;
     let top;
+    let meta = {};
     if (mode === 'doc') {
-      let meta = {};
       try {
         meta = JSON.parse((doc.getElementById('dv-doc') || {}).textContent || '{}');
       } catch (e) {
@@ -524,6 +541,7 @@
     top.appendChild(t.mobile);
     doc.body.prepend(skipLink(main), head, readingProgress(main), top);
     if (lesson) layout.after(...lessonEnd(lesson), footer());
+    else if (meta.nav && (meta.nav.prev || meta.nav.next)) layout.after(docNav(meta.nav), footer());
     else layout.after(footer());
     wireHeader(head);
     if (lesson) head.querySelector('.header-lesson').classList.add('on');

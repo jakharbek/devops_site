@@ -1,0 +1,130 @@
+<!doctype html>
+<!-- Страницу собирает tools/kubectl.mjs из tools/kubectl/ — не правьте её руками. -->
+<html lang="ru" data-kubectl="plugin">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>kubectl plugin · Команды kubectl — DevOps по косточкам</title>
+  <meta name="description" content="kubectl plugin: Как устроены плагины kubectl-*, где kubectl их ищет и как написать свой. Синтаксис, флаги, примеры с настоящим выводом, частые ошибки.">
+  <link rel="icon" href="../../assets/img/favicon.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600&family=STIX+Two+Text:ital,wght@0,400;0,500;1,400&family=JetBrains+Mono:wght@400&display=swap">
+  <link rel="stylesheet" href="../../assets/css/site.css">
+  <script src="../../assets/js/boot.js" data-root="../../" data-page="doc"></script>
+  <script type="application/json" id="dv-doc">{"up":{"href":"kubectl/index.html","text":"Команды kubectl"},"kicker":"Статья 43 из 45 · Прочие: API, конфигурация, плагины","title":"kubectl plugin","subtitle":"Как устроены плагины kubectl-*, где kubectl их ищет и как написать свой","nav":{"prev":{"href":"kubectl/kuberc/index.html","n":"42","title":"kubectl kuberc"},"next":{"href":"kubectl/version/index.html","n":"44","title":"kubectl version"},"label":"Соседние статьи"}}</script>
+</head>
+<body>
+<main class="lesson kref">
+  <section class="unnumbered" id="about">
+    <h2>Коротко</h2>
+    <div class="table-wrap"><table class="data kref-facts">
+      <tbody>
+        <tr><td>Что делает</td><td>Плагины kubectl</td></tr>
+        <tr><td>В справке kubectl</td><td><span lang="en">Provides utilities for interacting with plugins.</span></td></tr>
+        <tr><td>Группа</td><td><a href="../index.html#g-other">Прочие: API, конфигурация, плагины</a> <span class="kref-en" lang="en">Other Commands</span></td></tr>
+        <tr><td>Подкоманды</td><td><span class="kref-subs"><a href="#sub-list"><code>list</code></a></span></td></tr>
+        <tr><td>Официальная справка</td><td><a href="https://kubernetes.io/docs/reference/kubectl/generated/kubectl_plugin/">kubernetes.io › kubectl plugin</a></td></tr>
+        <tr><td>Проверено</td><td>kubectl v1.37.4 и настоящий кластер Kubernetes v1.37.0 (kind v0.33.0: lab-control-plane, lab-worker, lab-worker2; containerd 2.3, CNI kindnet, metrics-server v0.8.0), 12.12.2026</td></tr>
+      </tbody>
+    </table></div>
+    <pre data-title="Синтаксис"><code class="language-plaintext">kubectl plugin [flags] [options]</code></pre>
+  </section>
+
+<section id="why">
+    <h2>Зачем</h2>
+    <p class="lead">kubectl расширяется плагинами: любой исполняемый файл с именем <code>kubectl-что-то</code> в <code>PATH</code> становится командой <code>kubectl что-то</code>. <code>kubectl plugin</code> помогает их найти и проверить. Так ставятся популярные расширения (через менеджер <a href="https://krew.sigs.k8s.io/">Krew</a>) и пишутся свои мелкие помощники.</p>
+  </section>
+
+  <section id="how">
+    <h2>Как работает</h2>
+    <p>Если kubectl не знает команду, он ищет в <code>PATH</code> файл по словам команды: <code>kubectl pod count</code> → <code>kubectl-pod-count</code>, затем <code>kubectl-pod</code> с аргументом <code>count</code>. Дефис в имени команды соответствует подчёркиванию в имени файла: <code>kubectl pod-count</code> → <code>kubectl-pod_count</code>. Плагин получает остальные аргументы как есть и то же окружение — в том числе <code>KUBECONFIG</code>.</p>
+    <p>Встроенные команды важнее плагинов: файл <code>kubectl-get</code> никогда не запустится вместо <code>kubectl get</code>.</p>
+  </section>
+
+  <section id="subcommands">
+    <h2>Подкоманды</h2>
+    <h3 id="sub-list"><code>plugin list</code></h3>
+    <p>Находит все плагины в <code>PATH</code> и предупреждает о проблемах: файл не исполняемый, плагин пытается перекрыть встроенную команду, два плагина с одним именем. При предупреждениях код выхода — ошибка.</p>
+  </section>
+
+  <section id="flags">
+    <h2>Флаги</h2>
+    <div class="table-wrap"><table class="data flags">
+      <thead><tr><th>Флаг</th><th>Что делает</th></tr></thead>
+      <tbody>
+        <tr><td><code>--name-only</code></td><td><code>plugin list</code>: только имена файлов, без путей.</td></tr>
+      </tbody>
+    </table></div>
+  </section>
+
+  <section id="examples">
+    <h2>Примеры</h2>
+    <p>Два простых плагина:</p>
+    <pre data-title="kubectl-hello"><code class="language-bash">#!/bin/sh
+echo "hello from plugin, args: $*"
+echo "context: $(kubectl config current-context)"</code></pre>
+    <pre data-title="kubectl-pod_count"><code class="language-bash">#!/bin/sh
+kubectl get pods "$@" --no-headers | wc -l</code></pre>
+    <p>В той же папке — «плохие» примеры: <code>kubectl-get</code> (перекрывает встроенную команду) и <code>kubectl-noexec</code> (без права на выполнение). <code>plugin list</code> находит все и предупреждает:</p>
+    <pre class="console"><code>$ export PATH=$PATH:/tmp/work/plugins; kubectl plugin list
+The following compatible plugins are available:
+
+/tmp/work/plugins/kubectl-get
+  - warning: kubectl-get overwrites existing command: "kubectl get"
+/tmp/work/plugins/kubectl-hello
+/tmp/work/plugins/kubectl-noexec
+  - warning: /tmp/work/plugins/kubectl-noexec identified as a kubectl plugin, but it is not executable
+/tmp/work/plugins/kubectl-pod_count
+error: 2 plugin warnings were found
+$ export PATH=$PATH:/tmp/work/plugins; kubectl plugin list --name-only
+The following compatible plugins are available:
+
+kubectl-get
+  - warning: kubectl-get overwrites existing command: "kubectl get"
+kubectl-hello
+kubectl-noexec
+  - warning: /tmp/work/plugins/kubectl-noexec identified as a kubectl plugin, but it is not executable
+kubectl-pod_count
+error: 2 plugin warnings were found</code></pre>
+    <p>Запуск: аргументы и флаги передаются плагину как есть. Подчёркивание в имени файла — дефис в команде; через пробел такой плагин не найдётся:</p>
+    <pre class="console"><code>$ export PATH=$PATH:/tmp/work/plugins; kubectl hello world -n x
+hello from plugin, args: world -n x
+context: kind-lab
+$ export PATH=$PATH:/tmp/work/plugins; kubectl pod-count -A
+19
+$ export PATH=$PATH:/tmp/work/plugins; kubectl pod count
+error: unknown command "pod" for "kubectl"
+
+Did you mean this?
+	top</code></pre>
+    <p>Если файл назвать <code>kubectl-pod-count</code>, работает именно вариант через пробел:</p>
+    <pre class="console"><code>$ export PATH=$PATH:/tmp/work/plugins; kubectl pod count -n kube-system
+13</code></pre>
+    <p>Плагинов нет:</p>
+    <pre class="console"><code>$ kubectl plugin list
+error: unable to find any kubectl plugins in your PATH</code></pre>
+  </section>
+
+  <section id="pitfalls">
+    <h2>Частые ошибки</h2>
+    <div class="env danger" data-label="Плагин — это чужой код с вашими правами"><p>Плагин запускается с вашим kubeconfig и может делать в кластере всё, что можете вы. Ставьте плагины только из доверенных источников и читайте код небольших скриптов перед установкой.</p></div>
+    <div class="env note" data-label="Krew"><p>Менеджер плагинов Krew сам является плагином (<code>kubectl krew</code>) и ставит плагины в <code>~/.krew/bin</code> — эту папку нужно добавить в <code>PATH</code>.</p></div>
+  </section>
+
+  <section id="exam">
+    <h2>На экзамене</h2>
+    <div class="env tip"><p>Плагины на экзамене не установлены и ставить их нельзя — всё решается встроенными командами. Тема полезна для работы: популярные плагины <code>ctx</code>, <code>ns</code>, <code>neat</code>, <code>tree</code> заметно ускоряют повседневные задачи.</p></div>
+  </section>
+
+  <section class="unnumbered" id="related">
+    <h2>Связанные команды</h2>
+    <ul class="kref-rel">
+      <li><a href="../options/index.html"><code>kubectl options</code></a> — глобальные флаги</li>
+      <li><a href="../kuberc/index.html"><code>kubectl kuberc</code></a> — личные настройки kubectl (kuberc)</li>
+    </ul>
+    <p class="kref-back"><a href="../index.html">Все команды kubectl</a> · <a href="../cheatsheet/index.html">Шпаргалка</a></p>
+  </section>
+</main>
+</body>
+</html>

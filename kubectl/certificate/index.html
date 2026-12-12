@@ -1,0 +1,168 @@
+<!doctype html>
+<!-- Страницу собирает tools/kubectl.mjs из tools/kubectl/ — не правьте её руками. -->
+<html lang="ru" data-kubectl="certificate">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>kubectl certificate · Команды kubectl — DevOps по косточкам</title>
+  <meta name="description" content="kubectl certificate: CertificateSigningRequest: выпуск клиентского сертификата пользователю от ключа до kubeconfig. Синтаксис, флаги, примеры с настоящим выводом, частые ошибки.">
+  <link rel="icon" href="../../assets/img/favicon.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600&family=STIX+Two+Text:ital,wght@0,400;0,500;1,400&family=JetBrains+Mono:wght@400&display=swap">
+  <link rel="stylesheet" href="../../assets/css/site.css">
+  <script src="../../assets/js/boot.js" data-root="../../" data-page="doc"></script>
+  <script type="application/json" id="dv-doc">{"up":{"href":"kubectl/index.html","text":"Команды kubectl"},"kicker":"Статья 13 из 45 · Управление кластером","title":"kubectl certificate","subtitle":"CertificateSigningRequest: выпуск клиентского сертификата пользователю от ключа до kubeconfig","nav":{"prev":{"href":"kubectl/autoscale/index.html","n":"12","title":"kubectl autoscale"},"next":{"href":"kubectl/cluster-info/index.html","n":"14","title":"kubectl cluster-info"},"label":"Соседние статьи"}}</script>
+</head>
+<body>
+<main class="lesson kref">
+  <section class="unnumbered" id="about">
+    <h2>Коротко</h2>
+    <div class="table-wrap"><table class="data kref-facts">
+      <tbody>
+        <tr><td>Что делает</td><td>Одобрить или отклонить CSR</td></tr>
+        <tr><td>В справке kubectl</td><td><span lang="en">Modify certificate resources.</span></td></tr>
+        <tr><td>Группа</td><td><a href="../index.html#g-cluster">Управление кластером</a> <span class="kref-en" lang="en">Cluster Management Commands</span></td></tr>
+        <tr><td>Подкоманды</td><td><span class="kref-subs"><a href="#sub-approve"><code>approve</code></a> <a href="#sub-deny"><code>deny</code></a></span></td></tr>
+        <tr><td>Официальная справка</td><td><a href="https://kubernetes.io/docs/reference/kubectl/generated/kubectl_certificate/">kubernetes.io › kubectl certificate</a></td></tr>
+        <tr><td>Проверено</td><td>kubectl v1.37.4 и настоящий кластер Kubernetes v1.37.0 (kind v0.33.0: lab-control-plane, lab-worker, lab-worker2; containerd 2.3, CNI kindnet, metrics-server v0.8.0), 12.12.2026</td></tr>
+      </tbody>
+    </table></div>
+    <pre data-title="Синтаксис"><code class="language-plaintext">kubectl certificate SUBCOMMAND [options]</code></pre>
+  </section>
+
+<section id="why">
+    <h2>Зачем</h2>
+    <p class="lead"><code>kubectl certificate</code> одобряет или отклоняет запросы на подпись сертификата — объекты CertificateSigningRequest (CSR). Так в кластере выпускают клиентские сертификаты для людей (вход в kubectl без общего admin.conf) и сертификаты kubelet при подключении узлов.</p>
+  </section>
+
+  <section id="how">
+    <h2>Как работает</h2>
+    <ol class="steps">
+      <li><b>Ключ и запрос.</b> Пользователь создаёт закрытый ключ и CSR в формате PKCS#10. Поле <code>CN</code> станет именем пользователя в Kubernetes, поля <code>O</code> — его группами.</li>
+      <li><b>Объект CSR.</b> Запрос кладётся в кластер: <code>spec.request</code> — CSR в base64, <code>spec.signerName</code> — кто подписывает (для входа в API — <code>kubernetes.io/kube-apiserver-client</code>), <code>spec.usages</code> — <code>client auth</code>, <code>spec.expirationSeconds</code> — желаемый срок.</li>
+      <li><b>Решение.</b> Администратор выполняет <code>kubectl certificate approve</code> или <code>deny</code>: kubectl добавляет условие <code>Approved</code> или <code>Denied</code> в подресурс <code>/approval</code>.</li>
+      <li><b>Подпись.</b> Контроллер подписи в kube-controller-manager подписывает одобренный CSR ключом CA кластера и пишет сертификат в <code>status.certificate</code>.</li>
+    </ol>
+    <p>Для одобрения нужны права <code>update</code> на <code>certificatesigningrequests/approval</code> и <code>approve</code> на <code>signers</code> с нужным <code>signerName</code>.</p>
+  </section>
+
+  <section id="subcommands">
+    <h2>Подкоманды</h2>
+    <h3 id="sub-approve"><code>certificate approve</code></h3>
+    <p>Одобрить один или несколько CSR (по имени, из файла <code>-f</code>). <code>--force</code> — обновить даже уже решённый запрос.</p>
+    <pre><code class="language-bash">kubectl certificate approve jane
+kubectl get csr -o name | xargs kubectl certificate approve   # одобрить все — только если вы понимаете, что одобряете</code></pre>
+    <h3 id="sub-deny"><code>certificate deny</code></h3>
+    <p>Отклонить запрос: сертификат выпущен не будет. Решение окончательное — уже одобренный CSR без <code>--force</code> отклонить нельзя, и наоборот.</p>
+    <pre><code class="language-bash">kubectl certificate deny bob</code></pre>
+  </section>
+
+  <section id="flags">
+    <h2>Флаги</h2>
+    <div class="table-wrap"><table class="data flags">
+      <thead><tr><th>Флаг</th><th>Что делает</th></tr></thead>
+      <tbody>
+        <tr><td><code>--force</code></td><td>Изменить решение по CSR, который уже одобрен или отклонён.</td></tr>
+        <tr><td><code>-f</code>, <code>--filename</code>; <code>-k</code>; <code>-R</code></td><td>CSR из файлов или Kustomize.</td></tr>
+        <tr><td><code>-o</code>, <code>--output</code></td><td>Напечатать изменённый объект.</td></tr>
+      </tbody>
+    </table></div>
+  </section>
+
+  <section id="examples">
+    <h2>Примеры</h2>
+    <p>Пользователь <code>jane</code> из группы <code>devs</code> — от ключа до работающего kubeconfig. Ключ и запрос:</p>
+    <pre class="console"><code>$ openssl genrsa -out jane.key 2048
+$ openssl req -new -key jane.key -subj "/CN=jane/O=devs" -out jane.csr</code></pre>
+    <p>Манифест CSR — значение <code>request</code> даёт <code>base64 -w0 jane.csr</code>:</p>
+    <pre data-title="csr.yaml"><code class="language-yaml">apiVersion: certificates.k8s.io/v1
+kind: CertificateSigningRequest
+metadata:
+  name: jane
+spec:
+  request: LS0tLS1CRUdJTiBDRVJUSUZJQ0FURSBSRVFVRVNULS0tLS0K…   # base64 -w0 jane.csr
+  signerName: kubernetes.io/kube-apiserver-client
+  expirationSeconds: 86400
+  usages:
+  - client auth</code></pre>
+    <p>Запрос, одобрение и сертификат:</p>
+    <pre class="console"><code>$ kubectl apply -f csr.yaml
+certificatesigningrequest.certificates.k8s.io/jane created
+$ kubectl get csr jane
+NAME   AGE   SIGNERNAME                            REQUESTOR          REQUESTEDDURATION   CONDITION
+jane   0s    kubernetes.io/kube-apiserver-client   kubernetes-admin   24h                 Pending
+$ kubectl certificate approve jane
+certificatesigningrequest.certificates.k8s.io/jane approved
+$ kubectl get csr jane
+NAME   AGE   SIGNERNAME                            REQUESTOR          REQUESTEDDURATION   CONDITION
+jane   1s    kubernetes.io/kube-apiserver-client   kubernetes-admin   24h                 Approved,Issued
+$ kubectl get csr jane -o jsonpath='{.status.certificate}' | base64 -d &gt; jane.crt
+$ openssl x509 -in jane.crt -noout -subject -issuer -enddate
+subject=O = devs, CN = jane
+issuer=CN = kubernetes
+notAfter=Dec 13 09:59:46 2026 GMT</code></pre>
+    <p>Сертификат — в kubeconfig (отдельный файл <code>jane.conf</code>, чтобы не трогать свой), права — через RoleBinding к встроенной ClusterRole <code>view</code>. <a href="../auth/index.html#sub-whoami"><code>auth whoami</code></a> показывает, что сервер узнал имя и группу из сертификата:</p>
+    <pre class="console"><code>$ kubectl create rolebinding jane-view --clusterrole=view --user=jane
+rolebinding.rbac.authorization.k8s.io/jane-view created
+$ kubectl --kubeconfig=jane.conf config set-credentials jane --client-certificate=jane.crt --client-key=jane.key --embed-certs=true
+User "jane" set.
+$ kubectl --kubeconfig=jane.conf config set-context jane --cluster=kind-lab --user=jane --namespace=default
+Context "jane" created.
+$ kubectl --kubeconfig=jane.conf --context=jane auth whoami
+ATTRIBUTE                                           VALUE
+Username                                            jane
+Groups                                              [devs system:authenticated]
+Extra: authentication.kubernetes.io/credential-id   [X509SHA256=aab593179516b2fdc369719e90305876b2a264cd0a8e6c81744fc23f24f2dc1d]
+$ kubectl --kubeconfig=jane.conf --context=jane get pods
+NAME                   READY   STATUS    RESTARTS   AGE
+db-65cc7bdb49-v5lns    1/1     Running   0          4m26s
+web-5dd885859b-bbsxf   1/1     Running   0          4m22s
+web-5dd885859b-qtbjq   1/1     Running   0          51s
+web-5dd885859b-xwt84   1/1     Running   0          66s
+$ kubectl --kubeconfig=jane.conf --context=jane get nodes
+Error from server (Forbidden): nodes is forbidden: User "jane" cannot list resource "nodes" in API group "" at the cluster scope</code></pre>
+    <p>Отклонение и повторное решение. В списке видны и CSR узлов, которые kubelet подавал при подключении (<code>kube-apiserver-client-kubelet</code>):</p>
+    <pre class="console"><code>$ kubectl certificate deny jane
+error: certificate signing request "jane" is already Approved
+$ kubectl certificate approve jane-nope
+Error from server (NotFound): certificatesigningrequests.certificates.k8s.io "jane-nope" not found
+$ kubectl apply -f bob.yaml
+certificatesigningrequest.certificates.k8s.io/bob created
+$ kubectl certificate deny bob
+certificatesigningrequest.certificates.k8s.io/bob denied
+$ kubectl get csr
+NAME        AGE   SIGNERNAME                                    REQUESTOR                       REQUESTEDDURATION   CONDITION
+bob         0s    kubernetes.io/kube-apiserver-client           kubernetes-admin                24h                 Denied
+csr-58jv5   28m   kubernetes.io/kube-apiserver-client-kubelet   system:bootstrap:abcdef         &lt;none&gt;              Approved,Issued
+csr-779m4   28m   kubernetes.io/kube-apiserver-client-kubelet   system:bootstrap:abcdef         &lt;none&gt;              Approved,Issued
+csr-m9lj7   28m   kubernetes.io/kube-apiserver-client-kubelet   system:node:lab-control-plane   &lt;none&gt;              Approved,Issued
+jane        9s    kubernetes.io/kube-apiserver-client           kubernetes-admin                24h                 Approved,Issued</code></pre>
+  </section>
+
+  <section id="pitfalls">
+    <h2>Частые ошибки</h2>
+    <div class="env warn" data-label="Approved, но не Issued"><p>Одобрен, но сертификата нет — неверный <code>signerName</code> (например, <code>kubernetes.io/kubelet-serving</code> для пользователя) или <code>usages</code>, не подходящие подписчику. Для входа в API: <code>kubernetes.io/kube-apiserver-client</code> и <code>client auth</code>.</p></div>
+    <div class="env warn" data-label="CSR живёт недолго"><p>Сборщик удаляет одобренные и отклонённые CSR примерно через час, а неодобренные — через сутки. Заберите сертификат из <code>status.certificate</code> сразу после выпуска.</p></div>
+    <div class="env warn" data-label="base64 с переносами"><p><code>spec.request</code> — одна строка: <code>base64 -w0</code> (в macOS — <code>base64 -i jane.csr</code>, без переносов по умолчанию). Перенос внутри значения ломает YAML или CSR.</p></div>
+    <div class="env danger" data-label="Сертификат нельзя отозвать"><p>В Kubernetes нет списка отзыва для клиентских сертификатов: выпущенный сертификат действует до конца срока. Задавайте короткий <code>expirationSeconds</code> и отбирайте права через RBAC, если сертификат утёк.</p></div>
+  </section>
+
+  <section id="exam">
+    <h2>На экзамене</h2>
+    <div class="env tip"><p>Типовая задача CKA: создать пользователя по ключу, одобрить CSR, выдать Role и добавить пользователя в kubeconfig. Шаблон CSR — в документации «Certificates and Certificate Signing Requests» (раздел про обычного пользователя), дальше: <code>k certificate approve</code> → <a href="../config/index.html#sub-set-credentials"><code>k config set-credentials</code></a> → <code>k config set-context</code> → <code>k auth can-i … --as=jane</code>.</p></div>
+  </section>
+
+  <section class="unnumbered" id="related">
+    <h2>Связанные команды</h2>
+    <ul class="kref-rel">
+      <li><a href="../config/index.html"><code>kubectl config</code></a> — kubeconfig: кластеры, пользователи, контексты</li>
+      <li><a href="../auth/index.html"><code>kubectl auth</code></a> — проверить права</li>
+      <li><a href="../create/index.html"><code>kubectl create</code></a> — создать объект из файла или одной командой</li>
+      <li><a href="../get/index.html"><code>kubectl get</code></a> — показать объекты</li>
+    </ul>
+    <p class="kref-back"><a href="../index.html">Все команды kubectl</a> · <a href="../cheatsheet/index.html">Шпаргалка</a></p>
+  </section>
+</main>
+</body>
+</html>

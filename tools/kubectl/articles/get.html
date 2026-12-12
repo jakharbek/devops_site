@@ -1,0 +1,213 @@
+  <section id="why">
+    <h2>Зачем</h2>
+    <p class="lead"><code>kubectl get</code> — главная команда чтения. Она показывает список объектов таблицей или один объект целиком, фильтрует по меткам и полям, сортирует, следит за изменениями и выводит данные в любом формате: YAML, JSON, JSONPath, свои колонки. Почти любая задача «найди и запиши в файл» решается одной командой <code>get</code>.</p>
+  </section>
+
+  <section id="how">
+    <h2>Как работает</h2>
+    <p>kubectl по типу ресурса находит его группу и версию (кешированное «обнаружение» API, discovery) и делает запрос <code>GET</code>: на коллекцию (<code>/api/v1/namespaces/default/pods</code>) или на объект (<code>…/pods/web</code>). Таблицу по умолчанию строит сам API-сервер (формат <code>Table</code>), поэтому колонки у каждого типа свои, а для CRD — те, что заданы в <code>additionalPrinterColumns</code>.</p>
+    <p>Формы указания ресурсов:</p>
+    <ul>
+      <li><code>kubectl get pods</code> — все поды namespace; <code>kubectl get pod web</code> или <code>pod/web</code> — один;</li>
+      <li><code>kubectl get deploy,svc</code> — несколько типов; <code>kubectl get pod/a svc/b</code> — разные объекты;</li>
+      <li><code>kubectl get all</code> — набор основных типов (поды, сервисы, контроллеры). Это не «всё»: ConfigMap, Secret, Ingress, PVC в <code>all</code> не входят;</li>
+      <li><code>kubectl get -f app.yaml</code> — объекты, описанные в файле.</li>
+    </ul>
+    <p>Селекторы фильтруют на сервере: <code>-l</code> — по меткам (<code>app=web</code>, <code>app!=web</code>, <code>'app in (web,db)'</code>, <code>'!canary'</code>), <code>--field-selector</code> — по полям (для подов: <code>metadata.name</code>, <code>metadata.namespace</code>, <code>spec.nodeName</code>, <code>status.phase</code>, <code>spec.restartPolicy</code> и ещё несколько; произвольные поля не поддерживаются).</p>
+  </section>
+
+  <section id="output">
+    <h2>Форматы вывода</h2>
+    <div class="table-wrap"><table class="data">
+      <thead><tr><th><code>-o</code></th><th>Что выводит</th></tr></thead>
+      <tbody>
+        <tr><td>(нет)</td><td>Таблица сервера.</td></tr>
+        <tr><td><code>wide</code></td><td>Таблица с дополнительными колонками (у подов — IP и узел).</td></tr>
+        <tr><td><code>yaml</code>, <code>json</code></td><td>Объект целиком, со <code>status</code>.</td></tr>
+        <tr><td><code>kyaml</code></td><td>KYAML — строгое подмножество YAML без значимых отступов и с кавычками у строк: удобно для шаблонов и сравнения.</td></tr>
+        <tr><td><code>name</code></td><td>Только <code>тип/имя</code> — для конвейеров (<code>xargs</code>, циклы).</td></tr>
+        <tr><td><code>jsonpath=…</code>, <code>jsonpath-file=…</code>, <code>jsonpath-as-json=…</code></td><td>Поля по выражению JSONPath.</td></tr>
+        <tr><td><code>custom-columns=…</code>, <code>custom-columns-file=…</code></td><td>Таблица из своих колонок <code>ЗАГОЛОВОК:путь</code>.</td></tr>
+        <tr><td><code>go-template=…</code>, <code>go-template-file=…</code></td><td>Шаблон Go: условия, циклы, функция <code>base64decode</code>.</td></tr>
+      </tbody>
+    </table></div>
+    <p>JSONPath в kubectl: <code>{.items[*].metadata.name}</code> — все имена через пробел; <code>{range .items[*]}…{end}</code> — цикл; <code>{"\t"}</code>, <code>{"\n"}</code> — табуляция и перевод строки; <code>[?(@.type=="InternalIP")]</code> — фильтр; <code>[0]</code>, <code>[-1:]</code> — индексы. Регулярных выражений нет — для сложного разбора берите <code>-o json | jq</code>.</p>
+  </section>
+
+  <section id="flags">
+    <h2>Флаги</h2>
+    <div class="table-wrap"><table class="data flags">
+      <thead><tr><th>Флаг</th><th>Что делает</th></tr></thead>
+      <tbody>
+        <tr><td><code>-A</code>, <code>--all-namespaces</code></td><td>Во всех namespace (добавляет колонку <code>NAMESPACE</code>).</td></tr>
+        <tr><td><code>-o</code>, <code>--output</code></td><td>Формат вывода — таблица выше.</td></tr>
+        <tr><td><code>-l</code>, <code>--selector</code></td><td>Фильтр по меткам.</td></tr>
+        <tr><td><code>--field-selector</code></td><td>Фильтр по полям (поддерживаемым сервером).</td></tr>
+        <tr><td><code>--show-labels</code></td><td>Колонка со всеми метками.</td></tr>
+        <tr><td><code>-L</code>, <code>--label-columns</code></td><td>Колонка для значения конкретной метки: <code>-L app,env</code>.</td></tr>
+        <tr><td><code>--sort-by</code></td><td>Сортировка по полю (JSONPath): <code>--sort-by=.metadata.creationTimestamp</code>.</td></tr>
+        <tr><td><code>--no-headers</code></td><td>Без строки заголовков — для подсчёта и скриптов.</td></tr>
+        <tr><td><code>-w</code>, <code>--watch</code></td><td>Напечатать список и дальше показывать изменения.</td></tr>
+        <tr><td><code>--watch-only</code></td><td>Только изменения, без начального списка.</td></tr>
+        <tr><td><code>--output-watch-events</code></td><td>С <code>-w</code>: тип события (<code>ADDED</code>, <code>MODIFIED</code>, <code>DELETED</code>).</td></tr>
+        <tr><td><code>--ignore-not-found</code></td><td>Не считать ошибкой отсутствие объекта.</td></tr>
+        <tr><td><code>--show-kind</code></td><td>Показывать тип в имени (<code>pod/web</code>) даже для одного типа.</td></tr>
+        <tr><td><code>--subresource</code></td><td>Прочитать подресурс: <code>status</code>, <code>scale</code>.</td></tr>
+        <tr><td><code>--raw</code></td><td>Сырой GET по пути API: <code>kubectl get --raw /readyz?verbose</code>.</td></tr>
+        <tr><td><code>--chunk-size</code></td><td>Читать большие списки порциями (по умолчанию 500).</td></tr>
+        <tr><td><code>-f</code>, <code>-k</code>, <code>-R</code></td><td>Объекты из файлов, Kustomize, рекурсивно по каталогу.</td></tr>
+        <tr><td><code>--show-managed-fields</code></td><td>С <code>-o yaml|json</code>: не скрывать <code>managedFields</code>.</td></tr>
+      </tbody>
+    </table></div>
+  </section>
+
+  <section id="examples">
+    <h2>Примеры</h2>
+    <p>Список и широкий вывод — видно, на каком узле какой под:</p>
+    <pre class="console"><code>$ kubectl get pods
+NAME                   READY   STATUS    RESTARTS   AGE
+db                     1/1     Running   0          12s
+web-69c6f74b8b-mldw4   1/1     Running   0          12s
+web-69c6f74b8b-plb2d   1/1     Running   0          12s
+web-69c6f74b8b-rhxpw   1/1     Running   0          12s
+$ kubectl get pods -o wide
+NAME                   READY   STATUS    RESTARTS   AGE   IP            NODE          NOMINATED NODE   READINESS GATES
+db                     1/1     Running   0          12s   10.244.1.34   lab-worker    &lt;none&gt;           &lt;none&gt;
+web-69c6f74b8b-mldw4   1/1     Running   0          12s   10.244.1.32   lab-worker    &lt;none&gt;           &lt;none&gt;
+web-69c6f74b8b-plb2d   1/1     Running   0          12s   10.244.2.16   lab-worker2   &lt;none&gt;           &lt;none&gt;
+web-69c6f74b8b-rhxpw   1/1     Running   0          12s   10.244.1.31   lab-worker    &lt;none&gt;           &lt;none&gt;</code></pre>
+    <p>Метки: поиск по всем namespace, показ меток, выражение <code>in</code> и колонка для метки <code>app</code>:</p>
+    <pre class="console"><code>$ kubectl get pods -A -l app=api
+NAMESPACE   NAME                   READY   STATUS    RESTARTS   AGE
+dev         api-7c5b468964-7dgck   1/1     Running   0          12s
+dev         api-7c5b468964-dql98   1/1     Running   0          12s
+$ kubectl get pods --show-labels
+NAME                   READY   STATUS    RESTARTS   AGE   LABELS
+db                     1/1     Running   0          12s   app=db,env=prod
+web-69c6f74b8b-mldw4   1/1     Running   0          12s   app=web,pod-template-hash=69c6f74b8b
+web-69c6f74b8b-plb2d   1/1     Running   0          12s   app=web,pod-template-hash=69c6f74b8b
+web-69c6f74b8b-rhxpw   1/1     Running   0          12s   app=web,pod-template-hash=69c6f74b8b
+$ kubectl get pods -l 'app in (web,db)' -L app
+NAME                   READY   STATUS    RESTARTS   AGE   APP
+db                     1/1     Running   0          12s   db
+web-69c6f74b8b-mldw4   1/1     Running   0          12s   web
+web-69c6f74b8b-plb2d   1/1     Running   0          12s   web
+web-69c6f74b8b-rhxpw   1/1     Running   0          12s   web</code></pre>
+    <p>Поля: работающие поды на узле <code>lab-worker</code> (условия через запятую — «и»):</p>
+    <pre class="console"><code>$ kubectl get pods --field-selector=status.phase=Running,spec.nodeName=lab-worker
+NAME                   READY   STATUS    RESTARTS   AGE
+db                     1/1     Running   0          12s
+web-69c6f74b8b-mldw4   1/1     Running   0          12s
+web-69c6f74b8b-rhxpw   1/1     Running   0          12s</code></pre>
+    <p>Несколько типов и вывод имён:</p>
+    <pre class="console"><code>$ kubectl get deploy,svc
+NAME                  READY   UP-TO-DATE   AVAILABLE   AGE
+deployment.apps/web   3/3     3            3           12s
+
+NAME                 TYPE        CLUSTER-IP      EXTERNAL-IP   PORT(S)   AGE
+service/kubernetes   ClusterIP   10.96.0.1       &lt;none&gt;        443/TCP   35s
+service/web          ClusterIP   10.96.103.150   &lt;none&gt;        80/TCP    12s
+$ kubectl get deploy web -o name
+deployment.apps/web</code></pre>
+    <p>Свои колонки и JSONPath — типичные задачи «выведите имя, узел и IP» и «запишите образы»:</p>
+    <pre class="console"><code>$ kubectl get pods -o custom-columns=NAME:.metadata.name,NODE:.spec.nodeName,IP:.status.podIP
+NAME                   NODE          IP
+db                     lab-worker    10.244.1.34
+web-69c6f74b8b-mldw4   lab-worker    10.244.1.32
+web-69c6f74b8b-plb2d   lab-worker2   10.244.2.16
+web-69c6f74b8b-rhxpw   lab-worker    10.244.1.31
+$ kubectl get pods -o jsonpath='{range .items[*]}{.metadata.name}{"\t"}{.spec.containers[0].image}{"\n"}{end}'
+db	redis:7.4
+web-69c6f74b8b-mldw4	nginx:1.27
+web-69c6f74b8b-plb2d	nginx:1.27
+web-69c6f74b8b-rhxpw	nginx:1.27
+$ kubectl get nodes -o jsonpath='{.items[*].status.addresses[?(@.type=="InternalIP")].address}'; echo
+172.18.0.3 172.18.0.2 172.18.0.4</code></pre>
+    <p>Объект целиком (начало) и в формате KYAML:</p>
+    <pre class="console"><code>$ kubectl get deploy web -o yaml | head -12
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  annotations:
+    deployment.kubernetes.io/revision: "1"
+  creationTimestamp: "2026-12-12T09:55:22Z"
+  generation: 1
+  labels:
+    app: web
+    tier: front
+  name: web
+  namespace: default
+$ kubectl get svc web -o kyaml
+---
+{
+  apiVersion: "v1",
+  kind: "Service",
+  metadata: {
+    creationTimestamp: "2026-12-12T09:55:22Z",
+    labels: {
+      app: "web",
+      tier: "front",
+    },
+    name: "web",
+    namespace: "default",
+    resourceVersion: "4028",
+    uid: "904c7f3a-9907-44cf-88a1-55e939ef3c09",
+  },
+  spec: {
+    clusterIP: "10.96.103.150",
+    clusterIPs: [
+      "10.96.103.150",
+    ],
+    internalTrafficPolicy: "Cluster",
+    ipFamilies: [
+      "IPv4",
+    ],
+    ipFamilyPolicy: "SingleStack",
+    ports: [{
+      port: 80,
+      protocol: "TCP",
+      targetPort: 80,
+    }],
+    selector: {
+      app: "web",
+    },
+    sessionAffinity: "None",
+    type: "ClusterIP",
+  },
+  status: {
+    loadBalancer: {},
+  },
+}</code></pre>
+    <p>Слежение с типами событий: пока команда работала, в другом терминале у пода <code>db</code> поменяли метку (<code>kubectl label pod db env=stage --overwrite</code>):</p>
+    <pre class="console"><code>$ kubectl get pods -l app=db -w --output-watch-events
+EVENT      NAME   READY   STATUS    RESTARTS   AGE
+ADDED      db     1/1     Running   0          17s
+MODIFIED   db     1/1     Running   0          19s
+MODIFIED   db     1/1     Running   0          19s</code></pre>
+    <p>Подресурс, подсчёт, отсутствующий объект и сырой запрос к API:</p>
+    <pre class="console"><code>$ kubectl get deploy web --subresource=scale -o jsonpath='{.spec.replicas}'; echo
+3
+$ kubectl get pods --sort-by=.metadata.creationTimestamp --no-headers | wc -l
+4
+$ kubectl get pod nope
+Error from server (NotFound): pods "nope" not found
+$ kubectl get pod nope --ignore-not-found
+$ kubectl get --raw /readyz?verbose | tail -3
+[+]poststarthook/apiservice-openapiv3-controller ok
+[+]shutdown ok
+readyz check passed</code></pre>
+  </section>
+
+  <section id="pitfalls">
+    <h2>Частые ошибки</h2>
+    <div class="env warn" data-label="Не тот namespace"><p>«No resources found in default namespace» чаще всего значит, что объекты в другом namespace. Ищите с <code>-A</code> или задайте namespace контекста: <a href="../config/index.html#sub-set-context"><code>kubectl config set-context --current --namespace=…</code></a>.</p></div>
+    <div class="env warn" data-label="Кавычки в JSONPath"><p>Выражение JSONPath берите в одинарные кавычки, а строки внутри — в двойные: <code>'{.items[?(@.type=="InternalIP")].address}'</code>. Иначе оболочка съест кавычки или раскроет <code>$</code> и <code>*</code>.</p></div>
+    <div class="env warn" data-label="--sort-by и списки"><p><code>--sort-by</code> принимает путь внутри одного объекта: <code>.status.containerStatuses[0].restartCount</code>, а не <code>.items[*]…</code>.</p></div>
+    <div class="env note" data-label="all — не всё"><p><code>kubectl get all</code> не показывает ConfigMap, Secret, Ingress, PVC, роли и многое другое. Чтобы увидеть всё в namespace, перечислите типы из <code>kubectl api-resources --verbs=list --namespaced -o name</code>.</p></div>
+  </section>
+
+  <section id="exam">
+    <h2>На экзамене</h2>
+    <div class="env tip"><p>Задачи «запишите в файл» проверяются по содержимому файла: выводите ровно то, что просят (<code>-o name</code>, <code>-o jsonpath</code>, <code>--no-headers</code>), и проверяйте файл через <code>cat</code>. Структуру для пути JSONPath удобно подсмотреть в <code>kubectl get pod web -o json</code>.</p></div>
+    <div class="env tip"><p>Быстрые проверки: <code>k get pods -A -o wide | grep -v Running</code> — что не работает; <code>k get events -A --sort-by=.metadata.creationTimestamp</code> — что произошло последним (или <a href="../events/index.html"><code>kubectl events</code></a>).</p></div>
+  </section>

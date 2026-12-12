@@ -1,0 +1,111 @@
+  <section id="why">
+    <h2>Зачем</h2>
+    <p class="lead"><code>kubectl expose</code> создаёт Service для уже существующего объекта — пода, Deployment, ReplicaSet, ReplicationController или другого Service. Главное отличие от <a href="../create/index.html#sub-service"><code>kubectl create service</code></a>: селектор Service берётся из самого объекта, поэтому Service сразу находит нужные поды.</p>
+  </section>
+
+  <section id="how">
+    <h2>Как работает</h2>
+    <p>kubectl читает объект и берёт из него селектор: у Deployment и ReplicaSet — <code>spec.selector.matchLabels</code>, у пода — его метки (<code>metadata.labels</code>), у Service — его селектор. Порт — из <code>--port</code>, а если его нет — из первого <code>containerPort</code> в шаблоне пода. Затем kubectl создаёт объект Service, и контроллер EndpointSlice наполняет его адресами готовых (Ready) подов с этими метками.</p>
+    <ul>
+      <li><code>--port</code> — порт самого Service (на ClusterIP);</li>
+      <li><code>--target-port</code> — порт контейнера: число или имя порта из <code>containers[].ports[].name</code>; по умолчанию совпадает с <code>--port</code>;</li>
+      <li><code>--type</code> — <code>ClusterIP</code> (по умолчанию), <code>NodePort</code>, <code>LoadBalancer</code> или <code>ExternalName</code>;</li>
+      <li><code>--name</code> — имя Service; по умолчанию — имя объекта.</li>
+    </ul>
+  </section>
+
+  <section id="flags">
+    <h2>Флаги</h2>
+    <div class="table-wrap"><table class="data flags">
+      <thead><tr><th>Флаг</th><th>Что делает</th></tr></thead>
+      <tbody>
+        <tr><td><code>--port</code></td><td>Порт Service. Без него kubectl ищет <code>containerPort</code> в объекте.</td></tr>
+        <tr><td><code>--target-port</code></td><td>Порт или имя порта контейнера, куда Service отправляет трафик.</td></tr>
+        <tr><td><code>--type</code></td><td><code>ClusterIP</code>, <code>NodePort</code>, <code>LoadBalancer</code>, <code>ExternalName</code>.</td></tr>
+        <tr><td><code>--name</code></td><td>Имя нового Service.</td></tr>
+        <tr><td><code>--protocol</code></td><td><code>TCP</code> (по умолчанию), <code>UDP</code> или <code>SCTP</code>.</td></tr>
+        <tr><td><code>--selector</code></td><td>Свой селектор вместо взятого из объекта. Опечатка здесь — Service без endpoints.</td></tr>
+        <tr><td><code>-l</code>, <code>--labels</code></td><td>Метки самого Service (не селектор).</td></tr>
+        <tr><td><code>--cluster-ip</code></td><td>Конкретный ClusterIP или <code>None</code> — headless Service.</td></tr>
+        <tr><td><code>--external-ip</code></td><td>Внешний IP, который принимают узлы (поле <code>externalIPs</code>).</td></tr>
+        <tr><td><code>--load-balancer-ip</code></td><td>Запрошенный адрес балансировщика (устаревшее поле, зависит от облака).</td></tr>
+        <tr><td><code>--session-affinity</code></td><td><code>ClientIP</code> — направлять клиента на один и тот же под.</td></tr>
+        <tr><td><code>--overrides</code>, <code>--override-type</code></td><td>Дописать в создаваемый объект JSON-патч: то, чего нет во флагах.</td></tr>
+        <tr><td><code>-f</code>, <code>--filename</code></td><td>Взять объект для публикации из файла.</td></tr>
+        <tr><td><code>--dry-run</code>, <code>-o</code></td><td>Заготовка манифеста Service: <code>--dry-run=client -o yaml</code>.</td></tr>
+      </tbody>
+    </table></div>
+  </section>
+
+  <section id="examples">
+    <h2>Примеры</h2>
+    <p>Service для Deployment <code>web</code> (2 реплики nginx): селектор <code>app=web</code> скопирован, в EndpointSlice сразу два адреса подов:</p>
+    <pre class="console"><code>$ kubectl expose deployment web --port=80 --target-port=80
+service/web exposed
+$ kubectl get svc web -o wide
+NAME   TYPE        CLUSTER-IP    EXTERNAL-IP   PORT(S)   AGE   SELECTOR
+web    ClusterIP   10.96.98.32   &lt;none&gt;        80/TCP    0s    app=web
+$ kubectl get endpointslices -l kubernetes.io/service-name=web
+NAME        ADDRESSTYPE   PORTS   ENDPOINTS                AGE
+web-t6kks   IPv4          80      10.244.1.13,10.244.2.7   0s</code></pre>
+    <p>NodePort и LoadBalancer. Порт узла выбирает сервер из диапазона 30000–32767; в кластере без облачного контроллера внешний адрес так и останется <code>&lt;pending&gt;</code>:</p>
+    <pre class="console"><code>$ kubectl expose deployment web --port=80 --type=NodePort --name=web-np
+service/web-np exposed
+$ kubectl get svc web-np
+NAME     TYPE       CLUSTER-IP    EXTERNAL-IP   PORT(S)        AGE
+web-np   NodePort   10.96.79.81   &lt;none&gt;        80:30230/TCP   0s
+$ kubectl expose deployment web --port=80 --name=web-lb --type=LoadBalancer
+service/web-lb exposed
+$ kubectl get svc web-lb
+NAME     TYPE           CLUSTER-IP     EXTERNAL-IP   PORT(S)        AGE
+web-lb   LoadBalancer   10.96.255.49   &lt;pending&gt;     80:32427/TCP   0s</code></pre>
+    <p>Service на порту 8080 для пода <code>api</code> (<code>kubectl run api --image=nginx:1.27</code>, nginx внутри слушает 80-й порт):</p>
+    <pre class="console"><code>$ kubectl expose pod api --port=8080 --target-port=80 --name=api-svc
+service/api-svc exposed
+$ kubectl get endpointslices -l kubernetes.io/service-name=api-svc
+NAME            ADDRESSTYPE   PORTS   ENDPOINTS     AGE
+api-svc-tjkgl   IPv4          80      10.244.1.14   12s</code></pre>
+    <p>Без <code>--port</code> kubectl берёт <code>containerPort</code>. У Deployment <code>web</code> его нет (создан без <code>--port</code>), у <code>p80</code> (<code>kubectl create deployment p80 --image=nginx:1.27 --port=80</code>) — есть:</p>
+    <pre class="console"><code>$ kubectl expose deployment web --name=web3
+error: couldn't find port via --port flag or introspection
+$ kubectl expose deployment p80
+service/p80 exposed
+$ kubectl get svc p80
+NAME   TYPE        CLUSTER-IP     EXTERNAL-IP   PORT(S)   AGE
+p80    ClusterIP   10.96.72.148   &lt;none&gt;        80/TCP    0s</code></pre>
+    <p>Заготовка манифеста, чтобы дописать то, чего нет во флагах (несколько портов, <code>externalTrafficPolicy</code>):</p>
+    <pre class="console"><code>$ kubectl expose deployment web --port=443 --target-port=80 --name=web-https --dry-run=client -o yaml
+apiVersion: v1
+kind: Service
+metadata:
+  labels:
+    app: web
+  name: web-https
+spec:
+  ports:
+  - port: 443
+    protocol: TCP
+    targetPort: 80
+  selector:
+    app: web
+status:
+  loadBalancer: {}</code></pre>
+  </section>
+
+  <section id="pitfalls">
+    <h2>Частые ошибки</h2>
+    <div class="env warn" data-label="Service без endpoints"><p>Опечатка в <code>--selector</code> — и Service создан, но никуда не ведёт: в EndpointSlice пусто. Kubernetes это не считает ошибкой.</p>
+    <pre class="console"><code>$ kubectl expose deployment web --port=80 --name=web2 --selector=app=wbe
+service/web2 exposed
+$ kubectl get endpointslices -l kubernetes.io/service-name=web2
+NAME         ADDRESSTYPE   PORTS     ENDPOINTS   AGE
+web2-s87r2   IPv4          &lt;unset&gt;   &lt;unset&gt;     0s</code></pre>
+    <p>Сравните селектор (<code>kubectl get svc -o wide</code>) с метками подов (<code>kubectl get pods --show-labels</code>). Ещё одна причина пустых endpoints — поды не Ready (проба готовности не проходит).</p></div>
+    <div class="env warn" data-label="port и targetPort"><p><code>--port</code> — на чём слушает Service, <code>--target-port</code> — где слушает контейнер. Если приложение на 8080, а указан только <code>--port=80</code>, Service отправит трафик на 80-й порт пода — соединение будет отклонено.</p></div>
+    <div class="env warn" data-label="Имя уже занято"><p>Второй <code>expose</code> того же объекта без <code>--name</code> падает с <code>AlreadyExists</code>: имя по умолчанию совпадает с именем объекта.</p></div>
+  </section>
+
+  <section id="exam">
+    <h2>На экзамене</h2>
+    <div class="env tip"><p>Формулировка «опубликуйте Deployment как Service на порту X» — это <code>kubectl expose deployment … --port=X --target-port=…</code>, а «NodePort 30080» — <code>expose</code> с <code>--type=NodePort --dry-run=client -o yaml</code>, затем впишите <code>nodePort: 30080</code> и примените. Проверяйте временным подом: <code>kubectl run tmp --image=busybox:1.37 --rm -it --restart=Never -- wget -qO- -T 2 http://сервис:порт</code>.</p></div>
+  </section>

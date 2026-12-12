@@ -1,0 +1,109 @@
+  <section id="why">
+    <h2>Зачем</h2>
+    <p class="lead"><code>kubectl explain</code> показывает документацию по схеме любого ресурса прямо в терминале: какие поля есть, какого они типа, что обязательно и какие значения допустимы. Это та же справка, что в разделе API Reference на kubernetes.io, но взятая у вашего API-сервера — с его версией и его CRD.</p>
+  </section>
+
+  <section id="how">
+    <h2>Как работает</h2>
+    <p>kubectl скачивает у API-сервера схему OpenAPI v3 (<code>/openapi/v3</code>) и печатает описание поля по пути через точки: <code>pod.spec.containers.livenessProbe</code>. Тип можно писать любой формой — <code>pod</code>, <code>pods</code>, <code>po</code>; для одноимённых ресурсов разных групп — с группой: <code>ingresses.networking.k8s.io</code>. Пользовательские ресурсы (CRD) объясняются так же, если в CRD есть схема.</p>
+    <p>Как читать вывод: <code>&lt;string&gt;</code>, <code>&lt;integer&gt;</code>, <code>&lt;boolean&gt;</code> — простые типы; <code>&lt;[]Container&gt;</code> — список объектов; <code>&lt;map[string]string&gt;</code> — словарь; <code>-required-</code> — обязательное поле; <code>enum:</code> — допустимые значения.</p>
+  </section>
+
+  <section id="flags">
+    <h2>Флаги</h2>
+    <div class="table-wrap"><table class="data flags">
+      <thead><tr><th>Флаг</th><th>Что делает</th></tr></thead>
+      <tbody>
+        <tr><td><code>-R</code>, <code>--recursive</code></td><td>Показать дерево всех вложенных полей (без описаний).</td></tr>
+        <tr><td><code>--max-depth</code></td><td>С <code>--recursive</code>: ограничить глубину дерева; <code>0</code> — без ограничения.</td></tr>
+        <tr><td><code>--api-version</code></td><td>Версия группы: <code>--api-version=autoscaling/v2</code>.</td></tr>
+        <tr><td><code>-o</code>, <code>--output</code></td><td><code>plaintext</code> (по умолчанию, по OpenAPI v3) или <code>plaintext-openapiv2</code> — старый формат.</td></tr>
+      </tbody>
+    </table></div>
+  </section>
+
+  <section id="examples">
+    <h2>Примеры</h2>
+    <p>Поля верхнего уровня <code>spec</code> Deployment (обязательные помечены), допустимые значения <code>restartPolicy</code>, дерево <code>resources</code> и ошибка в имени поля:</p>
+    <pre class="console"><code>$ kubectl explain deployment.spec --recursive --max-depth=1
+GROUP:      apps
+KIND:       Deployment
+VERSION:    v1
+
+FIELD: spec &lt;DeploymentSpec&gt;
+
+
+DESCRIPTION:
+    Specification of the desired behavior of the Deployment.
+    DeploymentSpec is the specification of the desired behavior of the
+    Deployment.
+    
+FIELDS:
+  minReadySeconds	&lt;integer&gt;
+  paused	&lt;boolean&gt;
+  progressDeadlineSeconds	&lt;integer&gt;
+  replicas	&lt;integer&gt;
+  revisionHistoryLimit	&lt;integer&gt;
+  selector	&lt;LabelSelector&gt; -required-
+  strategy	&lt;DeploymentStrategy&gt;
+  template	&lt;PodTemplateSpec&gt; -required-
+
+$ kubectl explain pod.spec.restartPolicy
+KIND:       Pod
+VERSION:    v1
+
+FIELD: restartPolicy &lt;string&gt;
+ENUM:
+    Always
+    Never
+    OnFailure
+
+DESCRIPTION:
+    Restart policy for all containers within the pod. One of Always, OnFailure,
+    Never. In some contexts, only a subset of those values may be permitted.
+    Default to Always. More info:
+    https://kubernetes.io/docs/concepts/workloads/pods/pod-lifecycle/#restart-policy
+    
+    Possible enum values:
+     - `"Always"`
+     - `"Never"`
+     - `"OnFailure"`
+    
+
+$ kubectl explain pod.spec.containers.resources --recursive
+KIND:       Pod
+VERSION:    v1
+
+FIELD: resources &lt;ResourceRequirements&gt;
+
+
+DESCRIPTION:
+    Compute Resources required by this container. Cannot be updated. More info:
+    https://kubernetes.io/docs/concepts/configuration/manage-resources-containers/
+    ResourceRequirements describes the compute resource requirements.
+    
+FIELDS:
+  claims	&lt;[]ResourceClaim&gt;
+    name	&lt;string&gt; -required-
+    request	&lt;string&gt;
+  limits	&lt;map[string]Quantity&gt;
+  requests	&lt;map[string]Quantity&gt;
+
+$ kubectl explain pod.spec.foo
+KIND:       Pod
+VERSION:    v1
+
+error: field "foo" does not exist</code></pre>
+  </section>
+
+  <section id="pitfalls">
+    <h2>Частые ошибки</h2>
+    <div class="env warn" data-label="Путь — по полям, не по значениям"><p>Путь идёт по именам полей и не содержит индексов: <code>pod.spec.containers.ports</code>, а не <code>pod.spec.containers[0].ports</code>.</p></div>
+    <div class="env warn" data-label="Неизвестный ресурс"><p>«the server doesn't have a resource type …» — тип написан с ошибкой или его нет в кластере (CRD не установлена). Список типов — <a href="../api-resources/index.html"><code>kubectl api-resources</code></a>.</p></div>
+    <div class="env note" data-label="Дерево без описаний"><p><code>--recursive</code> печатает только имена и типы. Нашли нужное поле в дереве — спросите его описание отдельно, без <code>--recursive</code>.</p></div>
+  </section>
+
+  <section id="exam">
+    <h2>На экзамене</h2>
+    <div class="env tip"><p>Документация kubernetes.io на экзамене доступна, но <code>explain</code> быстрее, когда нужно вспомнить точное имя поля: <code>k explain pod.spec.affinity.nodeAffinity --recursive</code>, <code>k explain pod.spec.containers.securityContext</code>, <code>k explain pv.spec.persistentVolumeReclaimPolicy</code>. Для tolerations, affinity и probes генераторов нет — поля берутся отсюда.</p></div>
+  </section>

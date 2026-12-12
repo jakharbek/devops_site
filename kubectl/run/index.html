@@ -1,0 +1,159 @@
+<!doctype html>
+<!-- Страницу собирает tools/kubectl.mjs из tools/kubectl/ — не правьте её руками. -->
+<html lang="ru" data-kubectl="run">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>kubectl run · Команды kubectl — DevOps по косточкам</title>
+  <meta name="description" content="kubectl run: Один под одной командой: временные поды для проверки сети, заготовки манифестов, своя команда и аргументы. Синтаксис, флаги, примеры с настоящим выводом, частые ошибки.">
+  <link rel="icon" href="../../assets/img/favicon.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600&family=STIX+Two+Text:ital,wght@0,400;0,500;1,400&family=JetBrains+Mono:wght@400&display=swap">
+  <link rel="stylesheet" href="../../assets/css/site.css">
+  <script src="../../assets/js/boot.js" data-root="../../" data-page="doc"></script>
+  <script type="application/json" id="dv-doc">{"up":{"href":"kubectl/index.html","text":"Команды kubectl"},"kicker":"Статья 4 из 45 · Основные: создание объектов","title":"kubectl run","subtitle":"Один под одной командой: временные поды для проверки сети, заготовки манифестов, своя команда и аргументы","nav":{"prev":{"href":"kubectl/expose/index.html","n":"3","title":"kubectl expose"},"next":{"href":"kubectl/set/index.html","n":"5","title":"kubectl set"},"label":"Соседние статьи"}}</script>
+</head>
+<body>
+<main class="lesson kref">
+  <section class="unnumbered" id="about">
+    <h2>Коротко</h2>
+    <div class="table-wrap"><table class="data kref-facts">
+      <tbody>
+        <tr><td>Что делает</td><td>Запустить под с образом</td></tr>
+        <tr><td>В справке kubectl</td><td><span lang="en">Create and run a particular image in a pod.</span></td></tr>
+        <tr><td>Группа</td><td><a href="../index.html#g-basic">Основные: создание объектов</a> <span class="kref-en" lang="en">Basic Commands (Beginner)</span></td></tr>
+        <tr><td>Официальная справка</td><td><a href="https://kubernetes.io/docs/reference/kubectl/generated/kubectl_run/">kubernetes.io › kubectl run</a></td></tr>
+        <tr><td>Проверено</td><td>kubectl v1.37.4 и настоящий кластер Kubernetes v1.37.0 (kind v0.33.0: lab-control-plane, lab-worker, lab-worker2; containerd 2.3, CNI kindnet, metrics-server v0.8.0), 12.12.2026</td></tr>
+      </tbody>
+    </table></div>
+    <pre data-title="Синтаксис"><code class="language-plaintext">kubectl run NAME --image=image [--env=&quot;key=value&quot;] [--port=port] [--dry-run=server|client] [--overrides=inline-json] [--command] -- [COMMAND] [args...] [options]</code></pre>
+  </section>
+
+<section id="why">
+    <h2>Зачем</h2>
+    <p class="lead"><code>kubectl run</code> создаёт один под с одним контейнером. Не Deployment и не Job — только под (раньше, до v1.18, <code>run</code> умел создавать и другие объекты; сейчас — нет). Три главных применения: быстро запустить что-то для проверки, временный под-клиент для проверки сети и DNS и заготовка манифеста пода через <code>--dry-run=client -o yaml</code>.</p>
+  </section>
+
+  <section id="how">
+    <h2>Как работает</h2>
+    <p>kubectl собирает объект Pod: имя контейнера — как имя пода, метка <code>run=&lt;имя&gt;</code> (если не задать <code>--labels</code>), <code>restartPolicy</code> — из <code>--restart</code> (по умолчанию <code>Always</code>). Аргументы после <code>--</code>:</p>
+    <ul>
+      <li>без <code>--command</code> становятся <code>args</code> — образ запустит свой <code>ENTRYPOINT</code> с этими аргументами;</li>
+      <li>с <code>--command</code> становятся <code>command</code> — заменяют <code>ENTRYPOINT</code> образа.</li>
+    </ul>
+    <p>С <code>-i</code>/<code>-t</code> kubectl после создания ждёт, пока под запустится, и подключается к его контейнеру, как <a href="../attach/index.html"><code>attach</code></a>. С <code>--rm</code> под удаляется, когда сеанс закончился.</p>
+  </section>
+
+  <section id="flags">
+    <h2>Флаги</h2>
+    <div class="table-wrap"><table class="data flags">
+      <thead><tr><th>Флаг</th><th>Что делает</th></tr></thead>
+      <tbody>
+        <tr><td><code>--image</code></td><td>Образ контейнера (обязателен). Указывайте тег: <code>nginx:1.27</code>.</td></tr>
+        <tr><td><code>--port</code></td><td><code>containerPort</code> контейнера.</td></tr>
+        <tr><td><code>--expose</code></td><td>Сразу создать ClusterIP Service на <code>--port</code> с селектором по меткам пода.</td></tr>
+        <tr><td><code>-l</code>, <code>--labels</code></td><td>Метки пода вместо <code>run=&lt;имя&gt;</code>: <code>--labels=app=web,tier=front</code>.</td></tr>
+        <tr><td><code>--env</code></td><td>Переменная окружения <code>KEY=value</code>; флаг повторяется.</td></tr>
+        <tr><td><code>--command</code></td><td>Аргументы после <code>--</code> — это <code>command</code>, а не <code>args</code>.</td></tr>
+        <tr><td><code>--restart</code></td><td><code>Always</code> (по умолчанию), <code>OnFailure</code> или <code>Never</code>.</td></tr>
+        <tr><td><code>-i</code>, <code>--stdin</code>; <code>-t</code>, <code>--tty</code></td><td>Подключить ввод и терминал — интерактивный сеанс.</td></tr>
+        <tr><td><code>--rm</code></td><td>Удалить под после выхода из сеанса (нужен <code>-i</code> или <code>--attach</code>).</td></tr>
+        <tr><td><code>--attach</code></td><td>Подключиться к выводу без ввода.</td></tr>
+        <tr><td><code>-q</code>, <code>--quiet</code></td><td>Не печатать служебные сообщения kubectl.</td></tr>
+        <tr><td><code>--image-pull-policy</code></td><td><code>Always</code>, <code>IfNotPresent</code>, <code>Never</code>.</td></tr>
+        <tr><td><code>--annotations</code></td><td>Аннотации пода.</td></tr>
+        <tr><td><code>--privileged</code></td><td>Привилегированный контейнер (<code>securityContext.privileged: true</code>).</td></tr>
+        <tr><td><code>--overrides</code></td><td>JSON, который накладывается на собранный объект: поля, которых нет во флагах.</td></tr>
+        <tr><td><code>--pod-running-timeout</code></td><td>Сколько ждать запуска пода перед подключением (по умолчанию 1m0s).</td></tr>
+        <tr><td><code>--dry-run</code>, <code>-o</code></td><td>Заготовка манифеста пода: <code>--dry-run=client -o yaml</code>.</td></tr>
+      </tbody>
+    </table></div>
+  </section>
+
+  <section id="examples">
+    <h2>Примеры</h2>
+    <p>Под с портом и своими метками:</p>
+    <pre class="console"><code>$ kubectl run web1 --image=nginx:1.27 --port=80 --labels=app=web1,tier=front
+pod/web1 created
+$ kubectl get pod web1 --show-labels
+NAME   READY   STATUS              RESTARTS   AGE   LABELS
+web1   0/1     ContainerCreating   0          1s    app=web1,tier=front</code></pre>
+    <p>Заготовка пода со своей командой: <code>--command</code> превращает <code>sleep 3600</code> в <code>command</code>. Заметьте кавычки у <code>"3600"</code> — элементы <code>command</code> всегда строки:</p>
+    <pre class="console"><code>$ kubectl run sleeper --image=busybox:1.37 --dry-run=client -o yaml --command -- sleep 3600
+apiVersion: v1
+kind: Pod
+metadata:
+  labels:
+    run: sleeper
+  name: sleeper
+spec:
+  containers:
+  - command:
+    - sleep
+    - "3600"
+    image: busybox:1.37
+    name: sleeper
+    resources: {}
+  dnsPolicy: ClusterFirst
+  restartPolicy: Always
+status: {}</code></pre>
+    <p>Без <code>--command</code> те же слова становятся <code>args</code>:</p>
+    <pre class="console"><code>$ kubectl run echo --image=busybox:1.37 --restart=Never --dry-run=client -o yaml -- echo hello world | grep -A4 containers:
+  containers:
+  - args:
+    - echo
+    - hello
+    - world</code></pre>
+    <p>Переменные окружения:</p>
+    <pre class="console"><code>$ kubectl run cfg --image=nginx:1.27 --env=MODE=prod --env=LOG=debug --dry-run=client -o jsonpath='{.spec.containers[0].env}'; echo
+[{"name":"MODE","value":"prod"},{"name":"LOG","value":"debug"}]</code></pre>
+    <p>Временный под-клиент: проверить Service изнутри кластера и удалить под. Предупреждение о записи сеанса в логи контейнера kubectl печатает перед каждым интерактивным подключением:</p>
+    <pre class="console"><code>$ kubectl run tmp --image=busybox:1.37 --rm -it --restart=Never -- sh -c 'sleep 1; wget -qO- -T 2 http://web | grep title'
+All commands and output from this session will be recorded in container logs, including credentials and sensitive information passed through the command prompt.
+If you don't see a command prompt, try pressing enter.
+&lt;title&gt;Welcome to nginx!&lt;/title&gt;
+Session ended, resume using 'kubectl attach tmp -c tmp -n default -i -t' command
+pod "tmp" deleted from default namespace</code></pre>
+    <p>Под и Service одной командой:</p>
+    <pre class="console"><code>$ kubectl run pub --image=nginx:1.27 --port=80 --expose
+pod/pub created
+service/pub created</code></pre>
+    <p>Разовая команда с <code>--restart=Never</code>: под не перезапускается, код выхода 3 даёт статус <code>Error</code>, вывод остаётся в логах:</p>
+    <pre class="console"><code>$ kubectl run oneshot --image=busybox:1.37 --restart=Never -- sh -c 'echo done; exit 3'
+pod/oneshot created
+$ kubectl get pod oneshot
+NAME      READY   STATUS   RESTARTS   AGE
+oneshot   0/1     Error    0          4s
+$ kubectl logs oneshot
+done</code></pre>
+  </section>
+
+  <section id="pitfalls">
+    <h2>Частые ошибки</h2>
+    <div class="env warn" data-label="Флаги после --"><p>Всё после <code>--</code> принадлежит контейнеру. <code>kubectl run x -- sleep 10 --image=busybox:1.37</code> не задаст образ — <code>--image</code> уйдёт аргументом в <code>sleep</code>, а kubectl потребует <code>--image</code>.</p></div>
+    <div class="env warn" data-label="Временный под без --restart=Never"><p>С <code>--rm</code> и <code>restartPolicy: Always</code> (по умолчанию) короткая команда завершится, kubelet перезапустит контейнер — сеанс подвиснет или выведет результат несколько раз. Для одноразовых проверок всегда <code>--rm -it --restart=Never</code>.</p></div>
+    <div class="env warn" data-label="-it без терминала"><p>В скрипте (без терминала) <code>-t</code> не работает: «Unable to use a TTY - input is not a terminal». В конвейерах и CI используйте <code>-i</code> без <code>-t</code> или <code>kubectl run … --restart=Never</code>, а затем <a href="../logs/index.html"><code>kubectl logs</code></a>.</p></div>
+    <div class="env note" data-label="Под — не Deployment"><p>Под, созданный <code>run</code>, никто не пересоздаст, если узел упадёт или под удалят, и <a href="../drain/index.html"><code>drain</code></a> откажется его выселять без <code>--force</code>. Для приложений — <a href="../create/index.html#sub-deployment"><code>create deployment</code></a>.</p></div>
+  </section>
+
+  <section id="exam">
+    <h2>На экзамене</h2>
+    <div class="env tip"><p>Почти каждый под в задачах начинается с <code>k run имя --image=… $do &gt; pod.yaml</code> (где <code>do="--dry-run=client -o yaml"</code>): в заготовку дописываются тома, <code>securityContext</code>, ресурсы, пробы, <code>nodeSelector</code>. Статический под — то же, но файл кладётся в <code>/etc/kubernetes/manifests/</code> на узле.</p></div>
+    <div class="env tip"><p>Проверка сети и DNS: <code>k run tmp --image=busybox:1.37 --rm -it --restart=Never -- wget -qO- -T 2 http://сервис.namespace:порт</code> и <code>… -- nslookup сервис.namespace.svc.cluster.local</code>. Для <code>curl</code> — образ <code>curlimages/curl</code> с тегом.</p></div>
+  </section>
+
+  <section class="unnumbered" id="related">
+    <h2>Связанные команды</h2>
+    <ul class="kref-rel">
+      <li><a href="../create/index.html"><code>kubectl create</code></a> — создать объект из файла или одной командой</li>
+      <li><a href="../expose/index.html"><code>kubectl expose</code></a> — опубликовать под или Deployment как Service</li>
+      <li><a href="../exec/index.html"><code>kubectl exec</code></a> — выполнить команду в контейнере</li>
+      <li><a href="../attach/index.html"><code>kubectl attach</code></a> — подключиться к работающему контейнеру</li>
+      <li><a href="../delete/index.html"><code>kubectl delete</code></a> — удалить объекты</li>
+    </ul>
+    <p class="kref-back"><a href="../index.html">Все команды kubectl</a> · <a href="../cheatsheet/index.html">Шпаргалка</a></p>
+  </section>
+</main>
+</body>
+</html>

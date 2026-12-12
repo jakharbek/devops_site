@@ -4,7 +4,8 @@
  * блоки кода, вкладки и тесты — в светлой и тёмной теме, на широком экране и на 390 px.
  *
  *   node tools/qa.mjs                    # главные трёх языков, готовые уроки, образец оформления, 404
- *   node tools/qa.mjs --only 1.2         # один урок; также home, styleguide, cka, cks, lab, 404
+ *   node tools/qa.mjs --only 1.2         # один урок; также home, styleguide, cka, cks, lab, 404,
+ *                                        # kubectl (весь справочник) или kubectl/get (одна статья)
  *   node tools/qa.mjs --lang en          # только один язык: ru, en или uz
  *   node tools/qa.mjs --shots out/       # сохранить скриншоты (полная страница)
  *
@@ -54,9 +55,16 @@ const pages = [];
 for (const lang of langs) {
   const pre = lang === 'ru' ? '' : lang + '/';
   const list = [{ id: 'home', url: pre + 'index.html', kind: 'home' }, ...globalThis.DV.course.ready().map((l) => ({ id: l.id, url: pre + 'lessons/' + l.folder + '/index.html', kind: 'lesson' })), { id: '404', url: pre + 'no-such-page/', kind: '404' }];
-  if (lang === 'ru') list.push({ id: 'styleguide', url: 'styleguide/index.html', kind: 'doc' }, { id: 'cka', url: 'cka/index.html', kind: 'doc' }, { id: 'cks', url: 'cks/index.html', kind: 'doc' }, { id: 'lab', url: 'lab/index.html', kind: 'app' });
-  else list.push({ id: 'lab', url: lang + '/lab/index.html', kind: 'app' });
-  for (const p of list) if ((!only || p.id === only) && (p.kind === '404' || fs.existsSync(path.join(ROOT, p.url)))) pages.push({ ...p, lang });
+  if (lang === 'ru') {
+    list.push({ id: 'styleguide', url: 'styleguide/index.html', kind: 'doc' }, { id: 'cka', url: 'cka/index.html', kind: 'doc' }, { id: 'cks', url: 'cks/index.html', kind: 'doc' }, { id: 'lab', url: 'lab/index.html', kind: 'app' });
+    // справочник «Команды kubectl»: --only kubectl — весь раздел, --only kubectl/get — одна статья
+    const kdir = path.join(ROOT, 'kubectl');
+    if (fs.existsSync(kdir)) {
+      list.push({ id: 'kubectl', url: 'kubectl/index.html', kind: 'doc', section: 'kubectl' });
+      for (const d of fs.readdirSync(kdir).sort()) if (fs.existsSync(path.join(kdir, d, 'index.html'))) list.push({ id: 'kubectl/' + d, url: 'kubectl/' + d + '/index.html', kind: 'doc', section: 'kubectl' });
+    }
+  } else list.push({ id: 'lab', url: lang + '/lab/index.html', kind: 'app' });
+  for (const p of list) if ((!only || p.id === only || p.section === only) && (p.kind === '404' || fs.existsSync(path.join(ROOT, p.url)))) pages.push({ ...p, lang });
 }
 
 // CHROMIUM_PATH — свой Chromium вместо скачанного npx playwright install
@@ -126,7 +134,7 @@ for (const pg of pages) {
 
       if (shots) {
         fs.mkdirSync(shots, { recursive: true });
-        await page.screenshot({ path: path.join(shots, [pg.lang, pg.id, theme, width].join('-') + '.png'), fullPage: true });
+        await page.screenshot({ path: path.join(shots, [pg.lang, pg.id.replace(/\//g, '_'), theme, width].join('-') + '.png'), fullPage: true });
       }
 
       // взаимодействие — один раз на страницу

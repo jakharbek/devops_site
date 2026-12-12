@@ -1,0 +1,115 @@
+<!doctype html>
+<!-- Страницу собирает tools/kubectl.mjs из tools/kubectl/ — не правьте её руками. -->
+<html lang="ru" data-kubectl="annotate">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>kubectl annotate · Команды kubectl — DevOps по косточкам</title>
+  <meta name="description" content="kubectl annotate: Служебные пометки: change-cause для истории выкладок, StorageClass по умолчанию и другие. Синтаксис, флаги, примеры с настоящим выводом, частые ошибки.">
+  <link rel="icon" href="../../assets/img/favicon.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600&family=STIX+Two+Text:ital,wght@0,400;0,500;1,400&family=JetBrains+Mono:wght@400&display=swap">
+  <link rel="stylesheet" href="../../assets/css/site.css">
+  <script src="../../assets/js/boot.js" data-root="../../" data-page="doc"></script>
+  <script type="application/json" id="dv-doc">{"up":{"href":"kubectl/index.html","text":"Команды kubectl"},"kicker":"Статья 37 из 45 · Метки, аннотации, оболочка","title":"kubectl annotate","subtitle":"Служебные пометки: change-cause для истории выкладок, StorageClass по умолчанию и другие","nav":{"prev":{"href":"kubectl/label/index.html","n":"36","title":"kubectl label"},"next":{"href":"kubectl/completion/index.html","n":"38","title":"kubectl completion"},"label":"Соседние статьи"}}</script>
+</head>
+<body>
+<main class="lesson kref">
+  <section class="unnumbered" id="about">
+    <h2>Коротко</h2>
+    <div class="table-wrap"><table class="data kref-facts">
+      <tbody>
+        <tr><td>Что делает</td><td>Аннотации объектов</td></tr>
+        <tr><td>В справке kubectl</td><td><span lang="en">Update the annotations on one or more resources.</span></td></tr>
+        <tr><td>Группа</td><td><a href="../index.html#g-settings">Метки, аннотации, оболочка</a> <span class="kref-en" lang="en">Settings Commands</span></td></tr>
+        <tr><td>Официальная справка</td><td><a href="https://kubernetes.io/docs/reference/kubectl/generated/kubectl_annotate/">kubernetes.io › kubectl annotate</a></td></tr>
+        <tr><td>Проверено</td><td>kubectl v1.37.4 и настоящий кластер Kubernetes v1.37.0 (kind v0.33.0: lab-control-plane, lab-worker, lab-worker2; containerd 2.3, CNI kindnet, metrics-server v0.8.0), 12.12.2026</td></tr>
+      </tbody>
+    </table></div>
+    <pre data-title="Синтаксис"><code class="language-plaintext">kubectl annotate [--overwrite] (-f FILENAME | TYPE NAME) KEY_1=VAL_1 ... KEY_N=VAL_N [--resource-version=version] [options]</code></pre>
+  </section>
+
+<section id="why">
+    <h2>Зачем</h2>
+    <p class="lead"><code>kubectl annotate</code> управляет аннотациями — произвольными данными, прикреплёнными к объекту. По аннотациям не ищут, зато в них можно хранить длинный текст: описание, причину изменения, настройки для инструментов (Ingress-контроллеров, Prometheus, cert-manager).</p>
+  </section>
+
+  <section id="how">
+    <h2>Как работает</h2>
+    <p>Аннотация — пара <code>ключ=значение</code> в <code>metadata.annotations</code>. Ключ — по тем же правилам, что у <a href="../label/index.html">меток</a>, а значение — любая строка; общий размер всех аннотаций объекта — до 256 КБ. Синтаксис команды тот же: <code>ключ=значение</code>, <code>ключ-</code>, замена — с <code>--overwrite</code>.</p>
+    <p>Многие аннотации читают сами компоненты Kubernetes: <code>kubernetes.io/change-cause</code> попадает в <a href="../rollout/index.html#sub-history"><code>rollout history</code></a>, <code>kubectl.kubernetes.io/last-applied-configuration</code> — память <a href="../apply/index.html"><code>apply</code></a>, <code>deployment.kubernetes.io/revision</code> ставит контроллер Deployment.</p>
+  </section>
+
+  <section id="flags">
+    <h2>Флаги</h2>
+    <div class="table-wrap"><table class="data flags">
+      <thead><tr><th>Флаг</th><th>Что делает</th></tr></thead>
+      <tbody>
+        <tr><td><code>--overwrite</code></td><td>Разрешить замену значения.</td></tr>
+        <tr><td><code>--list</code></td><td>Показать аннотации объекта.</td></tr>
+        <tr><td><code>-l</code>, <code>--selector</code>; <code>--field-selector</code></td><td>Объекты по меткам или полям.</td></tr>
+        <tr><td><code>--all</code>; <code>-A</code>, <code>--all-namespaces</code></td><td>Все объекты типа; во всех namespace.</td></tr>
+        <tr><td><code>--resource-version</code></td><td>Менять, только если версия объекта совпадает.</td></tr>
+        <tr><td><code>--local</code></td><td>Только для файла <code>-f</code>, без сервера.</td></tr>
+        <tr><td><code>-f</code>, <code>-k</code>, <code>-R</code></td><td>Объекты из манифестов (обход папок у annotate включён по умолчанию).</td></tr>
+        <tr><td><code>--dry-run</code>, <code>-o</code></td><td>Показать результат, не меняя.</td></tr>
+        <tr><td><code>--field-manager</code></td><td>Имя менеджера полей (по умолчанию <code>kubectl-annotate</code>).</td></tr>
+      </tbody>
+    </table></div>
+  </section>
+
+  <section id="examples">
+    <h2>Примеры</h2>
+    <p>Значение может содержать пробелы и любой язык — возьмите его в кавычки. Причина изменения для истории выкладок:</p>
+    <pre class="console"><code>$ kubectl annotate deploy web description='Фронтенд магазина'
+deployment.apps/web annotated
+$ kubectl annotate deploy web kubernetes.io/change-cause='image nginx:1.27'
+deployment.apps/web annotated</code></pre>
+    <p>Замена — только явно:</p>
+    <pre class="console"><code>$ kubectl annotate deploy web description='Новое описание'
+error: --overwrite is false but found the following declared annotation(s): 'description' already has a value (Фронтенд магазина)
+$ kubectl annotate deploy web description='Новое описание' --overwrite
+deployment.apps/web annotated</code></pre>
+    <p>Посмотреть все или одну, удалить:</p>
+    <pre class="console"><code>$ kubectl annotate deploy web --list
+kubernetes.io/change-cause=image nginx:1.27
+deployment.kubernetes.io/revision=1
+description=Новое описание
+$ kubectl get deploy web -o jsonpath='{.metadata.annotations.description}{"\n"}'
+Новое описание
+$ kubectl annotate deploy web description-
+deployment.apps/web annotated</code></pre>
+    <p>Массово:</p>
+    <pre class="console"><code>$ kubectl annotate pods --all owner=team-a
+pod/a annotated
+pod/b annotated
+pod/web-69c6f74b8b-nkcjk annotated
+pod/web-69c6f74b8b-nwzg6 annotated
+pod/web-69c6f74b8b-w2gqs annotated</code></pre>
+  </section>
+
+  <section id="pitfalls">
+    <h2>Частые ошибки</h2>
+    <div class="env warn" data-label="Аннотация шаблона перезапускает поды"><p>Изменение аннотации в <code>spec.template.metadata.annotations</code> Deployment — это новый шаблон и новая выкладка. Именно так работает <a href="../rollout/index.html#sub-restart"><code>rollout restart</code></a> (аннотация <code>kubectl.kubernetes.io/restartedAt</code>). А <code>kubectl annotate deploy</code> меняет аннотации самого Deployment и поды не трогает.</p></div>
+    <div class="env warn" data-label="Опечатка в ключе — тишина"><p>Ингресс-контроллеры и другие инструменты молча игнорируют незнакомые аннотации. Неработающая настройка Ingress часто оказывается опечаткой в ключе аннотации — сверяйте с документацией контроллера.</p></div>
+    <div class="env note" data-label="Не храните секреты"><p>Аннотации видит любой, кто может читать объект. Пароли и токены — только в Secret.</p></div>
+  </section>
+
+  <section id="exam">
+    <h2>На экзамене</h2>
+    <div class="env tip"><p>«Запишите причину изменения в историю выкладок»: после изменения — <code>k annotate deploy имя kubernetes.io/change-cause='…' --overwrite</code>, проверка — <code>k rollout history deploy имя</code>.</p></div>
+  </section>
+
+  <section class="unnumbered" id="related">
+    <h2>Связанные команды</h2>
+    <ul class="kref-rel">
+      <li><a href="../label/index.html"><code>kubectl label</code></a> — метки объектов</li>
+      <li><a href="../rollout/index.html"><code>kubectl rollout</code></a> — управлять выкладкой</li>
+      <li><a href="../patch/index.html"><code>kubectl patch</code></a> — точечно изменить поля</li>
+    </ul>
+    <p class="kref-back"><a href="../index.html">Все команды kubectl</a> · <a href="../cheatsheet/index.html">Шпаргалка</a></p>
+  </section>
+</main>
+</body>
+</html>

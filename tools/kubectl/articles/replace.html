@@ -1,0 +1,78 @@
+  <section id="why">
+    <h2>Зачем</h2>
+    <p class="lead"><code>kubectl replace</code> заменяет объект целиком тем, что в файле. Главный практический сценарий — <code>replace --force</code>: удалить и создать заново объект, у которого изменилось неизменяемое поле (большинство полей пода, селектор, <code>clusterIP</code>).</p>
+  </section>
+
+  <section id="how">
+    <h2>Как работает</h2>
+    <p>Это запрос <code>PUT</code>: сервер берёт присланный объект целиком вместо текущего. Поля, которых нет в файле, исчезают (кроме тех, что заполняет сам сервер); слияния, как у <a href="../apply/index.html"><code>apply</code></a>, нет. Объект должен существовать — иначе <code>NotFound</code>.</p>
+    <p>Если в файле есть <code>metadata.resourceVersion</code>, сервер проверяет, что объект с тех пор не менялся (оптимистическая блокировка) — иначе <code>Conflict</code>. Если поля нет — объект перезаписывается без проверки.</p>
+    <p><code>--force</code> меняет механизм: объект удаляется (с ожиданием) и создаётся заново из файла. Это даёт обойти неизменяемые поля, но для пода означает перезапуск, а для сервиса — новый ClusterIP.</p>
+  </section>
+
+  <section id="flags">
+    <h2>Флаги</h2>
+    <div class="table-wrap"><table class="data flags">
+      <thead><tr><th>Флаг</th><th>Что делает</th></tr></thead>
+      <tbody>
+        <tr><td><code>-f</code>, <code>--filename</code></td><td>Файл, папка, URL или <code>-</code>.</td></tr>
+        <tr><td><code>-k</code>, <code>-R</code></td><td>Kustomize, рекурсивный обход папок.</td></tr>
+        <tr><td><code>--force</code></td><td>Удалить и создать заново.</td></tr>
+        <tr><td><code>--grace-period</code></td><td>При <code>--force</code>: время на завершение (−1 — из объекта).</td></tr>
+        <tr><td><code>--cascade</code></td><td>При <code>--force</code>: как удалять зависимые объекты (<code>background</code>, <code>foreground</code>, <code>orphan</code>).</td></tr>
+        <tr><td><code>--timeout</code>, <code>--wait</code></td><td>При <code>--force</code>: сколько и ждать ли удаления.</td></tr>
+        <tr><td><code>--save-config</code></td><td>Записать аннотацию <code>last-applied-configuration</code> — чтобы потом работал apply.</td></tr>
+        <tr><td><code>--subresource</code></td><td>Заменить подресурс (<code>status</code>, <code>scale</code>).</td></tr>
+        <tr><td><code>--raw</code></td><td>PUT по сырому URI на сервер с телом из <code>-f</code>.</td></tr>
+        <tr><td><code>--dry-run</code>, <code>-o</code>, <code>--validate</code></td><td>Проверка без изменений, вывод, проверка схемы.</td></tr>
+        <tr><td><code>--field-manager</code></td><td>Имя менеджера полей (по умолчанию <code>kubectl-replace</code>).</td></tr>
+      </tbody>
+    </table></div>
+  </section>
+
+  <section id="examples">
+    <h2>Примеры</h2>
+    <p>Выгрузить, поправить, заменить. Второй раз тот же файл не проходит: <code>resourceVersion</code> в нём устарела. Без этого поля проверка не выполняется:</p>
+    <pre class="console"><code>$ kubectl get cm app -o yaml &gt; app-cm.yaml
+$ sed -i 's/DEBUG: "1"/DEBUG: "0"/' app-cm.yaml; kubectl replace -f app-cm.yaml
+configmap/app replaced
+$ kubectl replace -f app-cm.yaml
+Error from server (Conflict): error when replacing "app-cm.yaml": Operation cannot be fulfilled on configmaps "app": the object has been modified; please apply your changes to the latest version and try again
+$ sed -i '/resourceVersion/d' app-cm.yaml; kubectl replace -f app-cm.yaml
+configmap/app replaced</code></pre>
+    <p>Замена — целиком: в новом ConfigMap только один ключ, старые пропали. Несуществующий объект заменить нельзя:</p>
+    <pre class="console"><code>$ kubectl create cm app --from-literal=FRESH=yes --dry-run=client -o yaml | kubectl replace -f -
+configmap/app replaced
+$ kubectl get cm app -o jsonpath='{.data}{"\n"}'
+{"FRESH":"yes"}
+$ kubectl create cm ghost --from-literal=a=1 --dry-run=client -o yaml | kubectl replace -f -
+Error from server (NotFound): error when replacing "STDIN": configmaps "ghost" not found</code></pre>
+    <p>Под с новой меткой и без автоматически добавленных полей: обычная замена запрещена (длинная разница от сервера сокращена), <code>--force</code> пересоздаёт под:</p>
+    <pre class="console"><code>$ kubectl run solo2 --image=nginx:1.27 --dry-run=client -o yaml | sed 's/solo2/solo/; s/run: solo/run: solo\n    tier: x/' &gt; solo-new.yaml; kubectl replace -f solo-new.yaml
+The Pod "solo" is invalid: spec: Forbidden: pod updates may not change fields other than `spec.containers[*].image`,`spec.initContainers[*].image`,`spec.activeDeadlineSeconds`,`spec.tolerations` (only additions to existing tolerations),`spec.terminationGracePeriodSeconds` (allow it to be set to 1 if it was previously negative)
+@@ -1,97 +1,5 @@
+ {
+- "Volumes": [
+…
+- "NodeName": "lab-worker2",
++ "NodeName": "",
+…
+$ kubectl replace --force -f solo-new.yaml
+pod "solo" deleted from default namespace
+pod/solo replaced
+$ kubectl get pod solo --show-labels
+NAME   READY   STATUS              RESTARTS   AGE   LABELS
+solo   0/1     ContainerCreating   0          0s    run=solo,tier=x</code></pre>
+  </section>
+
+  <section id="pitfalls">
+    <h2>Частые ошибки</h2>
+    <div class="env danger" data-label="--force — это удаление"><p>Под пересоздаётся (с простоем, данные <code>emptyDir</code> теряются), у сервиса меняется ClusterIP, у PVC при политике <code>Delete</code> может удалиться том. Убедитесь, что пересоздание допустимо.</p></div>
+    <div class="env warn" data-label="replace стирает чужие поля"><p>Всё, что не вошло в файл, исчезнет: аннотации, метки от других инструментов, поля, добавленные контроллерами в <code>spec</code>. Для частичных изменений — <a href="../patch/index.html"><code>patch</code></a> или <a href="../apply/index.html"><code>apply</code></a>.</p></div>
+    <div class="env note" data-label="Файл из get -o yaml"><p>Выгрузка содержит <code>status</code>, <code>uid</code>, <code>resourceVersion</code>, <code>creationTimestamp</code>. Для <code>replace</code> они не мешают (лишнее сервер игнорирует), но <code>resourceVersion</code> включает проверку на конфликт.</p></div>
+  </section>
+
+  <section id="exam">
+    <h2>На экзамене</h2>
+    <div class="env tip"><p>Изменить под (добавить том, ресурсы, securityContext): <code>k get pod x -o yaml &gt; x.yaml</code> → правка → <code>k replace --force -f x.yaml</code>. Если <a href="../edit/index.html"><code>k edit</code></a> отказался сохранять изменение пода, он сохраняет вашу версию во временный файл (<code>/tmp/kubectl-edit-….yaml</code>) — подставьте его в ту же команду.</p></div>
+  </section>

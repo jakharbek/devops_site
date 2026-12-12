@@ -1,0 +1,220 @@
+<!doctype html>
+<!-- Страницу собирает tools/kubectl.mjs из tools/kubectl/ — не правьте её руками. -->
+<html lang="ru" data-kubectl="auth">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>kubectl auth · Команды kubectl — DevOps по косточкам</title>
+  <meta name="description" content="kubectl auth: can-i для себя и от имени других, whoami, reconcile для RBAC-манифестов. Синтаксис, флаги, примеры с настоящим выводом, частые ошибки.">
+  <link rel="icon" href="../../assets/img/favicon.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600&family=STIX+Two+Text:ital,wght@0,400;0,500;1,400&family=JetBrains+Mono:wght@400&display=swap">
+  <link rel="stylesheet" href="../../assets/css/site.css">
+  <script src="../../assets/js/boot.js" data-root="../../" data-page="doc"></script>
+  <script type="application/json" id="dv-doc">{"up":{"href":"kubectl/index.html","text":"Команды kubectl"},"kicker":"Статья 27 из 45 · Диагностика и отладка","title":"kubectl auth","subtitle":"can-i для себя и от имени других, whoami, reconcile для RBAC-манифестов","nav":{"prev":{"href":"kubectl/cp/index.html","n":"26","title":"kubectl cp"},"next":{"href":"kubectl/debug/index.html","n":"28","title":"kubectl debug"},"label":"Соседние статьи"}}</script>
+</head>
+<body>
+<main class="lesson kref">
+  <section class="unnumbered" id="about">
+    <h2>Коротко</h2>
+    <div class="table-wrap"><table class="data kref-facts">
+      <tbody>
+        <tr><td>Что делает</td><td>Проверить права</td></tr>
+        <tr><td>В справке kubectl</td><td><span lang="en">Inspect authorization.</span></td></tr>
+        <tr><td>Группа</td><td><a href="../index.html#g-debug">Диагностика и отладка</a> <span class="kref-en" lang="en">Troubleshooting and Debugging Commands</span></td></tr>
+        <tr><td>Подкоманды</td><td><span class="kref-subs"><a href="#sub-can-i"><code>can-i</code></a> <a href="#sub-reconcile"><code>reconcile</code></a> <a href="#sub-whoami"><code>whoami</code></a></span></td></tr>
+        <tr><td>Официальная справка</td><td><a href="https://kubernetes.io/docs/reference/kubectl/generated/kubectl_auth/">kubernetes.io › kubectl auth</a></td></tr>
+        <tr><td>Проверено</td><td>kubectl v1.37.4 и настоящий кластер Kubernetes v1.37.0 (kind v0.33.0: lab-control-plane, lab-worker, lab-worker2; containerd 2.3, CNI kindnet, metrics-server v0.8.0), 12.12.2026</td></tr>
+      </tbody>
+    </table></div>
+    <pre data-title="Синтаксис"><code class="language-plaintext">kubectl auth [flags] [options]</code></pre>
+  </section>
+
+<section id="why">
+    <h2>Зачем</h2>
+    <p class="lead"><code>kubectl auth</code> отвечает на вопросы о доступе: кто я для кластера (<code>whoami</code>), можно ли мне — или другому пользователю, сервисному аккаунту — выполнить действие (<code>can-i</code>), и как безопасно привести роли RBAC к нужному виду (<code>reconcile</code>).</p>
+  </section>
+
+  <section id="how">
+    <h2>Как работает</h2>
+    <p>Запрос к Kubernetes проходит два шага: <strong>аутентификация</strong> (кто вы: сертификат, токен, OIDC) и <strong>авторизация</strong> (что вам можно: обычно RBAC — роли и привязки). <code>whoami</code> показывает результат первого шага, <code>can-i</code> — спрашивает у сервера ответ второго, создавая объект <code>SelfSubjectAccessReview</code>. Ничего при этом не выполняется — только проверка.</p>
+    <p>С глобальными флагами <code>--as</code> и <code>--as-group</code> kubectl действует от имени другого субъекта (impersonation; это право есть у администратора). Сервисный аккаунт записывается как <code>system:serviceaccount:namespace:имя</code>.</p>
+  </section>
+
+  <section id="subcommands">
+    <h2>Подкоманды</h2>
+    <h3 id="sub-can-i"><code>auth can-i</code></h3>
+    <p><code>kubectl auth can-i ГЛАГОЛ РЕСУРС[/ИМЯ]</code> → <code>yes</code> или <code>no</code> (код выхода 0 или 1). Глаголы — как в RBAC: <code>get</code>, <code>list</code>, <code>watch</code>, <code>create</code>, <code>update</code>, <code>patch</code>, <code>delete</code>, <code>deletecollection</code>, а также <code>use</code>, <code>bind</code>, <code>escalate</code>, <code>impersonate</code>. Подресурсы — через <code>/</code> (<code>pods/exec</code>) или <code>--subresource</code>. Нересурсные адреса API — путём: <code>get /healthz</code>. <code>--list</code> перечисляет все права субъекта в namespace.</p>
+    <h3 id="sub-reconcile"><code>auth reconcile</code></h3>
+    <p>Применяет манифесты Role, ClusterRole, RoleBinding и ClusterRoleBinding <em>бережно</em>: создаёт недостающие объекты, добавляет недостающие правила и субъекты, но по умолчанию ничего не убирает. Удаление лишнего — только явно, флагами <code>--remove-extra-permissions</code> и <code>--remove-extra-subjects</code>. Так обновляют RBAC в системах, где роли дополняют разные команды.</p>
+    <h3 id="sub-whoami"><code>auth whoami</code></h3>
+    <p>Показывает, кем вас видит API-сервер: имя, группы и дополнительные атрибуты (объект <code>SelfSubjectReview</code>). Полезно, когда непонятно, какие учётные данные в kubeconfig реально используются.</p>
+  </section>
+
+  <section id="flags">
+    <h2>Флаги</h2>
+    <div class="table-wrap"><table class="data flags">
+      <thead><tr><th>Флаг</th><th>Что делает</th></tr></thead>
+      <tbody>
+        <tr><td><code>--list</code></td><td><code>can-i</code>: все права в namespace.</td></tr>
+        <tr><td><code>-A</code>, <code>--all-namespaces</code></td><td><code>can-i</code>: проверить во всех namespace.</td></tr>
+        <tr><td><code>--subresource</code></td><td><code>can-i</code>: подресурс (<code>scale</code>, <code>log</code>, <code>status</code>…).</td></tr>
+        <tr><td><code>-q</code>, <code>--quiet</code></td><td><code>can-i</code>: ничего не печатать, только код выхода — для скриптов.</td></tr>
+        <tr><td><code>--no-headers</code></td><td><code>can-i --list</code>: без заголовка.</td></tr>
+        <tr><td><code>-f</code>, <code>-k</code>, <code>-R</code></td><td><code>reconcile</code>: манифесты из файлов или Kustomize.</td></tr>
+        <tr><td><code>--remove-extra-permissions</code></td><td><code>reconcile</code>: убрать из ролей правила, которых нет в манифесте.</td></tr>
+        <tr><td><code>--remove-extra-subjects</code></td><td><code>reconcile</code>: убрать из привязок лишних субъектов.</td></tr>
+        <tr><td><code>--dry-run</code></td><td><code>reconcile</code>: показать изменения, не применяя.</td></tr>
+        <tr><td><code>-o</code>, <code>--output</code></td><td><code>reconcile</code>, <code>whoami</code>: формат вывода (<code>yaml</code>, <code>json</code>, <code>jsonpath</code>…).</td></tr>
+        <tr><td><code>--as</code>, <code>--as-group</code></td><td>Глобальные: выполнить от имени пользователя или группы.</td></tr>
+      </tbody>
+    </table></div>
+  </section>
+
+  <section id="examples">
+    <h2>Примеры</h2>
+    <p>Кто я. Администратор kind аутентифицирован сертификатом; с <code>--as</code> — от имени другого пользователя:</p>
+    <pre class="console"><code>$ kubectl auth whoami
+ATTRIBUTE                                           VALUE
+Username                                            kubernetes-admin
+Groups                                              [kubeadm:cluster-admins system:authenticated]
+Extra: authentication.kubernetes.io/credential-id   [X509SHA256=ef5193867cc33b9fcb2b0ef88406f87f7f98b3732ee0af4716761b979ef7b41c]
+$ kubectl auth whoami --as=jane --as-group=devs
+ATTRIBUTE   VALUE
+Username    jane
+Groups      [devs system:authenticated]
+$ kubectl auth whoami -o jsonpath='{.status.userInfo.username}{"\n"}'
+kubernetes-admin</code></pre>
+    <p>Подготовка: в namespace <code>dev</code> сервисному аккаунту <code>ci</code> выдана Role <code>deployer</code> (<code>get, list, create, update, patch</code> на <code>deployments</code> и <code>deployments/scale</code>), пользователю <code>jane</code> — встроенная ClusterRole <code>view</code>:</p>
+    <pre class="console"><code>$ kubectl auth can-i create deployments -n dev --as=system:serviceaccount:dev:ci
+yes
+$ kubectl auth can-i delete deployments -n dev --as=system:serviceaccount:dev:ci
+no
+$ kubectl auth can-i create deployments --as=system:serviceaccount:dev:ci
+no
+$ kubectl auth can-i update deployments --subresource=scale -n dev --as=system:serviceaccount:dev:ci
+yes</code></pre>
+    <p>Третья проверка — <code>no</code>, потому что без <code>-n</code> вопрос задан про namespace <code>default</code>, где у <code>ci</code> прав нет. Роль <code>view</code>: журналы читать можно, секреты и exec — нельзя:</p>
+    <pre class="console"><code>$ kubectl auth can-i list secrets -n dev --as=jane
+no
+$ kubectl auth can-i get pods/log -n dev --as=jane
+yes
+$ kubectl auth can-i create pods/exec -n dev --as=jane
+no
+$ kubectl auth can-i get deploy/web -n dev --as=jane
+yes</code></pre>
+    <p>Для скриптов — только код выхода:</p>
+    <pre class="console"><code>$ kubectl auth can-i get pods -n dev --as=jane -q; echo "код: $?"
+код: 0
+$ kubectl auth can-i delete pods -n dev --as=jane -q; echo "код: $?"
+код: 1</code></pre>
+    <p>Все права сервисного аккаунта в namespace. Кроме выданных, видны права, которые есть у всех аутентифицированных (на обзор API и самопроверки):</p>
+    <pre class="console"><code>$ kubectl auth can-i --list -n dev --as=system:serviceaccount:dev:ci
+Resources                                       Non-Resource URLs                      Resource Names   Verbs
+selfsubjectreviews.authentication.k8s.io        []                                     []               [create]
+selfsubjectaccessreviews.authorization.k8s.io   []                                     []               [create]
+selfsubjectrulesreviews.authorization.k8s.io    []                                     []               [create]
+deployments.apps/scale                          []                                     []               [get list create update patch]
+deployments.apps                                []                                     []               [get list create update patch]
+clustertrustbundles.certificates.k8s.io         []                                     []               [get list watch]
+                                                [/.well-known/openid-configuration/]   []               [get]
+                                                [/.well-known/openid-configuration]    []               [get]
+                                                [/api/*]                               []               [get]
+                                                [/api]                                 []               [get]
+                                                [/apis/*]                              []               [get]
+                                                [/apis]                                []               [get]
+                                                [/healthz]                             []               [get]
+                                                [/healthz]                             []               [get]
+                                                [/livez]                               []               [get]
+                                                [/livez]                               []               [get]
+                                                [/openapi/*]                           []               [get]
+                                                [/openapi]                             []               [get]
+                                                [/openid/v1/jwks/]                     []               [get]
+                                                [/openid/v1/jwks]                      []               [get]
+                                                [/readyz]                              []               [get]
+                                                [/readyz]                              []               [get]
+                                                [/version/]                            []               [get]
+                                                [/version/]                            []               [get]
+                                                [/version]                             []               [get]
+                                                [/version]                             []               [get]
+$ kubectl auth can-i get /healthz
+yes</code></pre>
+    <p><code>reconcile</code>: первый запуск создаёт объекты, второй ничего не меняет:</p>
+    <pre data-title="rbac.yaml"><code class="language-yaml">apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: reader
+  namespace: dev
+rules:
+- apiGroups: [""]
+  resources: ["pods", "configmaps"]
+  verbs: ["get", "list"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: reader
+  namespace: dev
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: reader
+subjects:
+- kind: ServiceAccount
+  name: ci
+  namespace: dev</code></pre>
+    <pre class="console"><code>$ kubectl auth reconcile -f rbac.yaml
+role.rbac.authorization.k8s.io/reader reconciled
+	reconciliation required create
+	missing rules added:
+		{Verbs:[get list] APIGroups:[] Resources:[pods configmaps] ResourceNames:[] NonResourceURLs:[]}
+rolebinding.rbac.authorization.k8s.io/reader reconciled
+	reconciliation required create
+	missing subjects added:
+		{Kind:ServiceAccount APIGroup: Name:ci Namespace:dev}
+$ kubectl auth reconcile -f rbac.yaml
+role.rbac.authorization.k8s.io/reader reconciled
+rolebinding.rbac.authorization.k8s.io/reader reconciled</code></pre>
+    <p>Файл <code>rbac-less.yaml</code> — тот же, но без <code>configmaps</code>. Обычный reconcile лишнее право не убирает; с <code>--remove-extra-permissions</code> — убирает:</p>
+    <pre class="console"><code>$ kubectl auth reconcile -f rbac-less.yaml
+role.rbac.authorization.k8s.io/reader reconciled
+rolebinding.rbac.authorization.k8s.io/reader reconciled
+$ kubectl get role reader -n dev -o jsonpath='{.rules[0].resources}{"\n"}'
+["pods","configmaps"]
+$ kubectl auth reconcile -f rbac-less.yaml --remove-extra-permissions
+role.rbac.authorization.k8s.io/reader reconciled
+	reconciliation required update
+	extra rules removed:
+		{Verbs:[get] APIGroups:[] Resources:[configmaps] ResourceNames:[] NonResourceURLs:[]}
+		{Verbs:[list] APIGroups:[] Resources:[configmaps] ResourceNames:[] NonResourceURLs:[]}
+rolebinding.rbac.authorization.k8s.io/reader reconciled
+$ kubectl get role reader -n dev -o jsonpath='{.rules[0].resources}{"\n"}'
+["pods"]</code></pre>
+  </section>
+
+  <section id="pitfalls">
+    <h2>Частые ошибки</h2>
+    <div class="env warn" data-label="Не тот namespace"><p><code>can-i</code> без <code>-n</code> проверяет текущий namespace. Права из Role действуют только в её namespace — <code>no</code> в соседнем не означает, что роль сломана.</p></div>
+    <div class="env warn" data-label="Опечатка в имени аккаунта"><p><code>--as=system:serviceaccount:dev:cl</code> (опечатка) тоже даст <code>no</code> — сервер не проверяет, существует ли субъект. Сверяйте имя с <code>k get sa -n dev</code>.</p></div>
+    <div class="env note" data-label="can-i не учитывает допуск"><p>Ответ <code>yes</code> — это только авторизация. Запрос всё ещё может отвергнуть допуск (admission): квота, Pod Security, политики Kyverno или Gatekeeper.</p></div>
+  </section>
+
+  <section id="exam">
+    <h2>На экзамене</h2>
+    <div class="env tip"><p>После создания Role/RoleBinding (<a href="../create/index.html#sub-role"><code>k create role</code></a>, <a href="../create/index.html#sub-rolebinding"><code>k create rolebinding</code></a>) всегда проверяйте результат: <code>k auth can-i ГЛАГОЛ РЕСУРС -n NS --as=system:serviceaccount:NS:SA</code> — и положительный случай, и отрицательный. Это занимает секунды и ловит ошибки в namespace и именах.</p></div>
+  </section>
+
+  <section class="unnumbered" id="related">
+    <h2>Связанные команды</h2>
+    <ul class="kref-rel">
+      <li><a href="../create/index.html"><code>kubectl create</code></a> — создать объект из файла или одной командой</li>
+      <li><a href="../certificate/index.html"><code>kubectl certificate</code></a> — одобрить или отклонить CSR</li>
+      <li><a href="../config/index.html"><code>kubectl config</code></a> — kubeconfig: кластеры, пользователи, контексты</li>
+      <li><a href="../get/index.html"><code>kubectl get</code></a> — показать объекты</li>
+    </ul>
+    <p class="kref-back"><a href="../index.html">Все команды kubectl</a> · <a href="../cheatsheet/index.html">Шпаргалка</a></p>
+  </section>
+</main>
+</body>
+</html>

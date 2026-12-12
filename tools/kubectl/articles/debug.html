@@ -1,0 +1,135 @@
+  <section id="why">
+    <h2>Зачем</h2>
+    <p class="lead"><code>kubectl debug</code> даёт инструменты для разбора там, где их нет: добавляет в работающий под временный контейнер с утилитами, делает копию пода с другим образом или командой, запускает привилегированный под на узле с доступом к его файловой системе. Главное средство, когда <a href="../exec/index.html"><code>exec</code></a> не помогает — в образе нет оболочки или контейнер падает сразу при старте.</p>
+  </section>
+
+  <section id="how">
+    <h2>Как работает</h2>
+    <p>Три режима — по тому, что указано:</p>
+    <div class="table-wrap"><table class="data">
+      <thead><tr><th>Режим</th><th>Команда</th><th>Что происходит</th></tr></thead>
+      <tbody>
+        <tr><td>Временный контейнер</td><td><code>debug под --image=…</code></td><td>В <code>spec.ephemeralContainers</code> пода добавляется контейнер. Под не перезапускается. С <code>--target</code> контейнер видит процессы указанного контейнера (общее пространство PID).</td></tr>
+        <tr><td>Копия пода</td><td><code>debug под --copy-to=имя …</code></td><td>Создаётся новый под — копия исходного с изменениями: другой образ (<code>--set-image</code>), другая команда, дополнительный контейнер. Исходный не трогается.</td></tr>
+        <tr><td>Узел</td><td><code>debug node/узел --image=…</code></td><td>На узле создаётся под в пространствах имён хоста (<code>hostNetwork</code>, <code>hostPID</code>), файловая система узла смонтирована в <code>/host</code>.</td></tr>
+      </tbody>
+    </table></div>
+    <p>Временный контейнер нельзя удалить или перезапустить: он остаётся в описании пода до удаления самого пода. <code>--profile</code> задаёт набор прав контейнера отладки: <code>general</code> (по умолчанию), <code>baseline</code>, <code>restricted</code> (под требования Pod Security), <code>netadmin</code> (NET_ADMIN и NET_RAW — для tcpdump), <code>sysadmin</code> (привилегированный).</p>
+  </section>
+
+  <section id="flags">
+    <h2>Флаги</h2>
+    <div class="table-wrap"><table class="data flags">
+      <thead><tr><th>Флаг</th><th>Что делает</th></tr></thead>
+      <tbody>
+        <tr><td><code>--image</code></td><td>Образ контейнера отладки.</td></tr>
+        <tr><td><code>-i</code>, <code>-t</code></td><td>Интерактивно, с терминалом (подключиться сразу).</td></tr>
+        <tr><td><code>--target</code></td><td>Временный контейнер: видеть процессы этого контейнера.</td></tr>
+        <tr><td><code>-c</code>, <code>--container</code></td><td>Имя контейнера отладки (иначе <code>debugger-xxxxx</code>); с <code>--copy-to</code> — какой контейнер менять.</td></tr>
+        <tr><td><code>--copy-to</code></td><td>Сделать копию пода с этим именем.</td></tr>
+        <tr><td><code>--set-image</code></td><td>В копии заменить образы: <code>контейнер=образ</code>, <code>*=образ</code> — все.</td></tr>
+        <tr><td><code>--replace</code></td><td>Удалить исходный под после создания копии.</td></tr>
+        <tr><td><code>--same-node</code></td><td>Копию — на тот же узел.</td></tr>
+        <tr><td><code>--share-processes</code></td><td>В копии — общее пространство процессов (по умолчанию <code>true</code>).</td></tr>
+        <tr><td><code>--keep-labels</code>, <code>--keep-annotations</code></td><td>Сохранить в копии метки и аннотации (по умолчанию убираются — чтобы копия не попала в сервис).</td></tr>
+        <tr><td><code>--keep-liveness</code>, <code>--keep-readiness</code>, <code>--keep-startup</code></td><td>Сохранить в копии пробы (по умолчанию убираются).</td></tr>
+        <tr><td><code>--keep-init-containers</code></td><td>Сохранить init-контейнеры (по умолчанию <code>true</code>).</td></tr>
+        <tr><td><code>--profile</code></td><td>Профиль прав: <code>general</code>, <code>baseline</code>, <code>restricted</code>, <code>netadmin</code>, <code>sysadmin</code>.</td></tr>
+        <tr><td><code>--custom</code></td><td>Файл с частичной спецификацией контейнера, дополняющей профиль.</td></tr>
+        <tr><td><code>--env</code></td><td>Переменные окружения контейнера отладки.</td></tr>
+        <tr><td><code>--arguments-only</code></td><td>Слова после <code>--</code> — аргументы, а не команда.</td></tr>
+        <tr><td><code>--attach</code></td><td>Подключиться к контейнеру (по умолчанию — когда есть <code>-i</code>).</td></tr>
+        <tr><td><code>--image-pull-policy</code></td><td>Политика загрузки образа.</td></tr>
+        <tr><td><code>-q</code>, <code>--quiet</code></td><td>Без служебных сообщений.</td></tr>
+        <tr><td><code>-f</code>, <code>--filename</code></td><td>Под из манифеста.</td></tr>
+      </tbody>
+    </table></div>
+  </section>
+
+  <section id="examples">
+    <h2>Примеры</h2>
+    <p>Временный контейнер рядом с контейнером <code>main</code>: виден его PID 1, а через <code>/proc/1/root</code> — его файловая система:</p>
+    <pre class="console"><code>$ kubectl debug -it app --image=busybox:1.37 --target=main
+Targeting container "main". If you don't see processes from this container it may be because the container runtime doesn't support this feature.
+Defaulting debug container name to debugger-hqll5.
+All commands and output from this session will be recorded in container logs, including credentials and sensitive information passed through the command prompt.
+If you don't see a command prompt, try pressing enter.
+/ # ps
+PID   USER     TIME  COMMAND
+    1 root      0:00 sh -c i=0; while true; do i=$((i+1)); echo "tick $i"; slee
+  223 root      0:00 sh
+  234 root      0:00 sleep 2
+  235 root      0:00 ps
+/ # ls /proc/1/root/etc | head -3
+group
+hostname
+hosts
+/ # exit
+Session ended, the ephemeral container will not be restarted but may be reattached using 'kubectl attach app -c debugger-hqll5 -n default -i -t' if it is still running</code></pre>
+    <p>Без терминала: команда выполняется во временном контейнере, результат — в его журнале. Сами временные контейнеры остаются в описании пода:</p>
+    <pre class="console"><code>$ kubectl debug app --image=busybox:1.37 --target=main -c peek -- ps
+Targeting container "main". If you don't see processes from this container it may be because the container runtime doesn't support this feature.
+$ sleep 4; kubectl logs app -c peek
+PID   USER     TIME  COMMAND
+    1 root      0:00 sh -c i=0; while true; do i=$((i+1)); echo "tick $i"; sleep 2; done
+  239 root      0:00 sleep 2
+  240 root      0:00 ps
+$ kubectl get pod app -o jsonpath='{.spec.ephemeralContainers[*].name}{"\n"}'
+debugger-hqll5 peek</code></pre>
+    <p>Копия с исправленным образом — проверить гипотезу, не трогая исходный под:</p>
+    <pre class="console"><code>$ kubectl debug broken --copy-to=broken-fixed --set-image=broken=nginx:1.27
+$ sleep 6; kubectl get pod broken broken-fixed
+NAME           READY   STATUS             RESTARTS   AGE
+broken         0/1     ImagePullBackOff   0          8m7s
+broken-fixed   1/1     Running            0          6s</code></pre>
+    <p>Контейнер падает при старте — копия с другой командой, чтобы зайти внутрь и посмотреть, чего не хватает:</p>
+    <pre class="console"><code>$ kubectl debug crash --copy-to=crash-debug --container=app -- sleep 1d
+$ sleep 5; kubectl get pod crash-debug
+NAME          READY   STATUS    RESTARTS   AGE
+crash-debug   1/1     Running   0          5s
+$ kubectl exec crash-debug -- sh -c 'ls /etc | head -3'
+group
+hostname
+hosts</code></pre>
+    <p>Копия с дополнительным контейнером <code>tools</code> и общим пространством процессов:</p>
+    <pre class="console"><code>$ kubectl debug app --copy-to=app-copy --image=busybox:1.37 --share-processes -c tools -- sleep 1d
+$ sleep 5; kubectl get pod app-copy
+NAME       READY   STATUS    RESTARTS   AGE
+app-copy   3/3     Running   0          5s</code></pre>
+    <p>Узел без ssh: под на узле, корень узла в <code>/host</code>, сеть и процессы — узла:</p>
+    <pre class="console"><code>$ kubectl debug node/lab-worker --image=busybox:1.37 -- chroot /host cat /etc/os-release
+Creating debugging pod node-debugger-lab-worker-h6mbp with container debugger on node lab-worker.
+$ kubectl logs node-debugger-lab-worker-h6mbp | head -3
+PRETTY_NAME="Debian GNU/Linux 13 (trixie)"
+NAME="Debian GNU/Linux"
+VERSION_ID="13"
+$ kubectl get pod node-debugger-lab-worker-h6mbp -o jsonpath='{.spec.hostNetwork} {.spec.hostPID} {.spec.volumes[0].hostPath.path}{"\n"}'
+true true /</code></pre>
+    <p>Интерактивно с профилем <code>sysadmin</code> и уборка за собой:</p>
+    <pre class="console"><code>$ kubectl debug node/lab-worker -it --image=busybox:1.37 --profile=sysadmin
+Creating debugging pod node-debugger-lab-worker-xt9th with container debugger on node lab-worker.
+All commands and output from this session will be recorded in container logs, including credentials and sensitive information passed through the command prompt.
+If you don't see a command prompt, try pressing enter.
+/ # chroot /host sh -c "ps -e | grep -m2 kubelet; ls /etc/kubernetes"
+    346 ?        00:00:34 kubelet
+kubelet.conf
+manifests
+pki
+/ # exit
+Session ended, resume using 'kubectl attach node-debugger-lab-worker-xt9th -c debugger -n default -i -t' command
+$ kubectl delete pod node-debugger-lab-worker-h6mbp node-debugger-lab-worker-xt9th --now
+pod "node-debugger-lab-worker-h6mbp" deleted from default namespace
+pod "node-debugger-lab-worker-xt9th" deleted from default namespace</code></pre>
+  </section>
+
+  <section id="pitfalls">
+    <h2>Частые ошибки</h2>
+    <div class="env danger" data-label="Под на узле — это root на узле"><p><code>debug node/…</code> с профилем <code>sysadmin</code> даёт полный доступ к узлу: ключи kubelet, все контейнеры, сеть. Право создавать такие поды равносильно root на узлах. Удаляйте поды <code>node-debugger-…</code> сразу после работы — сами они не исчезают.</p></div>
+    <div class="env warn" data-label="Копии остаются"><p>Поды, созданные <code>--copy-to</code>, живут, пока их не удалят. Они без меток исходного пода (не попадают в сервисы и под контроль ReplicaSet), поэтому про них легко забыть.</p></div>
+    <div class="env note" data-label="--target и процессы"><p>Без <code>--target</code> временный контейнер видит только свои процессы. Если и с ним процессов не видно — контейнерная среда не поддерживает общее пространство PID для временных контейнеров (kubectl об этом предупреждает).</p></div>
+  </section>
+
+  <section id="exam">
+    <h2>На экзамене</h2>
+    <div class="env tip"><p>В CKS встречаются образы без оболочки: <code>k debug -it под --image=busybox:1.37 --target=контейнер</code> позволит посмотреть процессы и файлы. Учтите, что временный контейнер навсегда меняет описание пода — если задача проверяет спецификацию пода, отлаживайте на копии (<code>--copy-to</code>).</p></div>
+  </section>

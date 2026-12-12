@@ -1,0 +1,105 @@
+<!doctype html>
+<!-- Страницу собирает tools/kubectl.mjs из tools/kubectl/ — не правьте её руками. -->
+<html lang="ru" data-kubectl="api-versions">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>kubectl api-versions · Команды kubectl — DevOps по косточкам</title>
+  <meta name="description" content="kubectl api-versions: Какие group/version обслуживает API-сервер. Синтаксис, флаги, примеры с настоящим выводом, частые ошибки.">
+  <link rel="icon" href="../../assets/img/favicon.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600&family=STIX+Two+Text:ital,wght@0,400;0,500;1,400&family=JetBrains+Mono:wght@400&display=swap">
+  <link rel="stylesheet" href="../../assets/css/site.css">
+  <script src="../../assets/js/boot.js" data-root="../../" data-page="doc"></script>
+  <script type="application/json" id="dv-doc">{"up":{"href":"kubectl/index.html","text":"Команды kubectl"},"kicker":"Статья 40 из 45 · Прочие: API, конфигурация, плагины","title":"kubectl api-versions","subtitle":"Какие group/version обслуживает API-сервер","nav":{"prev":{"href":"kubectl/api-resources/index.html","n":"39","title":"kubectl api-resources"},"next":{"href":"kubectl/config/index.html","n":"41","title":"kubectl config"},"label":"Соседние статьи"}}</script>
+</head>
+<body>
+<main class="lesson kref">
+  <section class="unnumbered" id="about">
+    <h2>Коротко</h2>
+    <div class="table-wrap"><table class="data kref-facts">
+      <tbody>
+        <tr><td>Что делает</td><td>Версии групп API</td></tr>
+        <tr><td>В справке kubectl</td><td><span lang="en">Print the supported API versions on the server, in the form of &quot;group/version&quot;.</span></td></tr>
+        <tr><td>Группа</td><td><a href="../index.html#g-other">Прочие: API, конфигурация, плагины</a> <span class="kref-en" lang="en">Other Commands</span></td></tr>
+        <tr><td>Официальная справка</td><td><a href="https://kubernetes.io/docs/reference/kubectl/generated/kubectl_api-versions/">kubernetes.io › kubectl api-versions</a></td></tr>
+        <tr><td>Проверено</td><td>kubectl v1.37.4 и настоящий кластер Kubernetes v1.37.0 (kind v0.33.0: lab-control-plane, lab-worker, lab-worker2; containerd 2.3, CNI kindnet, metrics-server v0.8.0), 12.12.2026</td></tr>
+      </tbody>
+    </table></div>
+    <pre data-title="Синтаксис"><code class="language-plaintext">kubectl api-versions [options]</code></pre>
+  </section>
+
+<section id="why">
+    <h2>Зачем</h2>
+    <p class="lead"><code>kubectl api-versions</code> печатает все версии групп API, которые обслуживает сервер, в виде <code>группа/версия</code>. Короткий ответ на вопросы «включён ли в кластере этот API» и «какую <code>apiVersion</code> писать в манифесте».</p>
+  </section>
+
+  <section id="how">
+    <h2>Как работает</h2>
+    <p>Это то же обнаружение (discovery), что у <a href="../api-resources/index.html"><code>api-resources</code></a>, но без ресурсов — только список групп и версий. Основная группа записывается просто <code>v1</code>. Бета- и альфа-версии (<code>v1beta1</code>, <code>v1alpha1</code>) появляются, только если их включили на API-сервере или их добавило расширение, как <code>metrics.k8s.io/v1beta1</code> от metrics-server.</p>
+  </section>
+
+  <section id="flags">
+    <h2>Флаги</h2>
+    <p>Собственных флагов нет — только глобальные (<a href="../options/index.html"><code>kubectl options</code></a>), например <code>--context</code>.</p>
+  </section>
+
+  <section id="examples">
+    <h2>Примеры</h2>
+    <p>Кластер Kubernetes v1.37 с metrics-server:</p>
+    <pre class="console"><code>$ kubectl api-versions
+admissionregistration.k8s.io/v1
+apiextensions.k8s.io/v1
+apiregistration.k8s.io/v1
+apps/v1
+authentication.k8s.io/v1
+authorization.k8s.io/v1
+autoscaling/v1
+autoscaling/v2
+batch/v1
+certificates.k8s.io/v1
+coordination.k8s.io/v1
+discovery.k8s.io/v1
+events.k8s.io/v1
+flowcontrol.apiserver.k8s.io/v1
+metrics.k8s.io/v1beta1
+networking.k8s.io/v1
+node.k8s.io/v1
+policy/v1
+rbac.authorization.k8s.io/v1
+resource.k8s.io/v1
+scheduling.k8s.io/v1
+storage.k8s.io/v1
+storagemigration.k8s.io/v1
+v1
+$ kubectl api-versions | grep -c .
+24</code></pre>
+    <p>Проверка в скрипте перед установкой: есть ли нужный API:</p>
+    <pre class="console"><code>$ kubectl api-versions | grep -qx 'autoscaling/v2' &amp;&amp; echo "HPA v2 есть"
+HPA v2 есть</code></pre>
+  </section>
+
+  <section id="pitfalls">
+    <h2>Частые ошибки</h2>
+    <div class="env warn" data-label="Версия есть, ресурса нет"><p>Группа может быть в списке, а нужного ресурса в ней — нет (или он в другой версии). Точный ответ, какой <code>Kind</code> в какой версии, даёт <code>k api-resources --api-group=группа</code>.</p></div>
+    <div class="env note" data-label="Устаревшие версии"><p>Если манифест с <code>extensions/v1beta1</code> или <code>policy/v1beta1</code> не применяется («no matches for kind»), этой версии в кластере больше нет: сверьтесь со списком и обновите <code>apiVersion</code>.</p></div>
+  </section>
+
+  <section id="exam">
+    <h2>На экзамене</h2>
+    <div class="env tip"><p>Если не уверены в <code>apiVersion</code> для манифеста, быстрее всего <code>k explain тип | head -3</code> — там строки <code>GROUP</code> и <code>VERSION</code>.</p></div>
+  </section>
+
+  <section class="unnumbered" id="related">
+    <h2>Связанные команды</h2>
+    <ul class="kref-rel">
+      <li><a href="../api-resources/index.html"><code>kubectl api-resources</code></a> — типы ресурсов API</li>
+      <li><a href="../version/index.html"><code>kubectl version</code></a> — версии клиента и сервера</li>
+      <li><a href="../explain/index.html"><code>kubectl explain</code></a> — описание полей ресурса</li>
+    </ul>
+    <p class="kref-back"><a href="../index.html">Все команды kubectl</a> · <a href="../cheatsheet/index.html">Шпаргалка</a></p>
+  </section>
+</main>
+</body>
+</html>

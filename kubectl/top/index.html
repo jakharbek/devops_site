@@ -1,0 +1,140 @@
+<!doctype html>
+<!-- Страницу собирает tools/kubectl.mjs из tools/kubectl/ — не правьте её руками. -->
+<html lang="ru" data-kubectl="top">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>kubectl top · Команды kubectl — DevOps по косточкам</title>
+  <meta name="description" content="kubectl top: Узлы, поды и контейнеры по данным metrics-server; сортировка и как читать цифры. Синтаксис, флаги, примеры с настоящим выводом, частые ошибки.">
+  <link rel="icon" href="../../assets/img/favicon.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600&family=STIX+Two+Text:ital,wght@0,400;0,500;1,400&family=JetBrains+Mono:wght@400&display=swap">
+  <link rel="stylesheet" href="../../assets/css/site.css">
+  <script src="../../assets/js/boot.js" data-root="../../" data-page="doc"></script>
+  <script type="application/json" id="dv-doc">{"up":{"href":"kubectl/index.html","text":"Команды kubectl"},"kicker":"Статья 15 из 45 · Управление кластером","title":"kubectl top","subtitle":"Узлы, поды и контейнеры по данным metrics-server; сортировка и как читать цифры","nav":{"prev":{"href":"kubectl/cluster-info/index.html","n":"14","title":"kubectl cluster-info"},"next":{"href":"kubectl/cordon/index.html","n":"16","title":"kubectl cordon"},"label":"Соседние статьи"}}</script>
+</head>
+<body>
+<main class="lesson kref">
+  <section class="unnumbered" id="about">
+    <h2>Коротко</h2>
+    <div class="table-wrap"><table class="data kref-facts">
+      <tbody>
+        <tr><td>Что делает</td><td>Потребление CPU и памяти</td></tr>
+        <tr><td>В справке kubectl</td><td><span lang="en">Display resource (CPU/memory) usage.</span></td></tr>
+        <tr><td>Группа</td><td><a href="../index.html#g-cluster">Управление кластером</a> <span class="kref-en" lang="en">Cluster Management Commands</span></td></tr>
+        <tr><td>Подкоманды</td><td><span class="kref-subs"><a href="#sub-node"><code>node</code></a> <a href="#sub-pod"><code>pod</code></a></span></td></tr>
+        <tr><td>Официальная справка</td><td><a href="https://kubernetes.io/docs/reference/kubectl/generated/kubectl_top/">kubernetes.io › kubectl top</a></td></tr>
+        <tr><td>Проверено</td><td>kubectl v1.37.4 и настоящий кластер Kubernetes v1.37.0 (kind v0.33.0: lab-control-plane, lab-worker, lab-worker2; containerd 2.3, CNI kindnet, metrics-server v0.8.0), 12.12.2026</td></tr>
+      </tbody>
+    </table></div>
+    <pre data-title="Синтаксис"><code class="language-plaintext">kubectl top [flags] [options]</code></pre>
+  </section>
+
+<section id="why">
+    <h2>Зачем</h2>
+    <p class="lead"><code>kubectl top</code> показывает, сколько процессора и памяти сейчас потребляют узлы и поды. Это ответ на вопросы «какой под ест память», «какой узел перегружен» и основа для разумных <code>requests</code> и <code>limits</code>.</p>
+  </section>
+
+  <section id="how">
+    <h2>Как работает</h2>
+    <p>Данные берутся из Metrics API (<code>metrics.k8s.io</code>), который обслуживает дополнение <strong>metrics-server</strong>: раз в 15 секунд оно опрашивает kubelet каждого узла. Без metrics-server команда не работает. Числа — мгновенный срез, а не среднее за долгое время; истории нет — для неё нужен Prometheus.</p>
+    <p>CPU — в милиядрах (<code>1000m</code> = одно ядро), память — рабочее множество (working set) в Mi. Процент у узла считается от <code>allocatable</code> — ресурсов, доступных подам.</p>
+  </section>
+
+  <section id="subcommands">
+    <h2>Подкоманды</h2>
+    <h3 id="sub-node"><code>top node</code></h3>
+    <p>Потребление узлов: все или один по имени, с фильтром по меткам <code>-l</code>.</p>
+    <h3 id="sub-pod"><code>top pod</code></h3>
+    <p>Потребление подов текущего namespace (или <code>-A</code>); <code>--containers</code> — по контейнерам внутри пода, <code>--sum</code> — итоговая строка.</p>
+  </section>
+
+  <section id="flags">
+    <h2>Флаги</h2>
+    <div class="table-wrap"><table class="data flags">
+      <thead><tr><th>Флаг</th><th>Что делает</th></tr></thead>
+      <tbody>
+        <tr><td><code>--sort-by</code></td><td>Сортировать по <code>cpu</code> или <code>memory</code> (по убыванию).</td></tr>
+        <tr><td><code>-l</code>, <code>--selector</code></td><td>Узлы или поды по меткам.</td></tr>
+        <tr><td><code>--no-headers</code></td><td>Без строки заголовка — удобно для скриптов.</td></tr>
+        <tr><td><code>--containers</code></td><td><code>top pod</code>: по каждому контейнеру.</td></tr>
+        <tr><td><code>--sum</code></td><td><code>top pod</code>: строка с суммой.</td></tr>
+        <tr><td><code>-A</code>, <code>--all-namespaces</code></td><td><code>top pod</code>: поды всех namespace.</td></tr>
+        <tr><td><code>--field-selector</code></td><td><code>top pod</code>: фильтр по полям (например, <code>spec.nodeName=…</code>).</td></tr>
+        <tr><td><code>--show-capacity</code></td><td><code>top node</code>: проценты от <code>capacity</code>, а не от <code>allocatable</code>.</td></tr>
+        <tr><td><code>--show-swap</code></td><td>Добавить столбцы использования swap.</td></tr>
+        <tr><td><code>--use-protocol-buffers</code></td><td>Формат обмена с Metrics API (по умолчанию protobuf).</td></tr>
+      </tbody>
+    </table></div>
+  </section>
+
+  <section id="examples">
+    <h2>Примеры</h2>
+    <p>Узлы. На <code>lab-worker2</code> работает под с бесконечным циклом — он съедает целое ядро:</p>
+    <pre class="console"><code>$ kubectl top node
+NAME                CPU(cores)   CPU(%)   MEMORY(bytes)   MEMORY(%)   
+lab-control-plane   131m         3%       702Mi           4%          
+lab-worker          32m          0%       257Mi           1%          
+lab-worker2         1028m        25%      231Mi           1%          
+$ kubectl top node --sort-by=memory --no-headers
+lab-control-plane   131m    3%    702Mi   4%    
+lab-worker          32m     0%    257Mi   1%    
+lab-worker2         1028m   25%   231Mi   1%    </code></pre>
+    <p>Поды по убыванию CPU с итогом и виновник — по контейнерам:</p>
+    <pre class="console"><code>$ kubectl top pod --sort-by=cpu --sum
+NAME                   CPU(cores)   MEMORY(bytes)   
+sidecar-demo           997m         0Mi             
+db-65cc7bdb49-l9s8s    3m           3Mi             
+web-549c74d5d8-72nqf   0m           4Mi             
+web-549c74d5d8-dmlb8   0m           4Mi             
+web-549c74d5d8-mlc2t   0m           4Mi             
+                       ________     ________        
+                       1000m        16Mi            
+$ kubectl top pod sidecar-demo --containers
+POD            NAME   CPU(cores)   MEMORY(bytes)   
+sidecar-demo   app    997m         0Mi             
+sidecar-demo   log    0m           0Mi             </code></pre>
+    <p>Самые прожорливые по памяти во всём кластере и поды одного приложения:</p>
+    <pre class="console"><code>$ kubectl top pod -A --sort-by=memory | head -5
+NAMESPACE            NAME                                        CPU(cores)   MEMORY(bytes)   
+kube-system          kube-apiserver-lab-control-plane            36m          290Mi           
+kube-system          kube-controller-manager-lab-control-plane   15m          57Mi            
+kube-system          etcd-lab-control-plane                      22m          46Mi            
+kube-system          kube-scheduler-lab-control-plane            7m           24Mi            
+$ kubectl top pod -l app=web
+NAME                   CPU(cores)   MEMORY(bytes)   
+web-549c74d5d8-72nqf   0m           4Mi             
+web-549c74d5d8-dmlb8   0m           4Mi             
+web-549c74d5d8-mlc2t   0m           4Mi             </code></pre>
+    <p>Две ошибки, которые стоит узнавать: только что созданный под ещё не измерен, а без metrics-server API метрик нет вовсе:</p>
+    <pre class="console"><code>$ kubectl top pod fresh
+Error from server (NotFound): podmetrics.metrics.k8s.io "default/fresh" not found
+$ kubectl top node
+error: Metrics API not available</code></pre>
+  </section>
+
+  <section id="pitfalls">
+    <h2>Частые ошибки</h2>
+    <div class="env warn" data-label="Не путайте с requests"><p><code>top</code> — фактическое потребление. Сколько под <em>заказал</em> (requests) и сколько заказано на узле в сумме, показывает <a href="../describe/index.html"><code>describe node</code></a> в блоке «Allocated resources». Планировщик смотрит на requests, а не на <code>top</code>.</p></div>
+    <div class="env note" data-label="Метрики появляются не сразу"><p>После старта пода или metrics-server нужно до минуты: пока нет двух замеров, ответ — <code>NotFound</code> или пусто. Подождите и повторите.</p></div>
+    <div class="env note" data-label="«Metrics API not available»"><p>Проверьте <code>k -n kube-system get deploy metrics-server</code> и <code>k get apiservice v1beta1.metrics.k8s.io</code>. В учебных кластерах metrics-server часто запускают с <code>--kubelet-insecure-tls</code>, иначе он не доверяет сертификатам kubelet.</p></div>
+  </section>
+
+  <section id="exam">
+    <h2>На экзамене</h2>
+    <div class="env tip"><p>Типовое задание: «найдите под с наибольшим потреблением CPU с меткой name=X и запишите его имя в файл». Решение — <code>k top pod -l name=X -A --sort-by=cpu --no-headers | head -1</code>; для записи только имени возьмите нужный столбец: <code>awk '{print $2}'</code> при <code>-A</code> (первый столбец — namespace) или <code>$1</code> без него.</p></div>
+  </section>
+
+  <section class="unnumbered" id="related">
+    <h2>Связанные команды</h2>
+    <ul class="kref-rel">
+      <li><a href="../autoscale/index.html"><code>kubectl autoscale</code></a> — создать HorizontalPodAutoscaler</li>
+      <li><a href="../describe/index.html"><code>kubectl describe</code></a> — подробно об объекте и его событиях</li>
+      <li><a href="../get/index.html"><code>kubectl get</code></a> — показать объекты</li>
+    </ul>
+    <p class="kref-back"><a href="../index.html">Все команды kubectl</a> · <a href="../cheatsheet/index.html">Шпаргалка</a></p>
+  </section>
+</main>
+</body>
+</html>

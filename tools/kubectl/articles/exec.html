@@ -1,0 +1,88 @@
+  <section id="why">
+    <h2>Зачем</h2>
+    <p class="lead"><code>kubectl exec</code> запускает команду внутри работающего контейнера: посмотреть файл конфигурации, проверить DNS и сеть изнутри пода, открыть оболочку для разбора проблемы. Это <code>docker exec</code> для Kubernetes.</p>
+  </section>
+
+  <section id="how">
+    <h2>Как работает</h2>
+    <p>kubectl открывает потоковое соединение (WebSocket) к API-серверу на подресурс <code>pods/exec</code>, тот — к kubelet узла, kubelet просит контейнерную среду запустить процесс в пространствах имён контейнера. Новый процесс видит файловую систему, сеть и переменные окружения контейнера, но это отдельный процесс: основной (PID 1) он не трогает.</p>
+    <p>Всё после <code>--</code> — команда и её аргументы, их kubectl не разбирает. Оболочка не подразумевается: конвейеры, <code>$ПЕРЕМЕННЫЕ</code> и <code>&amp;&amp;</code> работают, только если явно запустить <code>sh -c '…'</code>. Код выхода команды становится кодом выхода kubectl.</p>
+  </section>
+
+  <section id="flags">
+    <h2>Флаги</h2>
+    <div class="table-wrap"><table class="data flags">
+      <thead><tr><th>Флаг</th><th>Что делает</th></tr></thead>
+      <tbody>
+        <tr><td><code>-c</code>, <code>--container</code></td><td>Контейнер в поде; без него — контейнер по умолчанию или первый.</td></tr>
+        <tr><td><code>-i</code>, <code>--stdin</code></td><td>Передать свой стандартный ввод в процесс.</td></tr>
+        <tr><td><code>-t</code>, <code>--tty</code></td><td>Выделить терминал (для интерактивной оболочки — вместе с <code>-i</code>).</td></tr>
+        <tr><td><code>-q</code>, <code>--quiet</code></td><td>Не печатать служебные сообщения kubectl.</td></tr>
+        <tr><td><code>-f</code>, <code>--filename</code></td><td>Взять под из манифеста.</td></tr>
+        <tr><td><code>--pod-running-timeout</code></td><td>Сколько ждать, пока под запустится (по умолчанию 1 мин).</td></tr>
+      </tbody>
+    </table></div>
+  </section>
+
+  <section id="examples">
+    <h2>Примеры</h2>
+    <p>Одна команда. В поде два контейнера — kubectl сообщает, какой выбрал:</p>
+    <pre class="console"><code>$ kubectl exec app -- hostname
+Defaulted container "main" out of: main, helper
+app
+$ kubectl exec app -c helper -- ls /
+bin
+dev
+etc
+home
+lib
+lib64
+proc
+product_uuid
+root
+sys
+tmp
+usr
+var</code></pre>
+    <p>Через ресурс — в один из его подов; переменные и конвейеры — только через <code>sh -c</code>:</p>
+    <pre class="console"><code>$ kubectl exec deploy/web -- nginx -v
+nginx version: nginx/1.27.5
+$ kubectl exec app -- sh -c 'echo $HOSTNAME; id'
+Defaulted container "main" out of: main, helper
+app
+uid=0(root) gid=0(root) groups=0(root),10(wheel)</code></pre>
+    <p>Интерактивная оболочка. Код выхода оболочки возвращается в kubectl:</p>
+    <pre class="console"><code>$ kubectl exec -it app -c main -- sh
+/ # echo hi from $(hostname)
+hi from app
+/ # exit 3
+command terminated with exit code 3</code></pre>
+    <p>Только <code>-i</code> без терминала — удобно передавать данные в команду:</p>
+    <pre class="console"><code>$ echo -e "line1\nline2" | kubectl exec -i app -c main -- wc -l
+2</code></pre>
+    <p>Код выхода, отсутствующая программа, не запущенный контейнер и старый синтаксис без <code>--</code>:</p>
+    <pre class="console"><code>$ kubectl exec app -- false; echo "код: $?"
+Defaulted container "main" out of: main, helper
+command terminated with exit code 1
+код: 1
+$ kubectl exec app -- bash
+Defaulted container "main" out of: main, helper
+error: Internal error occurred: Internal error occurred: error executing command in container: failed to exec in container: failed to start exec "b1c36aa2991fac3eb32261f07851699aeb70c524addf5aba3d6938ad05b57cee": OCI runtime exec failed: exec failed: unable to start container process: exec: "bash": executable file not found in $PATH
+$ kubectl exec broken -- ls
+error: unable to upgrade connection: container not found ("broken")
+$ kubectl exec app ls
+error: exec [POD] [COMMAND] is not supported anymore. Use exec [POD] -- [COMMAND] instead
+See 'kubectl exec -h' for help and examples</code></pre>
+  </section>
+
+  <section id="pitfalls">
+    <h2>Частые ошибки</h2>
+    <div class="env warn" data-label="В образе нет bash, а иногда и sh"><p>В busybox и alpine есть только <code>sh</code>; в минимальных (distroless) образах нет оболочки вовсе. Тогда используйте <a href="../debug/index.html"><code>kubectl debug</code></a> — он добавит временный контейнер со своими утилитами.</p></div>
+    <div class="env warn" data-label="Изменения не переживут перезапуск"><p>Файлы, поправленные через exec, живут до перезапуска контейнера. Исправление, которое должно остаться, делается в образе, ConfigMap или манифесте.</p></div>
+    <div class="env note" data-label="Права"><p>Для exec нужен глагол <code>create</code> на подресурс <code>pods/exec</code>. Его наличие проверяет <a href="../auth/index.html#sub-can-i"><code>k auth can-i create pods/exec</code></a>. Это мощное право — с ним можно читать секреты, смонтированные в под.</p></div>
+  </section>
+
+  <section id="exam">
+    <h2>На экзамене</h2>
+    <div class="env tip"><p>Проверка сети изнутри пода — частый шаг: <code>k exec под -- wget -qO- -T2 http://svc.ns</code> (busybox) или <code>curl -s</code>, DNS — <code>k exec под -- nslookup svc.ns</code>. Если нужен одноразовый клиент, быстрее <code>k run tmp --rm -it --image=busybox:1.37 --restart=Never -- sh</code>.</p></div>
+  </section>

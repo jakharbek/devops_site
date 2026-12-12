@@ -1,0 +1,107 @@
+  <section id="why">
+    <h2>Зачем</h2>
+    <p class="lead"><code>kubectl autoscale</code> создаёт HorizontalPodAutoscaler (HPA) — объект, который сам меняет число реплик Deployment, ReplicaSet, StatefulSet или ReplicationController по загрузке CPU и памяти. Команда покрывает самый частый случай: границы реплик и одна-две цели по ресурсам.</p>
+  </section>
+
+  <section id="how">
+    <h2>Как работает</h2>
+    <p>kubectl создаёт объект <code>autoscaling/v2</code> HorizontalPodAutoscaler. Контроллер HPA в kube-controller-manager раз в 15 секунд берёт метрики подов из Metrics API (его отдаёт <a href="../top/index.html">metrics-server</a>) и считает нужное число реплик:</p>
+    <pre><code class="language-plaintext">нужно реплик = ⌈ текущих реплик × текущее значение / целевое значение ⌉</code></pre>
+    <p>Результат ограничен <code>--min</code> и <code>--max</code>. Увеличивает HPA сразу, уменьшает — только после 5-минутного окна стабилизации, чтобы число реплик не скакало.</p>
+    <p>Цель <code>--cpu</code> и <code>--memory</code> задаётся двумя способами:</p>
+    <ul>
+      <li>процентом — <code>--cpu=70%</code>: доля от <code>resources.requests</code> контейнеров (тип <code>Utilization</code>). Без <code>requests</code> HPA не сможет посчитать процент;</li>
+      <li>количеством — <code>--cpu=500m</code>, <code>--memory=200Mi</code>: среднее абсолютное значение на под (тип <code>AverageValue</code>). Число без единиц для CPU — милли-ядра: <code>500</code> = <code>500m</code>.</li>
+    </ul>
+  </section>
+
+  <section id="flags">
+    <h2>Флаги</h2>
+    <div class="table-wrap"><table class="data flags">
+      <thead><tr><th>Флаг</th><th>Что делает</th></tr></thead>
+      <tbody>
+        <tr><td><code>--max</code></td><td>Верхняя граница реплик (обязателен).</td></tr>
+        <tr><td><code>--min</code></td><td>Нижняя граница; по умолчанию решает сервер (1).</td></tr>
+        <tr><td><code>--cpu</code></td><td>Цель по CPU: процент (<code>70%</code>) или количество (<code>500m</code>).</td></tr>
+        <tr><td><code>--memory</code></td><td>Цель по памяти: процент (<code>70%</code>) или количество (<code>200Mi</code>).</td></tr>
+        <tr><td><code>--name</code></td><td>Имя HPA (по умолчанию — имя объекта).</td></tr>
+        <tr><td><code>-f</code>, <code>-k</code>, <code>-R</code></td><td>Объект из файла или Kustomize.</td></tr>
+        <tr><td><code>--dry-run</code>, <code>-o</code></td><td>Заготовка манифеста HPA.</td></tr>
+      </tbody>
+    </table></div>
+    <p>Флаг <code>--cpu-percent</code> из старых версий kubectl устарел и скрыт из справки: в kubectl v1.37 вместо <code>--cpu-percent=80</code> пишут <code>--cpu=80%</code>.</p>
+  </section>
+
+  <section id="examples">
+    <h2>Примеры</h2>
+    <p>HPA по CPU (у контейнеров <code>web</code> есть <code>requests.cpu: 50m</code>) и заготовка по памяти. Количество превращается в <code>AverageValue</code>:</p>
+    <pre class="console"><code>$ kubectl autoscale deployment web --min=2 --max=6 --cpu=50%
+horizontalpodautoscaler.autoscaling/web autoscaled
+$ kubectl autoscale deployment db --max=3 --memory=200Mi --dry-run=client -o yaml
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: db
+spec:
+  maxReplicas: 3
+  metrics:
+  - resource:
+      name: memory
+      target:
+        averageValue: 200Mi
+        type: AverageValue
+    type: Resource
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: db
+status:
+  currentMetrics: null
+  desiredReplicas: 0</code></pre>
+    <p>Через 45 секунд — метрики есть, загрузка 0&nbsp;%. Затем под-нагрузка в цикле запрашивает сервис, и HPA добавляет реплику:</p>
+    <pre class="console"><code>$ kubectl get hpa
+NAME   REFERENCE        TARGETS       MINPODS   MAXPODS   REPLICAS   AGE
+web    Deployment/web   cpu: 0%/50%   2         6         2          46s
+$ kubectl get hpa web
+NAME   REFERENCE        TARGETS        MINPODS   MAXPODS   REPLICAS   AGE
+web    Deployment/web   cpu: 46%/50%   2         6         3          3m
+$ kubectl top pods -l app=web
+NAME                   CPU(cores)   MEMORY(bytes)   
+web-5dd885859b-78f6b   22m          5Mi             
+web-5dd885859b-9zfw4   22m          5Mi             
+web-5dd885859b-bbsxf   26m          5Mi             
+$ kubectl describe hpa web | tail -4
+  ----     ------                        ----  ----                       -------
+  Warning  FailedGetResourceMetric       3m1s  horizontal-pod-autoscaler  failed to get cpu utilization: unable to get metrics for resource cpu: no metrics returned from resource metrics API
+  Warning  FailedComputeMetricsReplicas  3m1s  horizontal-pod-autoscaler  invalid metrics (1 invalid out of 1), first error is: failed to get cpu resource metric value: failed to get cpu utilization: unable to get metrics for resource cpu: no metrics returned from resource metrics API
+  Normal   SuccessfulRescale             76s   horizontal-pod-autoscaler  New size: 3; reason: cpu resource utilization (percentage of request) above target</code></pre>
+    <p>Первые предупреждения в событиях нормальны: сразу после создания у новых подов ещё нет метрик. А вот HPA по процентам для Deployment без <code>requests</code> не заработает никогда — <code>&lt;unknown&gt;</code> в колонке целей и причина в условиях:</p>
+    <pre class="console"><code>$ kubectl autoscale deployment db --max=3 --cpu=50%
+horizontalpodautoscaler.autoscaling/db autoscaled
+$ kubectl get hpa db
+NAME   REFERENCE       TARGETS              MINPODS   MAXPODS   REPLICAS   AGE
+db     Deployment/db   cpu: &lt;unknown&gt;/50%   1         3         1          30s
+$ kubectl describe hpa db | tail -6
+  ScalingActive  False   FailedGetResourceMetric  the HPA was unable to compute the replica count: failed to get cpu utilization: missing request for cpu in container redis of Pod db-65cc7bdb49-v5lns
+Events:
+  Type     Reason                        Age               From                       Message
+  ----     ------                        ----              ----                       -------
+  Warning  FailedGetResourceMetric       0s (x3 over 30s)  horizontal-pod-autoscaler  failed to get cpu utilization: missing request for cpu in container redis of Pod db-65cc7bdb49-v5lns
+  Warning  FailedComputeMetricsReplicas  0s (x3 over 30s)  horizontal-pod-autoscaler  invalid metrics (1 invalid out of 1), first error is: failed to get cpu resource metric value: failed to get cpu utilization: missing request for cpu in container redis of Pod db-65cc7bdb49-v5lns</code></pre>
+    <p>Старый флаг:</p>
+    <pre class="console"><code>$ kubectl autoscale deployment web --max=5 --cpu-percent=80
+Flag --cpu-percent has been deprecated, Use --cpu with percentage or resource quantity format (e.g., '70%' for utilization or '500m' for milliCPU).
+error: failed to create autoscaling/v2 HPA and the configuration is incompatible with autoscaling/v1: empty input</code></pre>
+  </section>
+
+  <section id="pitfalls">
+    <h2>Частые ошибки</h2>
+    <div class="env warn" data-label="&lt;unknown&gt; в TARGETS"><p>Три причины: не установлен metrics-server (проверка — <code>kubectl top pods</code>), у контейнеров нет <code>requests</code> по ресурсу цели в процентах (<a href="../set/index.html#sub-resources"><code>kubectl set resources</code></a>), поды только что созданы. Точная причина — в <code>kubectl describe hpa</code>, строка <code>ScalingActive</code>.</p></div>
+    <div class="env warn" data-label="Ручное масштабирование бесполезно"><p>Пока есть HPA, <a href="../scale/index.html"><code>kubectl scale</code></a> перезаписывается. Меняйте границы HPA: <code>kubectl patch hpa web -p '{"spec":{"minReplicas":3}}'</code>.</p></div>
+    <div class="env note" data-label="Больше, чем умеет команда"><p>Поведение масштабирования (<code>spec.behavior</code>: скорость и окна стабилизации), метрики подов и внешние метрики команда не задаёт. Сделайте заготовку через <code>--dry-run=client -o yaml</code> и допишите поля (<code>kubectl explain hpa.spec.behavior</code>).</p></div>
+  </section>
+
+  <section id="exam">
+    <h2>На экзамене</h2>
+    <div class="env tip"><p>В программе CKA есть HPA: <code>k autoscale deploy имя --min=… --max=… --cpu=…%</code>, затем <code>k get hpa</code>. Если в условии есть окно стабилизации или политика — только YAML с <code>behavior.scaleDown.stabilizationWindowSeconds</code>.</p></div>
+  </section>

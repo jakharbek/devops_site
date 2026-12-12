@@ -1,0 +1,111 @@
+  <section id="why">
+    <h2>Зачем</h2>
+    <p class="lead"><code>kubectl logs</code> печатает то, что контейнер пишет в стандартный вывод и поток ошибок. Это главный источник правды о том, что происходит внутри приложения: почему оно упало, что ему не понравилось в конфигурации, какие запросы пришли.</p>
+  </section>
+
+  <section id="how">
+    <h2>Как работает</h2>
+    <p>Контейнерная среда (containerd) записывает stdout и stderr каждого контейнера в файл на узле (<code>/var/log/pods/…</code>). kubectl просит API-сервер, тот — kubelet нужного узла, и kubelet отдаёт содержимое файла. Поэтому журналы есть, пока жив контейнер и предыдущий его запуск: после удаления пода они пропадают. Для долгого хранения нужен сборщик журналов (Fluent Bit, Vector, Loki…).</p>
+    <p>Если в поде несколько контейнеров, без <code>-c</code> берётся контейнер из аннотации <code>kubectl.kubernetes.io/default-container</code> или первый, и kubectl об этом предупреждает. Для ресурса с подами (<code>deploy/web</code>, <code>job/x</code>) берётся один из его подов.</p>
+  </section>
+
+  <section id="flags">
+    <h2>Флаги</h2>
+    <div class="table-wrap"><table class="data flags">
+      <thead><tr><th>Флаг</th><th>Что делает</th></tr></thead>
+      <tbody>
+        <tr><td><code>-c</code>, <code>--container</code></td><td>Какой контейнер пода.</td></tr>
+        <tr><td><code>-p</code>, <code>--previous</code></td><td>Журнал предыдущего запуска контейнера — того, что упал.</td></tr>
+        <tr><td><code>-f</code>, <code>--follow</code></td><td>Следить за новыми строками (до Ctrl+C).</td></tr>
+        <tr><td><code>--tail</code></td><td>Последние N строк (−1 — все; с селектором по умолчанию 10).</td></tr>
+        <tr><td><code>--since</code></td><td>За последний интервал: <code>5s</code>, <code>2m</code>, <code>3h</code>.</td></tr>
+        <tr><td><code>--since-time</code></td><td>Начиная с момента в RFC3339.</td></tr>
+        <tr><td><code>--timestamps</code></td><td>Время записи перед каждой строкой.</td></tr>
+        <tr><td><code>--all-containers</code></td><td>Все контейнеры пода (включая init).</td></tr>
+        <tr><td><code>-l</code>, <code>--selector</code></td><td>Журналы всех подов с метками.</td></tr>
+        <tr><td><code>--all-pods</code></td><td>Все поды ресурса (<code>deploy/web</code>), включает <code>--prefix</code>.</td></tr>
+        <tr><td><code>--prefix</code></td><td>Перед строкой — источник <code>[pod/имя/контейнер]</code>.</td></tr>
+        <tr><td><code>--max-log-requests</code></td><td>Сколько потоков сразу при <code>-l -f</code> (по умолчанию 5).</td></tr>
+        <tr><td><code>--limit-bytes</code></td><td>Не больше N байт.</td></tr>
+        <tr><td><code>--ignore-errors</code></td><td>При <code>-f</code> по нескольким подам не прерываться на ошибке одного.</td></tr>
+        <tr><td><code>--pod-running-timeout</code></td><td>Сколько ждать запуска хотя бы одного пода (по умолчанию 20 с).</td></tr>
+        <tr><td><code>--insecure-skip-tls-verify-backend</code></td><td>Не проверять сертификат kubelet (например, если он истёк).</td></tr>
+      </tbody>
+    </table></div>
+  </section>
+
+  <section id="examples">
+    <h2>Примеры</h2>
+    <p>Под <code>app</code> из двух контейнеров: <code>main</code> раз в 2 секунды пишет «tick N», <code>helper</code> — одну строку при старте. Без <code>-c</code> kubectl выбрал первый и сказал об этом:</p>
+    <pre class="console"><code>$ kubectl logs app --tail=3
+Defaulted container "main" out of: main, helper
+tick 69
+tick 70
+tick 71
+$ kubectl logs app -c helper
+helper started</code></pre>
+    <p>Все контейнеры с указанием источника, время записи, последние секунды, первые байты:</p>
+    <pre class="console"><code>$ kubectl logs app --all-containers --prefix --tail=2
+[pod/app/main] tick 70
+[pod/app/main] tick 71
+[pod/app/helper] helper started
+$ kubectl logs app -c main --timestamps --tail=2
+2026-12-12T10:16:56.075435933Z tick 70
+2026-12-12T10:16:58.077446520Z tick 71
+$ kubectl logs app -c main --since=5s
+tick 70
+tick 71
+$ kubectl logs app -c main --limit-bytes=20
+tick 1
+tick 2
+tick 3</code></pre>
+    <p>Следить в реальном времени (здесь прервано через 5 секунд):</p>
+    <pre class="console"><code>$ timeout 5 kubectl logs -f app -c main --tail=1
+tick 71
+tick 72
+tick 73
+tick 74</code></pre>
+    <p>Раньше в этом же поде контейнер <code>main</code> остановили на узле, и kubelet его перезапустил. Текущий журнал начинается заново, а последние слова упавшего — в <code>--previous</code>:</p>
+    <pre class="console"><code>$ kubectl get pod app
+NAME   READY   STATUS    RESTARTS      AGE
+app    2/2     Running   1 (10s ago)   2m34s
+$ kubectl logs app -c main --previous --tail=2
+tick 71
+tick 72
+$ kubectl logs app -c main --tail=2
+tick 4
+tick 5
+$ kubectl logs app -c helper --previous
+Error from server (BadRequest): previous terminated container "helper" in pod "app" not found</code></pre>
+    <p>Журнал упавшего контейнера: stdout и stderr идут одним потоком:</p>
+    <pre class="console"><code>$ kubectl logs crash
+starting
+fatal: config not found</code></pre>
+    <p>Через ресурс — один под; через метки или <code>--all-pods</code> — все. Строка «Found 2 pods» идёт в поток ошибок, поэтому <code>head</code> её не считает:</p>
+    <pre class="console"><code>$ kubectl logs deploy/web | head -3
+Found 2 pods, using pod/web-69c6f74b8b-kgc6r
+/docker-entrypoint.sh: /docker-entrypoint.d/ is not empty, will attempt to perform configuration
+/docker-entrypoint.sh: Looking for shell scripts in /docker-entrypoint.d/
+/docker-entrypoint.sh: Launching /docker-entrypoint.d/10-listen-on-ipv6-by-default.sh
+$ kubectl logs -l app=web --tail=1 --prefix
+[pod/web-69c6f74b8b-kgc6r/nginx] 2026/12/12 10:12:14 [notice] 1#1: start worker process 27
+[pod/web-69c6f74b8b-njf4m/nginx] 2026/12/12 10:12:14 [notice] 1#1: start worker process 27
+$ kubectl logs deploy/web --all-pods --tail=1
+[pod/web-69c6f74b8b-kgc6r/nginx] 2026/12/12 10:12:14 [notice] 1#1: start worker process 27
+[pod/web-69c6f74b8b-njf4m/nginx] 2026/12/12 10:12:14 [notice] 1#1: start worker process 27</code></pre>
+    <p>У контейнера, который ещё не стартовал, журнала нет — смотрите <a href="../describe/index.html"><code>describe</code></a>:</p>
+    <pre class="console"><code>$ kubectl logs broken
+Error from server (BadRequest): container "broken" in pod "broken" is waiting to start: image can't be pulled</code></pre>
+  </section>
+
+  <section id="pitfalls">
+    <h2>Частые ошибки</h2>
+    <div class="env warn" data-label="Смотрите --previous при CrashLoopBackOff"><p>Когда контейнер в цикле перезапусков, текущий журнал часто пуст или содержит только начало запуска. Причина падения — в журнале предыдущего запуска: <code>k logs под -p</code>.</p></div>
+    <div class="env warn" data-label="Не всё пишет в stdout"><p>Если приложение пишет журнал в файл внутри контейнера, <code>kubectl logs</code> его не увидит. Читайте файл через <a href="../exec/index.html"><code>exec</code></a> (<code>k exec под -- tail /var/log/app.log</code>) или выведите его в stdout sidecar-контейнером.</p></div>
+    <div class="env note" data-label="Журналы компонентов кластера"><p>kube-apiserver, etcd, планировщик в кластере kubeadm — статические поды: <code>k -n kube-system logs kube-apiserver-узел</code>. А kubelet и containerd — службы systemd: их журнал — <code>journalctl -u kubelet</code> на узле.</p></div>
+  </section>
+
+  <section id="exam">
+    <h2>На экзамене</h2>
+    <div class="env tip"><p>Задание «сохраните строки журнала пода X с ошибкой Y в файл /opt/…»: <code>k logs X | grep Y &gt; /opt/…</code> — и проверьте, что файл записан на том узле, где вы работаете (обычно на базовой машине, а не по ssh). Если в поде несколько контейнеров, не забудьте <code>-c</code>.</p></div>
+  </section>
