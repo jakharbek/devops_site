@@ -98,6 +98,12 @@
     }
     dirty = true;
   }
+  // служебные строки восстановления: при следующей перезагрузке не повторяются (иначе копятся)
+  const RESTORED = RU('\n— сеанс восстановлен —\n\n');
+  const CONTINUES = RU('— экзамен продолжается —\n\n');
+  function writeScreen(list) {
+    for (const seg of list || []) if (seg.k !== 'dim' || (seg.t !== RESTORED && seg.t !== CONTINUES)) write(seg.t, seg.k);
+  }
   function clearScreen() {
     segments = [];
     E.out.textContent = '';
@@ -729,7 +735,7 @@
   }
 
   function renderSide() {
-    const ex = examOn();
+    const ex = examStrict();
     if (ex) side = 'task';
     E.tabCluster.hidden = ex;
     for (const b of E.mswitch.querySelectorAll('button')) if (b.dataset.v === 'cluster') b.hidden = ex;
@@ -996,12 +1002,13 @@
       next ? DV.ui.button(RU('Следующая: ') + next.title, { small: true, icon: 'arrow', onclick: () => openTask(next.id) }) : H('p', null, RU('Вы решили все задачи эмулятора.')));
   }
 
-  function resetBtn(label) {
+  function resetBtn(label, act) {
     const b = DV.ui.button(label, { icon: 'reset' });
     let armed = 0;
     b.addEventListener('click', () => {
       if (Date.now() - armed < 4000) {
-        start(cur.task);
+        if (act) act();
+        else start(cur.task);
         return;
       }
       armed = Date.now();
@@ -1416,7 +1423,7 @@
     let results = facts.map((f) => ({ ok: f.ok, why: f.why }));
     results.facts = facts;
     let by = 'emulator';
-    if (checkMode() === 'auto' && !examOn() && DV.assistant && DV.assistant.complete) {
+    if (checkMode() === 'auto' && !examStrict() && DV.assistant && DV.assistant.complete) {
       const token = (cur.checkToken = Date.now());
       cur.checking = { abort: new AbortController() };
       renderTask();
@@ -1540,7 +1547,7 @@
       if (!st.online) throw Object.assign(new Error(st.forbidden ? RU('Сервер работает, но не разрешает этот сайт. Откройте панель наставника — там команда запуска с нужным адресом.') : RU('Шаги составляет ИИ через локальный claude-server. Запустите его — инструкция в панели наставника.')), { kind: 'offline' });
       const ctx = context();
       const t = cur.task ? byId(cur.task) : null;
-      const ex = examOn();
+      const ex = examStrict();
       const prev = G.stepPrev(steps, ctx.key, 6);
       const ask = async (fix) => G.parseStep(await DV.assistant.complete(G.stepMessages({ ctx: ctx.text, solution: t ? t.solution : null, exam: ex, prev, fix }), { jsonSchema: G.STEP_SCHEMA, signal }));
       stepPhase(RU('ИИ разбирает, что уже сделано, и готовит следующий шаг…'));
@@ -1650,7 +1657,7 @@
   }
   function stepRender() {
     if (stepS.view === 'hist') return histRender();
-    const ex = examOn();
+    const ex = examStrict();
     const d = stepS.data;
     const body = H('div', { class: 'st-body' });
     const t = cur.task ? byId(cur.task) : null;
@@ -1845,6 +1852,9 @@
    * без подсказок, решений и проверки до конца; итог — частичный зачёт с весами.
    * ================================================================================= */
   const examOn = () => !!(exam && !exam.finished);
+  /** Строгие правила экзамена (без проверки до конца, подсказок, решения, карты кластера) — только у пробного
+   * экзамена CKA/CKS. Тренажёр kubectl — серия обычных задач: проверка, подсказки, решение, «Начать заново». */
+  const examStrict = () => examOn() && !exam.drill;
   const examLeft = () => (exam ? exam.started + exam.minutes * 60000 - Date.now() : 0);
   // тренажёр kubectl идёт без ограничения времени: часы показывают, сколько прошло (секундомер)
   const examSpent = () => (exam ? Math.max(0, Date.now() - exam.started) : 0);
@@ -2160,7 +2170,7 @@
     if (st) {
       c = K.Cluster.fromJSON(st.cluster);
       term = new K.Term(c, st.term);
-      for (const seg of st.screen || []) write(seg.t, seg.k);
+      writeScreen(st.screen);
     } else {
       c = prep(t, exam.seeds[id]);
       term = new K.Term(c);
@@ -2168,7 +2178,14 @@
       write(RU('Задача: ') + t.title + '\n\n', 'a-blue');
     }
     exam.visited[id] = true;
-    cur = { task: id, started: exam.started, hints: 0, solution: false, results: null, solvedAt: 0 };
+    if (exam.drill) {
+      // тренажёр: у задания свой ход — время, подсказки, решение, результат проверки (как у обычной задачи)
+      exam.q = exam.q && typeof exam.q === 'object' ? exam.q : {};
+      const q = exam.q[id] && typeof exam.q[id] === 'object' ? exam.q[id] : (exam.q[id] = { task: id, started: Date.now(), hints: 0, solution: false, results: null, solvedAt: 0 });
+      Object.assign(q, { task: id, checking: null, checkToken: 0 });
+      if (!Array.isArray(q.results)) q.results = null;
+      cur = q;
+    } else cur = { task: id, started: exam.started, hints: 0, solution: false, results: null, solvedAt: 0 };
     viewTask = '__exam';
     side = 'task';
     setPrompt();
@@ -2203,6 +2220,7 @@
     card.appendChild(H('div', { class: 'lab-meta' }, H('span', null, RU('Вопрос ') + (exam.at + 1) + RU(' из ') + n), H('span', null, RU('вес ') + w(t.id) + ' %'), stars(t.level)));
     card.appendChild(H('h1', null, t.title));
     card.appendChild(H('div', { class: 'lab-story', html: t.story }));
+    if (exam.drill) card.appendChild(drillWork(t));
     const flag = DV.ui.button(exam.flags[t.id] ? RU('Снять отметку') : RU('Отметить, чтобы вернуться'), { small: true, onclick: () => {
       exam.flags[t.id] = !exam.flags[t.id];
       if (!exam.flags[t.id]) delete exam.flags[t.id];
@@ -2229,9 +2247,59 @@
       }, 4000);
     });
     card.appendChild(H('section', { class: 'lab-sec' }, H('h2', null, RU('Сдать работу')),
-      H('p', { class: 'lab-note' }, exam.drill ? 'Проверка всех заданий — только в конце. Время не ограничено: часы показывают, сколько вы уже потратили, и это время попадёт в итог.' : RU('Проверка всех вопросов — только в конце. По истечении времени экзамен завершится сам.')),
+      H('p', { class: 'lab-note' }, exam.drill ? '«Проверить» показывает результат задания сразу. Итог в процентах по всем заданиям — после «Завершить тренажёр». Время не ограничено: часы показывают, сколько вы уже потратили, и это время попадёт в итог.' : RU('Проверка всех вопросов — только в конце. По истечении времени экзамен завершится сам.')),
       H('div', { class: 'lab-actions' }, fin)));
     return card;
+  }
+
+  /** Задание тренажёра — всё, что есть у обычной задачи: «Проверить» (ИИ + эмулятор или только эмулятор), «Начать
+   * заново», «Задача решена» со временем, вердикт ИИ, критерии с отметками, факты эмулятора, подсказки, решение, разбор. */
+  function drillWork(t) {
+    const box = H('div', { class: 'lab-dwork' });
+    if (cur.solvedAt) box.appendChild(H('p', { class: 'lab-solved' }, DV.ui.icon('check'), 'Решено за ' + fmtDur(cur.solvedAt - cur.started) + (cur.hints ? ', подсказок: ' + cur.hints : '') + (cur.solution ? ', с решением' : '')));
+    const checkBtn = DV.ui.button(cur.checking ? RU('ИИ проверяет…') : RU('Проверить'), { kind: 'primary', icon: 'check', onclick: () => check(t) });
+    checkBtn.classList.add('lab-check');
+    checkBtn.disabled = !!cur.checking;
+    box.appendChild(H('div', { class: 'lab-actions' }, checkBtn, cur.checking ? H('button', { type: 'button', class: 'lab-mini', onclick: () => cur.checking && cur.checking.abort.abort() }, RU('Отменить проверку ИИ')) : resetBtn(RU('Начать заново'), drillReset)));
+    box.appendChild(modeSwitch());
+    if (cur.solvedAt) box.appendChild(drillBanner(t));
+    const res = cur.results;
+    if (res && res.note) box.appendChild(H('p', { class: 'lab-note lab-fallback' }, res.note));
+    if (res && res.ai) box.appendChild(aiBox(t, res));
+    box.appendChild(criteria(t, res));
+    if (res && res.ai && res.facts) box.appendChild(factsBox(t, res.facts));
+    box.appendChild(hintsBox(t));
+    box.appendChild(solutionBox(t));
+    if (t.explain && (cur.solvedAt || cur.solution)) box.appendChild(H('section', { class: 'lab-sec' }, H('h2', null, RU('Разбор')), H('div', { class: 'lab-story', html: t.explain })));
+    return box;
+  }
+  /** «Задача решена» в тренажёре: время, помощь и переход к следующему нерешённому заданию серии. */
+  function drillBanner(t) {
+    const q = exam.q || {};
+    const n = exam.ids.length;
+    const next = [];
+    for (let k = 1; k < n; k++) next.push((exam.at + k) % n);
+    const nx = next.find((i) => !(q[exam.ids[i]] && q[exam.ids[i]].solvedAt));
+    const solved = exam.ids.filter((id) => q[id] && q[id].solvedAt).length;
+    return H('div', { class: 'lab-win', role: 'status' },
+      H('b', null, RU('Задача решена')),
+      H('p', null, ((done()[t.id] || {}).by === 'ai' ? RU('ИИ засчитал решение за ') : RU('Все критерии выполнены за ')) + fmtDur(cur.solvedAt - cur.started) + (cur.hints ? RU(', подсказок: ') + cur.hints : '') + (cur.solution ? RU(', с решением') : '') + '. Решено заданий: ' + solved + ' из ' + n + '.'),
+      nx != null
+        ? DV.ui.button('Следующее задание: ' + byId(exam.ids[nx]).title, { small: true, icon: 'arrow', onclick: () => examGo(nx) })
+        : H('p', null, 'Все задания решены — нажмите «Завершить тренажёр», чтобы получить итог.'));
+  }
+  /** «Начать заново» в тренажёре: новый кластер этого задания (новое зерно), ход задания с нуля. */
+  function drillReset() {
+    if (!examOn() || !exam.drill) return;
+    if (editor) closeEditor('', false);
+    const id = exam.ids[exam.at];
+    exam.seeds[id] = (Date.now() + 104729) % 100000;
+    delete exam.states[id];
+    if (exam.q) delete exam.q[id];
+    examLoad(exam.at);
+    save(true);
+    showTerm();
+    if (!narrow()) E.input.focus({ preventScroll: true });
   }
 
   /** Завершить: проверить каждый кластер, посчитать баллы, вернуть обычный сеанс. */
@@ -2289,6 +2357,12 @@
     DV.ui.toast(drillDone ? (reason === 'time' ? 'Время вышло — тренажёр завершён' : 'Тренажёр завершён') : reason === 'time' ? RU('Время вышло — экзамен завершён') : RU('Экзамен завершён'));
   }
 
+  /** Помощь в задании тренажёра — для итога: подсказки и решение. */
+  function drillHelp(id) {
+    const q = exam && exam.drill && exam.q && exam.q[id];
+    if (!q) return '';
+    return (q.hints ? ' · подсказок: ' + q.hints : '') + (q.solution ? ' · с решением' : '');
+  }
   function examResult() {
     const f = exam.finished;
     const card = H('div', { class: 'lab-card' }, back(),
@@ -2301,7 +2375,7 @@
       const t = byId(id);
       const pct = f.per[id];
       card.appendChild(H('section', { class: 'lab-sec lab-exres' },
-        H('h2', null, RU('Вопрос ') + (i + 1) + ' · ' + pct + RU(' % · вес ') + w(id) + ' %' + (exam.helped && exam.helped[id] ? RU(' · с помощью ИИ: шагов ') + exam.helped[id] : '')),
+        H('h2', null, RU('Вопрос ') + (i + 1) + ' · ' + pct + RU(' % · вес ') + w(id) + ' %' + (exam.helped && exam.helped[id] ? RU(' · с помощью ИИ: шагов ') + exam.helped[id] : '') + drillHelp(id)),
         H('p', { class: 'lab-extitle' }, t.title, ' ', chapterLink(t)),
         criteria(t, f.results[id]).lastChild,
         H('button', { type: 'button', class: 'lab-mini', onclick: () => openTask(id) }, DV.ui.icon('terminal'), pct === 100 ? RU('Открыть задачу') : RU('Разобрать с подсказками'))));
@@ -2881,8 +2955,8 @@
       term = new K.Term(c, s.term);
       cur = Object.assign({ task: null, started: Date.now(), hints: 0, solution: false, results: null, solvedAt: 0 }, s.cur);
       if (cur.task && !byId(cur.task)) cur.task = null;
-      for (const seg of s.screen || []) write(seg.t, seg.k);
-      write(RU('\n— сеанс восстановлен —\n\n'), 'dim');
+      writeScreen(s.screen);
+      write(RESTORED, 'dim');
       return true;
     } catch (e) {
       console.warn(RU('[lab] сохранённое состояние не читается — новый кластер'), e);
@@ -3122,7 +3196,7 @@
     if (examOn()) {
       try {
         examLoad(Math.min(exam.at || 0, exam.ids.length - 1));
-        write(RU('— экзамен продолжается —\n\n'), 'dim');
+        write(CONTINUES, 'dim');
         restored = true;
       } catch (e) {
         console.warn(RU('[lab] экзамен не читается'), e);
@@ -3199,17 +3273,17 @@
       const n = exam.ids.length;
       const id = exam.ids[exam.at || 0];
       const seen = exam.ids.filter((x) => exam.visited[x]).length;
-      lines.push((exam.drill ? 'Идёт тренажёр по команде kubectl ' + D.BY[exam.drill].path + ' (как пробный экзамен; задание засчитывается, только если решено этой командой)' : RU('Идёт пробный экзамен ') + TRACK[exam.track] + (exam.ai ? RU(' (задачи составил ИИ)') : '')) + RU(': вопрос ') + ((exam.at || 0) + 1) + RU(' из ') + n + RU(', вес ') + examWeights()(id) + (exam.drill ? ' %, прошло ' + fmtClock(examSpent()) + ' (время не ограничено)' : RU(' %, осталось ') + fmtClock(examLeft())) + RU(', открыто вопросов ') + seen + RU(' из ') + n + (exam.flags[id] ? RU(', вопрос отмечен для возврата') : '') + RU('. Проходной балл ') + exam.pass + RU(' %, частичный зачёт по критериям. Только общие подсказки, без готовых команд решения.'));
+      lines.push((exam.drill ? 'Идёт тренажёр по команде kubectl ' + D.BY[exam.drill].path + ' (как пробный экзамен; задание засчитывается, только если решено этой командой)' : RU('Идёт пробный экзамен ') + TRACK[exam.track] + (exam.ai ? RU(' (задачи составил ИИ)') : '')) + RU(': вопрос ') + ((exam.at || 0) + 1) + RU(' из ') + n + RU(', вес ') + examWeights()(id) + (exam.drill ? ' %, прошло ' + fmtClock(examSpent()) + ' (время не ограничено)' : RU(' %, осталось ') + fmtClock(examLeft())) + RU(', открыто вопросов ') + seen + RU(' из ') + n + (exam.flags[id] ? RU(', вопрос отмечен для возврата') : '') + RU('. Проходной балл ') + exam.pass + (exam.drill ? ' %. Задания тренажёра — как обычные задачи: ученик может проверить задание, открыть подсказки и решение.' : RU(' %, частичный зачёт по критериям. Только общие подсказки, без готовых команд решения.')));
       summary.push((exam.drill ? 'Тренажёр kubectl ' + D.BY[exam.drill].path : RU('Экзамен ') + TRACK[exam.track]) + RU(': вопрос ') + ((exam.at || 0) + 1) + RU(' из ') + n + (exam.drill ? ', прошло ' + fmtClock(examSpent()) : RU(', осталось ') + fmtClock(examLeft())));
     }
     if (t) {
       lines.push('', RU('Задача: «') + t.title + RU('» (') + TRACK_LONG[t.track] + RU(', сложность: ') + LEVEL[t.level] + ').', RU('Условие: ') + plain(t.story), RU('Что проверяется:'));
       t.checks.forEach((ch, i) => {
-        const r = !ex && cur.results && !cur.results.stale ? cur.results[i] : null;
+        const r = !examStrict() && cur.results && !cur.results.stale ? cur.results[i] : null;
         lines.push('- ' + ch.text + (r ? (r.ok ? RU(' — выполнено') : RU(' — не выполнено') + (r.why ? ' (' + r.why + ')' : '')) : ''));
       });
       if (cur.solvedAt) lines.push(RU('Задача решена.'));
-      if (!ex) {
+      if (!examStrict()) {
         if (cur.hints) lines.push(RU('Ученик открыл подсказки: ') + t.hints.slice(0, cur.hints).map(plain).join(' | '));
         lines.push(RU('Эталонное решение (для наставника; целиком — только если ученик просит): ') + t.solution.join(' ; '));
       }
@@ -3257,5 +3331,5 @@
     return { title: t ? t.title : RU('Эмулятор Kubernetes'), text: lines.join('\n'), exam: ex, key, summary };
   }
 
-  DV.app = { init, context, get cluster() { return c; }, get term() { return term; }, submit, start, openTask, check: () => cur.task && !examOn() && check(byId(cur.task)), examStart, examGo, examFinish: () => examFinish('done'), drillStart, drillAI, get drillSets() { return dsets; }, get exam() { return exam; }, orderAI, orderBank, get orders() { return orders; }, examAI, startReady, get examReady() { return xready; } };
+  DV.app = { init, context, get cluster() { return c; }, get term() { return term; }, submit, start, openTask, check: () => cur.task && !examStrict() && check(byId(cur.task)), examStart, examGo, examFinish: () => examFinish('done'), drillStart, drillAI, get drillSets() { return dsets; }, get exam() { return exam; }, orderAI, orderBank, get orders() { return orders; }, examAI, startReady, get examReady() { return xready; } };
 })(typeof window !== 'undefined' ? window : globalThis);

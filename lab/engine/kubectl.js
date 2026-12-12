@@ -770,7 +770,8 @@
         if (fmt && !wide) {
           if (!collected.length && !notFoundErrs.length && !(fmt === 'yaml' || fmt === 'json')) {
             /* пусто */
-          } else if (collected.length || (fmt === 'yaml' || fmt === 'json')) printObjs(collected, fmt, { single: groups.length === 1 && groups[0].names.length === 1 && !groups[0].all });
+          } else if (collected.length || ((fmt === 'yaml' || fmt === 'json') && !notFoundErrs.length)) printObjs(collected, fmt, // ничего не найдено по именам — только ошибка, как у kubectl
+             { single: groups.length === 1 && groups[0].names.length === 1 && !groups[0].all });
         } else {
           const blocks = sections.map(({ g, items }) => P.table(c, g.r.kind, items, { wide, allNs: allNs, showKind: multi, showLabels: F['show-labels'], labelCols: (F['label-columns'] || []).flatMap((x) => x.split(',')), noHeaders: F['no-headers'] }));
           if (blocks.length) out(blocks.join('\n\n') + '\n');

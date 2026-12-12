@@ -93,7 +93,7 @@ test('Подключение: boot.js грузит наставника на в�
   const lab = read('lab/lab.js');
   assert.match(lab, /DV\.app = \{ init, context,/);
   assert.match(lab, /DV\.bus\.emit\('appcontext'\)/, 'смена задачи — свой диалог');
-  assert.match(lab, /if \(!ex\) \{[\s\S]*?Эталонное решение/, 'эталон не уходит во время экзамена');
+  assert.match(lab, /if \(!examStrict\(\)\) \{[\s\S]*?Эталонное решение/, 'эталон не уходит во время пробного экзамена (в тренажёре kubectl — уходит, как у обычной задачи)');
   const css = read('assets/css/assistant.css');
   // правила, без которых панель ломается: телефон, печать, выбор области снимка, цвет текста в поле ввода
   for (const rule of ['@media (max-width: 640px)', '@media print', '.assistant-region {', '.assistant-region-box {', 'body.assistant-shooting .toast', '.assistant textarea,', '.assistant-toggle[aria-pressed="true"]']) assert.ok(css.includes(rule), 'в assistant.css есть ' + rule);
