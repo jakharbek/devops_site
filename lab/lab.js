@@ -137,7 +137,7 @@
 
   /** Ввод из поля: может быть несколько строк (вставка) — идут по очереди, как в bash. */
   function submit(text) {
-    const lines = text.split('\n');
+    const lines = String(text).replace(/\r+\n/g, '\n').split('\n');
     for (const line of lines) {
       write((pending ? '> ' : term.prompt()), 'ps');
       write(line + '\n', 'cmd');
@@ -3081,7 +3081,8 @@
     E.input.addEventListener('keydown', onKey);
     E.input.addEventListener('input', fitInput);
     E.input.addEventListener('paste', (e) => {
-      const text = (e.clipboardData || root.clipboardData).getData('text');
+      // переводы строк Windows (\r\n): Chrome в Windows кладёт в буфер именно их
+      const text = String((e.clipboardData || root.clipboardData).getData('text') || '').replace(/\r+\n/g, '\n');
       if (text && text.includes('\n')) {
         e.preventDefault();
         const v = E.input.value;

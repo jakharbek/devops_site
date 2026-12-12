@@ -69,11 +69,13 @@
       return f.cwd + ' ' + sign + ' ';
     }
     needsMore(text) {
-      return K.sh.incomplete(text);
+      return K.sh.incomplete(String(text).replace(/\r+\n/g, '\n'));
     }
 
     /* ------------------------------ выполнение строки ------------------------------ */
     exec(line) {
+      // переводы строк Windows (\r\n) из буфера обмена — как \n: иначе «EOF\r» не закроет here-doc
+      line = String(line).replace(/\r+\n/g, '\n');
       // сторож времени: команда дольше K.watch.ms прерывается (вложенные вызовы — в сроке внешнего)
       const own = !K.watch.until;
       if (own) Object.assign(K.watch, { until: Date.now() + K.watch.ms, fired: false });
