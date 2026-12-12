@@ -242,6 +242,17 @@ for (const pg of pages) {
           await page.press('.term-in', 'Enter');
           await page.fill('.term-in', 'cat /root/qa.txt');
           await page.press('.term-in', 'Enter');
+          // вставка из буфера Windows (\r\n, неразрывный пробел): раньше строка с \r вешала страницу навсегда
+          {
+            const t0 = Date.now();
+            await page.evaluate(() => {
+              const dt = new DataTransfer();
+              dt.setData('text/plain', 'echo\u00a0pasted-ok\r\nkubectl get ns kube-system -o name\r\n');
+              document.querySelector('.term-in').dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }));
+            });
+            const tout = await page.textContent('.term-out');
+            if (Date.now() - t0 > 3000 || !/\npasted-ok\n/.test(tout) || !tout.includes('namespace/kube-system\n')) report(pg, theme, width, 'эмулятор: вставка с переводами строк Windows не выполнилась');
+          }
           // Ctrl+R — обратный поиск по истории
           await page.focus('.term-in');
           await page.keyboard.press('Control+r');

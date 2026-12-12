@@ -515,3 +515,23 @@ test('сторож времени: долгая команда прерывае�
   }
   assert.equal(term.exec('echo ok').chunks.map((x) => x.s).join(''), 'ok\n');
 });
+
+test('вставка из Windows: \\r\\n, \\r и неразрывный пробел не подвешивают разбор команды', () => {
+  const c = K.Cluster.fresh(4);
+  const term = new K.Term(c);
+  term.exec('kubectl create clusterrole web-deploy-editor --verb=get,update,patch --resource=deployments.apps --resource-name=web');
+  const text = (line) => term.exec(line).chunks.map((x) => x.s).join('');
+  // раньше: \r на конце строки — вечный цикл в лексере (страница «не отвечает»)
+  for (const line of ['kubectl get clusterrole web-deploy-editor -o yaml\r', 'kubectl get clusterrole web-deploy-editor -o yaml\r\n', 'kubectl get clusterrole web-deploy-editor -o yaml', 'kubectl get\u000b clusterrole\f web-deploy-editor  -o yaml　']) {
+    const t0 = Date.now();
+    const out = text(line);
+    assert.ok(Date.now() - t0 < 1000, JSON.stringify(line));
+    assert.match(out, /resourceNames:\n {2}- web\n/, JSON.stringify(line) + '\n' + out);
+  }
+  for (const s of ['echo a\r', 'echo a ', '\r', ' ', 'x=\r']) assert.doesNotThrow(() => K.sh.lex(s), JSON.stringify(s));
+  assert.equal(term.needsMore('echo "a\r\n'), true);
+  assert.equal(term.needsMore('ls\r\n'), false);
+  // here-doc из буфера Windows: «EOF\r» закрывает его
+  assert.match(text("cat <<'EOF' > /root/w.txt\r\nhello\r\nEOF\r\n"), /^$/);
+  assert.equal(text('cat /root/w.txt'), 'hello\n');
+});

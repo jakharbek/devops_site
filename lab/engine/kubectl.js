@@ -3135,10 +3135,10 @@
         }
         for (const d of docs) {
           try {
+            if (!d.metadata || typeof d.metadata !== 'object' || Array.isArray(d.metadata)) d.metadata = {}; // «metadata:» без полей
             const r = c.resolveKind(d);
             const nsx = nsOfDoc(d);
             if (r.namespaced) {
-              d.metadata = d.metadata || {};
               d.metadata.namespace = nsx;
             }
             if (dry === 'client') {

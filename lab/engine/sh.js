@@ -71,7 +71,9 @@
     }
     while (i < n) {
       const ch = src[i];
-      if (ch === ' ' || ch === '\t') {
+      // пробел, табуляция, а также \r (строки из Windows), неразрывный пробел и прочие пробельные символы
+      // Юникода — разделители слов; иначе цикл слова ниже остановился бы на них, не сдвинувшись
+      if (ch !== '\n' && /\s/.test(ch)) {
         i++;
         continue;
       }
@@ -137,6 +139,7 @@
         continue;
       }
       // слово
+      const at = i;
       const parts = [];
       while (i < n) {
         const c = src[i];
@@ -206,6 +209,7 @@
         i = j;
       }
       if (parts.length) toks.push({ word: parts, raw: parts.map((p) => (p.t === 'lit' ? p.v : '\0')).join('') });
+      else if (i === at) throw new ShSyntax('syntax error near unexpected character'); // страховка: разбор обязан двигаться вперёд
     }
     if (heredocs.length) for (const hd of heredocs) {
       hd.tok.body = '';
