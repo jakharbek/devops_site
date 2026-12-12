@@ -214,6 +214,28 @@
     }
   }
 
+  /**
+   * PEM-файлы эмулятора (ключ, запрос на сертификат, сертификат). Внутри — метка с субъектом
+   * «CN=…, O=…»: по ней openssl x509 -subject, kubectl (учётные данные) и kube-controller-manager
+   * (подпись CSR) узнают субъекта. Сертификаты с префиксом MIIDJzCCAg+gAwIBAgIIX подписаны CA кластера.
+   */
+  function pem(type, subj, seed) {
+    const h = hashStr(String(subj) + '|' + (seed || '')).toString(36);
+    if (type === 'key') return '-----BEGIN PRIVATE KEY-----\nMIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcwggSjAgEAAoIBAQC' + h + '\n-----END PRIVATE KEY-----\n';
+    if (type === 'csr') return '-----BEGIN CERTIFICATE REQUEST-----\nMIICWjCCAUICAQAwFTETMBEGA1UEAwwK' + h + '\n(' + subj + ')\n-----END CERTIFICATE REQUEST-----\n';
+    return '-----BEGIN CERTIFICATE-----\nMIIDJzCCAg+gAwIBAgIIX' + h + 'AoGCCqGSM49BAMCMBUxEzARBgNVBAMTCmt1YmVy\n(' + subj + ')\n-----END CERTIFICATE-----\n';
+  }
+  /** Субъект из PEM эмулятора: [['CN', 'jane'], ['O', 'devs']] в порядке записи. */
+  function pemSubject(text) {
+    const m = /\(([^)\n]*\b(?:CN|O)=[^)\n]*)\)/.exec(text || '') || /\b(CN=[^,)\n]+)/.exec(text || '');
+    if (!m) return null;
+    return m[1].split(/,\s*/).map((x) => /^(CN|O|OU|C|ST|L)=(.*)$/.exec(x.replace(/^.*?\b(?=(CN|O|OU|C|ST|L)=)/, ''))).filter(Boolean).map((x) => [x[1], x[2].trim()]);
+  }
+  /** Длительность как у kubectl (duration.HumanDuration) из секунд: 10m, 24h, 2d. */
+  function humanSec(sec) {
+    return age(sec * 1000);
+  }
+
   /** Расстояние Левенштейна — для подсказок «did you mean». */
   function lev(a, b) {
     const d = Array.from({ length: a.length + 1 }, (_, i) => [i]);
@@ -317,12 +339,665 @@
     return out;
   }
 
+  /* =================================================================================
+   * awk — подмножество POSIX awk для терминала эмулятора: BEGIN/END, шаблоны (регулярные
+   * выражения, сравнения, &&, ||, !, диапазоны нет), действия: print, printf, присваивания,
+   * += -= ++ --, if/else, for (;;) и for (k in a), next, массивы, функции length, substr,
+   * index, split, toupper, tolower, sub, gsub, int, sprintf. -F и -v.
+   * Возвращает {out, err, code}.
+   * ================================================================================= */
+  function awk(prog, text, opts) {
+    opts = opts || {};
+    // ---------- лексер ----------
+    const toks = [];
+    let i = 0;
+    const src = String(prog);
+    let lastSig = null; // для различения деления и регулярного выражения
+    const KW = new Set(['BEGIN', 'END', 'print', 'printf', 'if', 'else', 'for', 'in', 'next', 'while', 'exit', 'delete', 'getline']);
+    while (i < src.length) {
+      const ch = src[i];
+      if (ch === '\n' || ch === ';') {
+        toks.push({ t: 'nl' });
+        lastSig = null;
+        i++;
+        continue;
+      }
+      if (/\s/.test(ch)) {
+        i++;
+        continue;
+      }
+      if (ch === '#') {
+        while (i < src.length && src[i] !== '\n') i++;
+        continue;
+      }
+      if (ch === '"') {
+        let s = '';
+        i++;
+        while (i < src.length && src[i] !== '"') {
+          if (src[i] === '\\' && i + 1 < src.length) {
+            const e = src[++i];
+            s += e === 'n' ? '\n' : e === 't' ? '\t' : e === '"' ? '"' : e === '\\' ? '\\' : e === '/' ? '/' : '\\' + e;
+          } else s += src[i];
+          i++;
+        }
+        i++;
+        toks.push((lastSig = { t: 'str', v: s }));
+        continue;
+      }
+      const regexOk = !lastSig || (lastSig.t === 'op' && !/^[)\]]$/.test(lastSig.v)) || lastSig.t === 'kw';
+      if (ch === '/' && regexOk) {
+        let s = '';
+        i++;
+        while (i < src.length && src[i] !== '/') {
+          if (src[i] === '\\' && src[i + 1] === '/') {
+            s += '/';
+            i += 2;
+            continue;
+          }
+          s += src[i++];
+        }
+        i++;
+        toks.push((lastSig = { t: 're', v: s }));
+        continue;
+      }
+      const num = /^(\d+\.?\d*(?:[eE][+-]?\d+)?|\.\d+)/.exec(src.slice(i));
+      if (num) {
+        toks.push((lastSig = { t: 'num', v: Number(num[1]) }));
+        i += num[1].length;
+        continue;
+      }
+      const id = /^[A-Za-z_][A-Za-z0-9_]*/.exec(src.slice(i));
+      if (id) {
+        const w = id[0];
+        toks.push((lastSig = KW.has(w) ? { t: 'kw', v: w } : { t: 'id', v: w }));
+        i += w.length;
+        continue;
+      }
+      const op = /^(\+\+|--|\+=|-=|\*=|\/=|%=|==|!=|<=|>=|&&|\|\||!~|[-+*\/%<>=!~(){}\[\],$?:^|])/.exec(src.slice(i));
+      if (!op) return { out: '', err: 'awk: syntax error at source line 1\n context is\n\t' + src.slice(Math.max(0, i - 10), i + 10) + '\nawk: bailing out\n', code: 2 };
+      toks.push((lastSig = { t: 'op', v: op[1] }));
+      i += op[1].length;
+    }
+    // ---------- парсер ----------
+    let p = 0;
+    const peek = (k) => toks[p + (k || 0)];
+    const is = (t, v, k) => {
+      const x = peek(k);
+      return x && x.t === t && (v === undefined || x.v === v);
+    };
+    const syntax = () => {
+      throw new Error('syntax');
+    };
+    const eat = (t, v) => {
+      if (!is(t, v)) syntax();
+      return toks[p++];
+    };
+    const skipNl = () => {
+      while (is('nl')) p++;
+    };
+    function primary() {
+      const x = peek();
+      if (!x) syntax();
+      if (x.t === 'num') return p++, { k: 'num', v: x.v };
+      if (x.t === 'str') return p++, { k: 'str', v: x.v };
+      if (x.t === 're') return p++, { k: 're', v: x.v };
+      if (is('op', '$')) {
+        p++;
+        return { k: 'field', e: is('op', '(') ? primary() : primary() };
+      }
+      if (is('op', '(')) {
+        p++;
+        const e = expr();
+        eat('op', ')');
+        return e;
+      }
+      if (is('op', '!')) {
+        p++;
+        return { k: 'not', e: unary() };
+      }
+      if (is('op', '-')) {
+        p++;
+        return { k: 'neg', e: unary() };
+      }
+      if (is('op', '+')) {
+        p++;
+        return { k: 'pos', e: unary() };
+      }
+      if (is('op', '++') || is('op', '--')) {
+        const o = toks[p++].v;
+        return { k: 'preinc', o, e: lvalue() };
+      }
+      if (x.t === 'id') {
+        p++;
+        if (is('op', '(')) {
+          p++;
+          const args = [];
+          if (!is('op', ')')) {
+            args.push(expr());
+            while (is('op', ',')) {
+              p++;
+              args.push(expr());
+            }
+          }
+          eat('op', ')');
+          return { k: 'call', f: x.v, args };
+        }
+        if (is('op', '[')) {
+          p++;
+          const idx = [expr()];
+          while (is('op', ',')) {
+            p++;
+            idx.push(expr());
+          }
+          eat('op', ']');
+          return { k: 'idx', n: x.v, idx };
+        }
+        if (x.v === 'length') return { k: 'call', f: 'length', args: [] };
+        return { k: 'var', n: x.v };
+      }
+      syntax();
+    }
+    function lvalue() {
+      const e = primary();
+      if (!['var', 'idx', 'field'].includes(e.k)) syntax();
+      return e;
+    }
+    function postfix() {
+      const e = primary();
+      if ((is('op', '++') || is('op', '--')) && ['var', 'idx', 'field'].includes(e.k)) return { k: 'postinc', o: toks[p++].v, e };
+      return e;
+    }
+    function pow() {
+      const e = postfix();
+      if (is('op', '^')) {
+        p++;
+        return { k: 'bin', o: '^', a: e, b: unary() };
+      }
+      return e;
+    }
+    function unary() {
+      if (is('op', '!')) {
+        p++;
+        return { k: 'not', e: unary() };
+      }
+      if (is('op', '-')) {
+        p++;
+        return { k: 'neg', e: unary() };
+      }
+      return pow();
+    }
+    function mul() {
+      let e = unary();
+      while (is('op', '*') || is('op', '/') || is('op', '%')) e = { k: 'bin', o: toks[p++].v, a: e, b: unary() };
+      return e;
+    }
+    function add() {
+      let e = mul();
+      while (is('op', '+') || is('op', '-')) e = { k: 'bin', o: toks[p++].v, a: e, b: mul() };
+      return e;
+    }
+    const startsPrimary = () => {
+      const x = peek();
+      if (!x) return false;
+      if (['num', 'str', 'id'].includes(x.t)) return true;
+      if (x.t === 'op' && ['$', '(', '!', '++', '--', '-'].includes(x.v)) return x.v !== '-' ? true : false;
+      return false;
+    };
+    function concat(noGt) {
+      let e = add();
+      while (startsPrimary() && !(is('kw', 'in'))) e = { k: 'cat', a: e, b: add() };
+      return e;
+    }
+    function cmp(noGt) {
+      let e = concat();
+      for (;;) {
+        if (is('op', '<') || is('op', '<=') || is('op', '==') || is('op', '!=') || is('op', '>=') || (!noGt && is('op', '>'))) e = { k: 'cmp', o: toks[p++].v, a: e, b: concat() };
+        else if (is('op', '~') || is('op', '!~')) e = { k: 'match', o: toks[p++].v, a: e, b: concat() };
+        else break;
+      }
+      return e;
+    }
+    function inExpr(noGt) {
+      let e = cmp(noGt);
+      while (is('kw', 'in')) {
+        p++;
+        e = { k: 'in', key: e, n: eat('id').v };
+      }
+      return e;
+    }
+    function and(noGt) {
+      let e = inExpr(noGt);
+      while (is('op', '&&')) {
+        p++;
+        skipNl();
+        e = { k: 'and', a: e, b: inExpr(noGt) };
+      }
+      return e;
+    }
+    function or(noGt) {
+      let e = and(noGt);
+      while (is('op', '||')) {
+        p++;
+        skipNl();
+        e = { k: 'or', a: e, b: and(noGt) };
+      }
+      return e;
+    }
+    function ternary(noGt) {
+      const e = or(noGt);
+      if (is('op', '?')) {
+        p++;
+        const a = ternary(noGt);
+        eat('op', ':');
+        return { k: 'tern', c: e, a, b: ternary(noGt) };
+      }
+      return e;
+    }
+    function expr(noGt) {
+      const save = p;
+      if (peek() && (peek().t === 'id' || is('op', '$'))) {
+        try {
+          const lv = lvalue();
+          if (is('op', '=') || is('op', '+=') || is('op', '-=') || is('op', '*=') || is('op', '/=') || is('op', '%=')) {
+            const o = toks[p++].v;
+            return { k: 'assign', o, l: lv, r: expr(noGt) };
+          }
+        } catch (e) {
+          /* не присваивание */
+        }
+        p = save;
+      }
+      return ternary(noGt);
+    }
+    function simple() {
+      if (is('kw', 'print') || is('kw', 'printf')) {
+        const kind = toks[p++].v;
+        const args = [];
+        let paren = false;
+        if (is('op', '(')) {
+          // print(a, b) — скобки вокруг списка
+          const save = p;
+          p++;
+          try {
+            const list = [expr()];
+            while (is('op', ',')) {
+              p++;
+              list.push(expr());
+            }
+            eat('op', ')');
+            if (is('nl') || is('op', '}') || is('op', '>') || !peek()) {
+              args.push(...list);
+              paren = true;
+            } else p = save;
+          } catch (e) {
+            p = save;
+          }
+        }
+        if (!paren && !is('nl') && !is('op', '}') && !is('op', '>') && peek()) {
+          args.push(expr(true));
+          while (is('op', ',')) {
+            p++;
+            args.push(expr(true));
+          }
+        }
+        let redir = null;
+        if (is('op', '>')) {
+          p++;
+          redir = expr(true);
+        }
+        return { k: kind, args, redir };
+      }
+      if (is('kw', 'next')) return p++, { k: 'next' };
+      if (is('kw', 'exit')) {
+        p++;
+        return { k: 'exit', e: is('nl') || is('op', '}') || !peek() ? null : expr() };
+      }
+      if (is('kw', 'delete')) {
+        p++;
+        const n = eat('id').v;
+        let idx = null;
+        if (is('op', '[')) {
+          p++;
+          idx = [expr()];
+          eat('op', ']');
+        }
+        return { k: 'delete', n, idx };
+      }
+      return { k: 'expr', e: expr() };
+    }
+    function stmt() {
+      skipNl();
+      if (is('op', '{')) return block();
+      if (is('kw', 'if')) {
+        p++;
+        eat('op', '(');
+        const c = expr();
+        eat('op', ')');
+        const a = stmt();
+        let save = p;
+        skipNl();
+        let b = null;
+        if (is('kw', 'else')) {
+          p++;
+          b = stmt();
+        } else p = save;
+        return { k: 'if', c, a, b };
+      }
+      if (is('kw', 'while')) {
+        p++;
+        eat('op', '(');
+        const c = expr();
+        eat('op', ')');
+        return { k: 'while', c, body: stmt() };
+      }
+      if (is('kw', 'for')) {
+        p++;
+        eat('op', '(');
+        if (is('id') && is('kw', 'in', 1)) {
+          const v = toks[p].v;
+          p += 2;
+          const n = eat('id').v;
+          eat('op', ')');
+          return { k: 'forin', v, n, body: stmt() };
+        }
+        const init = is('nl') ? null : simple();
+        eat('nl');
+        const c = is('nl') ? null : expr();
+        eat('nl');
+        const step = is('op', ')') ? null : simple();
+        eat('op', ')');
+        return { k: 'for', init, c, step, body: stmt() };
+      }
+      const s = simple();
+      if (is('nl')) p++;
+      return s;
+    }
+    function block() {
+      eat('op', '{');
+      const list = [];
+      skipNl();
+      while (!is('op', '}')) {
+        if (!peek()) syntax();
+        list.push(stmt());
+        skipNl();
+      }
+      eat('op', '}');
+      return { k: 'block', list };
+    }
+    const rules = [];
+    try {
+      skipNl();
+      while (peek()) {
+        let pat = null;
+        if (is('kw', 'BEGIN') || is('kw', 'END')) pat = { k: toks[p++].v };
+        else if (!is('op', '{')) pat = expr();
+        let act = null;
+        if (is('op', '{')) act = block();
+        rules.push({ pat, act });
+        skipNl();
+      }
+    } catch (e) {
+      return { out: '', err: 'awk: syntax error at source line 1\n context is\n\t' + src + '\nawk: bailing out near line 1\n', code: 2 };
+    }
+    // ---------- выполнение ----------
+    const V = Object.assign({ FS: opts.fs || ' ', OFS: ' ', ORS: '\n', NR: 0, NF: 0, SUBSEP: '\x1c' }, opts.vars || {});
+    const ARR = {};
+    let fields = [];
+    let rec = '';
+    let out = '';
+    const files = {};
+    const toNum = (v) => {
+      if (typeof v === 'number') return v;
+      const m = /^\s*[-+]?(\d+\.?\d*(?:[eE][-+]?\d+)?|\.\d+)/.exec(String(v));
+      return m ? Number(m[0]) : 0;
+    };
+    const fmtNum = (n) => (Number.isInteger(n) ? String(n) : String(Number(n.toPrecision(6))));
+    const toStr = (v) => (typeof v === 'number' ? fmtNum(v) : String(v === undefined ? '' : v));
+    const looksNum = (v) => typeof v === 'number' || /^\s*[-+]?(\d+\.?\d*(?:[eE][-+]?\d+)?|\.\d+)\s*$/.test(String(v));
+    const split = (s, fs) => {
+      if (fs === ' ') return s.trim() ? s.trim().split(/[ \t\n]+/) : [];
+      if (fs.length === 1 && fs !== '\\') return s.split(fs);
+      return s.split(new RegExp(fs));
+    };
+    const setRec = (s) => {
+      rec = s;
+      fields = split(s, V.FS);
+      V.NF = fields.length;
+    };
+    const rebuild = () => {
+      rec = fields.join(V.OFS);
+    };
+    const getField = (n) => (n === 0 ? rec : fields[n - 1] === undefined ? '' : fields[n - 1]);
+    const arr = (n) => ARR[n] || (ARR[n] = {});
+    const key = (idx) => idx.map((x) => toStr(ev(x))).join(V.SUBSEP);
+    const get = (lv) => (lv.k === 'var' ? V[lv.n] : lv.k === 'idx' ? arr(lv.n)[key(lv.idx)] : getField(toNum(ev(lv.e))));
+    const set = (lv, val) => {
+      if (lv.k === 'var') V[lv.n] = val;
+      else if (lv.k === 'idx') arr(lv.n)[key(lv.idx)] = val;
+      else {
+        const n = toNum(ev(lv.e));
+        if (n === 0) setRec(toStr(val));
+        else {
+          while (fields.length < n) fields.push('');
+          fields[n - 1] = toStr(val);
+          V.NF = fields.length;
+          rebuild();
+        }
+      }
+      return val;
+    };
+    const re = (x) => new RegExp(x.k === 're' ? x.v : toStr(ev(x)));
+    const truthy = (v) => (typeof v === 'number' ? v !== 0 : v !== '' && v !== undefined);
+    function sprintf(args) {
+      const f = toStr(args[0]);
+      let k = 1;
+      return f.replace(/%([-+ 0#]*)(\d+|\*)?(?:\.(\d+))?([sdicfeEgGxXou%])/g, (m, fl, w, pr, conv) => {
+        if (conv === '%') return '%';
+        let v = args[k++];
+        if (w === '*') w = String(toNum(v)), (v = args[k++]);
+        let s;
+        if (conv === 's') s = toStr(v === undefined ? '' : v), (s = pr !== undefined ? s.slice(0, +pr) : s);
+        else if (conv === 'd' || conv === 'i') s = String(Math.trunc(toNum(v)));
+        else if (conv === 'c') s = typeof v === 'number' ? String.fromCharCode(v) : toStr(v).charAt(0);
+        else if (conv === 'f') s = toNum(v).toFixed(pr === undefined ? 6 : +pr);
+        else if (conv === 'e' || conv === 'E') s = toNum(v).toExponential(pr === undefined ? 6 : +pr).replace(/e([+-])(\d)$/, 'e$10$2');
+        else if (conv === 'x' || conv === 'X') s = Math.trunc(toNum(v)).toString(16);
+        else if (conv === 'o') s = Math.trunc(toNum(v)).toString(8);
+        else s = fmtNum(toNum(v));
+        if (conv === 'X' || conv === 'E') s = s.toUpperCase();
+        if (/\+/.test(fl) && /[dife]/.test(conv) && toNum(v) >= 0) s = '+' + s;
+        const width = w ? +w : 0;
+        if (s.length < width) s = /-/.test(fl) ? s.padEnd(width) : /0/.test(fl) && conv !== 's' ? s.padStart(width, '0') : s.padStart(width);
+        return s;
+      });
+    }
+    const FN = {
+      length: (a) => (a.length ? (a[0].k === 'var' && ARR[a[0].n] ? Object.keys(ARR[a[0].n]).length : toStr(ev(a[0])).length) : rec.length),
+      substr: (a) => {
+        const s = toStr(ev(a[0]));
+        const m = Math.round(toNum(ev(a[1])));
+        const n = a.length > 2 ? Math.round(toNum(ev(a[2]))) : Infinity;
+        const from = Math.max(1, m);
+        const to = n === Infinity ? s.length + 1 : m + n;
+        return to <= from ? '' : s.slice(from - 1, to - 1);
+      },
+      index: (a) => toStr(ev(a[0])).indexOf(toStr(ev(a[1]))) + 1,
+      split: (a) => {
+        const parts = split(toStr(ev(a[0])), a.length > 2 ? (a[2].k === 're' ? a[2].v : toStr(ev(a[2]))) : V.FS);
+        const t = (ARR[a[1].n] = {});
+        parts.forEach((x, j) => (t[j + 1] = x));
+        return parts.length;
+      },
+      toupper: (a) => toStr(ev(a[0])).toUpperCase(),
+      tolower: (a) => toStr(ev(a[0])).toLowerCase(),
+      int: (a) => Math.trunc(toNum(ev(a[0]))),
+      sqrt: (a) => Math.sqrt(toNum(ev(a[0]))),
+      sprintf: (a) => sprintf(a.map(ev)),
+      match: (a) => {
+        const m = re(a[1]).exec(toStr(ev(a[0])));
+        V.RSTART = m ? m.index + 1 : 0;
+        V.RLENGTH = m ? m[0].length : -1;
+        return V.RSTART;
+      },
+      sub: (a, g) => {
+        const target = a[2] || { k: 'field', e: { k: 'num', v: 0 } };
+        const s = toStr(get(target));
+        const r = new RegExp(a[0].k === 're' ? a[0].v : toStr(ev(a[0])), g ? 'g' : '');
+        const rep = toStr(ev(a[1]));
+        let n = 0;
+        const res = s.replace(r, (m) => (n++, rep.replace(/\\&/g, '\x00').replace(/&/g, m).replace(/\x00/g, '&')));
+        if (n) set(target, res);
+        return n;
+      },
+    };
+    FN.gsub = (a) => FN.sub(a, true);
+    class Next {}
+    class Exit {
+      constructor(code) {
+        this.code = code;
+      }
+    }
+    function ev(e) {
+      switch (e.k) {
+        case 'num': return e.v;
+        case 'str': return e.v;
+        case 're': return re(e).test(rec) ? 1 : 0;
+        case 'field': return getField(toNum(ev(e.e)));
+        case 'var': return V[e.n] === undefined ? '' : V[e.n];
+        case 'idx': {
+          const t = arr(e.n);
+          const kk = key(e.idx);
+          if (!(kk in t)) t[kk] = '';
+          return t[kk];
+        }
+        case 'not': return truthy(ev(e.e)) ? 0 : 1;
+        case 'neg': return -toNum(ev(e.e));
+        case 'pos': return toNum(ev(e.e));
+        case 'bin': {
+          const a = toNum(ev(e.a));
+          const b = toNum(ev(e.b));
+          return e.o === '+' ? a + b : e.o === '-' ? a - b : e.o === '*' ? a * b : e.o === '/' ? a / b : e.o === '%' ? a % b : Math.pow(a, b);
+        }
+        case 'cat': return toStr(ev(e.a)) + toStr(ev(e.b));
+        case 'cmp': {
+          const a = ev(e.a);
+          const b = ev(e.b);
+          const num = looksNum(a) && looksNum(b) && !(e.a.k === 'str' || e.b.k === 'str');
+          const x = num ? toNum(a) : toStr(a);
+          const y = num ? toNum(b) : toStr(b);
+          const r = { '<': x < y, '<=': x <= y, '>': x > y, '>=': x >= y, '==': x === y, '!=': x !== y }[e.o];
+          return r ? 1 : 0;
+        }
+        case 'match': {
+          const ok = re(e.b).test(toStr(ev(e.a)));
+          return (e.o === '~' ? ok : !ok) ? 1 : 0;
+        }
+        case 'and': return truthy(ev(e.a)) && truthy(ev(e.b)) ? 1 : 0;
+        case 'or': return truthy(ev(e.a)) || truthy(ev(e.b)) ? 1 : 0;
+        case 'tern': return truthy(ev(e.c)) ? ev(e.a) : ev(e.b);
+        case 'in': return key([e.key]) in arr(e.n) ? 1 : 0;
+        case 'assign': {
+          const r = ev(e.r);
+          if (e.o === '=') return set(e.l, r);
+          const a = toNum(get(e.l));
+          const b = toNum(r);
+          return set(e.l, e.o === '+=' ? a + b : e.o === '-=' ? a - b : e.o === '*=' ? a * b : e.o === '/=' ? a / b : a % b);
+        }
+        case 'preinc': return set(e.e, toNum(get(e.e)) + (e.o === '++' ? 1 : -1));
+        case 'postinc': {
+          const v = toNum(get(e.e));
+          set(e.e, v + (e.o === '++' ? 1 : -1));
+          return v;
+        }
+        case 'call': {
+          const f = FN[e.f];
+          if (!f) throw new Error('calling undefined function ' + e.f);
+          return f(e.args);
+        }
+      }
+      return '';
+    }
+    let steps = 0;
+    function run(s) {
+      if (++steps > 200000) throw new Error('too many steps');
+      switch (s.k) {
+        case 'block': for (const x of s.list) run(x); return;
+        case 'print':
+        case 'printf': {
+          let text;
+          if (s.k === 'print') text = (s.args.length ? s.args.map((a) => toStr(ev(a))).join(V.OFS) : rec) + V.ORS;
+          else text = sprintf(s.args.map(ev));
+          if (s.redir) {
+            const f = toStr(ev(s.redir));
+            files[f] = (files[f] || '') + text;
+          } else out += text;
+          return;
+        }
+        case 'next': throw new Next();
+        case 'exit': throw new Exit(s.e ? toNum(ev(s.e)) : 0);
+        case 'delete':
+          if (s.idx) delete arr(s.n)[key(s.idx)];
+          else ARR[s.n] = {};
+          return;
+        case 'expr': ev(s.e); return;
+        case 'if':
+          if (truthy(ev(s.c))) run(s.a);
+          else if (s.b) run(s.b);
+          return;
+        case 'while':
+          while (truthy(ev(s.c))) run(s.body);
+          return;
+        case 'for':
+          for (s.init && run(s.init); !s.c || truthy(ev(s.c)); s.step && run(s.step)) run(s.body);
+          return;
+        case 'forin':
+          for (const kk of Object.keys(arr(s.n))) {
+            V[s.v] = kk;
+            run(s.body);
+          }
+          return;
+      }
+    }
+    let code = 0;
+    try {
+      try {
+        for (const r of rules) if (r.pat && r.pat.k === 'BEGIN') run(r.act);
+        const mains = rules.filter((r) => !r.pat || (r.pat.k !== 'BEGIN' && r.pat.k !== 'END'));
+        const hasEnd = rules.some((r) => r.pat && r.pat.k === 'END');
+        if (mains.length || hasEnd) {
+          const lines = String(text || '').split('\n');
+          if (lines[lines.length - 1] === '') lines.pop();
+          for (const l of lines) {
+            V.NR++;
+            setRec(l);
+            try {
+              for (const r of mains) if (!r.pat || truthy(ev(r.pat))) {
+                if (r.act) run(r.act);
+                else out += rec + V.ORS;
+              }
+            } catch (e) {
+              if (!(e instanceof Next)) throw e;
+            }
+          }
+        }
+      } catch (e) {
+        if (!(e instanceof Exit)) throw e;
+        code = e.code;
+      }
+      for (const r of rules) if (r.pat && r.pat.k === 'END') run(r.act);
+    } catch (e) {
+      if (e instanceof Exit) code = e.code;
+      else return { out, err: 'awk: ' + e.message + '\n', code: 2, files };
+    }
+    return { out, err: '', code, files };
+  }
+
   K.util = {
     diffLines, udiff, ndiff,
     clone, rng, ALPHA, hashStr, templateHash, sortKeys,
     parseQuantity, validQuantity, fmtCpu, fmtMem,
     matchSelector, matchMap, emptySelector, parseSelectorString, selectorString,
     DNS1123_SUB, DNS1123_LABEL, LABEL_VALUE, LABEL_KEY,
-    age, iso, parseCron, cronMatch, table, b64enc, b64dec, lev,
+    age, iso, parseCron, cronMatch, table, b64enc, b64dec, lev, pem, pemSubject, humanSec, awk,
   };
 })(typeof window !== 'undefined' ? window : globalThis);

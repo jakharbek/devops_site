@@ -24,6 +24,7 @@
         <tr><td>В справке kubectl</td><td><span lang="en">Configure application resources.</span></td></tr>
         <tr><td>Группа</td><td><a href="../index.html#g-basic">Основные: создание объектов</a> <span class="kref-en" lang="en">Basic Commands (Beginner)</span></td></tr>
         <tr><td>Подкоманды</td><td><span class="kref-subs"><a href="#sub-env"><code>env</code></a> <a href="#sub-image"><code>image</code></a> <a href="#sub-resources"><code>resources</code></a> <a href="#sub-selector"><code>selector</code></a> <a href="#sub-serviceaccount"><code>serviceaccount</code></a> <a href="#sub-subject"><code>subject</code></a></span></td></tr>
+        <tr><td>Тренажёр</td><td><a href="../../lab/index.html#drill:set">Тренажёр по <code>kubectl set</code></a> — 8 заданий в эмуляторе Kubernetes, как пробный экзамен: таймер, свой кластер у каждого задания, засчитывается только решение этой командой (18 видов заданий, включая подкоманды)</td></tr>
         <tr><td>Официальная справка</td><td><a href="https://kubernetes.io/docs/reference/kubectl/generated/kubectl_set/">kubernetes.io › kubectl set</a></td></tr>
         <tr><td>Проверено</td><td>kubectl v1.37.4 и настоящий кластер Kubernetes v1.37.0 (kind v0.33.0: lab-control-plane, lab-worker, lab-worker2; containerd 2.3, CNI kindnet, metrics-server v0.8.0), 12.12.2026</td></tr>
       </tbody>
@@ -47,12 +48,14 @@
     <h2>Подкоманды</h2>
 
     <h3 id="sub-image"><code>set image</code></h3>
+    <p class="kref-drill"><a href="../../lab/index.html#drill:set/image">Тренажёр: <code>kubectl set image</code></a> — 2 вида заданий в эмуляторе, как пробный экзамен</p>
     <p>Новый образ контейнера: <code>КОНТЕЙНЕР=ОБРАЗ</code>, несколько пар через пробел, <code>*</code> — все контейнеры. Слева — имя контейнера из <code>spec.template.spec.containers[].name</code>, а не имя Deployment. Работает и для init-контейнеров.</p>
     <pre><code class="language-bash">kubectl set image deployment/web nginx=nginx:1.28
 kubectl set image deployment/web '*=nginx:1.28'
 kubectl set image daemonset/agent agent=registry.example.com/agent:2.4 -n monitoring</code></pre>
 
     <h3 id="sub-env"><code>set env</code></h3>
+    <p class="kref-drill"><a href="../../lab/index.html#drill:set/env">Тренажёр: <code>kubectl set env</code></a> — 2 вида заданий в эмуляторе, как пробный экзамен</p>
     <p>Переменные окружения: <code>KEY=value</code> — добавить или изменить, <code>KEY-</code> — удалить. <code>--from=configmap/имя</code> или <code>--from=secret/имя</code> — по переменной на каждый ключ (<code>valueFrom</code>, а не копия значения), <code>--keys</code> — только эти ключи, <code>--prefix</code> — приставка к именам. <code>--list</code> — показать переменные, <code>--resolve</code> — вместе со значениями из ConfigMap и Secret. <code>-c</code> — только этот контейнер.</p>
     <pre><code class="language-bash">kubectl set env deployment/web --from=configmap/app-cfg
 kubectl set env deployment/web --from=secret/db --keys=DB_PASSWORD
@@ -61,18 +64,22 @@ kubectl set env deployment/web TZ-
 kubectl set env deployment/web --list</code></pre>
 
     <h3 id="sub-resources"><code>set resources</code></h3>
+    <p class="kref-drill"><a href="../../lab/index.html#drill:set/resources">Тренажёр: <code>kubectl set resources</code></a> — 2 вида заданий в эмуляторе, как пробный экзамен</p>
     <p>Запросы и пределы CPU и памяти: <code>--requests=cpu=100m,memory=128Mi</code>, <code>--limits=…</code>; <code>-c</code> — какой контейнер (по умолчанию — все).</p>
     <pre><code class="language-bash">kubectl set resources deployment web -c nginx --requests=cpu=100m,memory=128Mi --limits=memory=256Mi</code></pre>
 
     <h3 id="sub-serviceaccount"><code>set serviceaccount</code> (sa)</h3>
+    <p class="kref-drill"><a href="../../lab/index.html#drill:set/serviceaccount">Тренажёр: <code>kubectl set serviceaccount</code></a> — 2 вида заданий в эмуляторе, как пробный экзамен</p>
     <p>Меняет <code>serviceAccountName</code> в шаблоне пода. У живого пода это поле изменить нельзя — для подов команда завершится ошибкой; меняйте контроллер.</p>
     <pre><code class="language-bash">kubectl set serviceaccount deployment web app-sa</code></pre>
 
     <h3 id="sub-selector"><code>set selector</code></h3>
+    <p class="kref-drill"><a href="../../lab/index.html#drill:set/selector">Тренажёр: <code>kubectl set selector</code></a> — 2 вида заданий в эмуляторе, как пробный экзамен</p>
     <p>Заменяет селектор объекта — на практике Service: <code>kubectl set selector service web-svc app=web</code>. Выражения — как в <code>-l</code>: <code>app=web,tier!=db</code>. Старый селектор заменяется целиком, а не дополняется. У Deployment селектор после создания неизменяем.</p>
     <pre><code class="language-bash">kubectl set selector service web-svc 'app=web'</code></pre>
 
     <h3 id="sub-subject"><code>set subject</code></h3>
+    <p class="kref-drill"><a href="../../lab/index.html#drill:set/subject">Тренажёр: <code>kubectl set subject</code></a> — 2 вида заданий в эмуляторе, как пробный экзамен</p>
     <p>Добавляет субъекты в RoleBinding или ClusterRoleBinding: <code>--user</code>, <code>--group</code>, <code>--serviceaccount=namespace:имя</code>. Существующие субъекты остаются.</p>
     <pre><code class="language-bash">kubectl set subject rolebinding rb --serviceaccount=default:app-sa --group=devs</code></pre>
   </section>

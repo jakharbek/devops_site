@@ -657,6 +657,9 @@ main.kref h3 code { font-size: .92em; }
 table.kref-facts { min-width: 0; }
 .kref-facts td:first-child { width: 30%; color: var(--fg3); font-size: 14px; }
 .kref-facts td { overflow-wrap: anywhere; }
+.kref-drill { margin: -4px 0 14px; font-size: 14px; color: var(--fg3); }
+.kref-drill a { font-weight: 500; }
+.kref-drill code { font-size: .92em; }
 .kref-subs { display: flex; flex-wrap: wrap; gap: 6px; }
 .kref-subs a code { display: inline-block; padding: 2px 6px; border-radius: 4px; background: var(--bg2); font-size: 13px; white-space: nowrap; }
 .kref-subs a:hover code { background: var(--accent-soft); color: var(--fg); }

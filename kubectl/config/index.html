@@ -24,6 +24,7 @@
         <tr><td>В справке kubectl</td><td><span lang="en">Modify kubeconfig files using subcommands like &quot;kubectl config set current-context my-context&quot;.</span></td></tr>
         <tr><td>Группа</td><td><a href="../index.html#g-other">Прочие: API, конфигурация, плагины</a> <span class="kref-en" lang="en">Other Commands</span></td></tr>
         <tr><td>Подкоманды</td><td><span class="kref-subs"><a href="#sub-current-context"><code>current-context</code></a> <a href="#sub-delete-cluster"><code>delete-cluster</code></a> <a href="#sub-delete-context"><code>delete-context</code></a> <a href="#sub-delete-user"><code>delete-user</code></a> <a href="#sub-get-clusters"><code>get-clusters</code></a> <a href="#sub-get-contexts"><code>get-contexts</code></a> <a href="#sub-get-users"><code>get-users</code></a> <a href="#sub-rename-context"><code>rename-context</code></a> <a href="#sub-set"><code>set</code></a> <a href="#sub-set-cluster"><code>set-cluster</code></a> <a href="#sub-set-context"><code>set-context</code></a> <a href="#sub-set-credentials"><code>set-credentials</code></a> <a href="#sub-unset"><code>unset</code></a> <a href="#sub-use-context"><code>use-context</code></a> <a href="#sub-view"><code>view</code></a></span></td></tr>
+        <tr><td>Тренажёр</td><td><a href="../../lab/index.html#drill:config">Тренажёр по <code>kubectl config</code></a> — 8 заданий в эмуляторе Kubernetes, как пробный экзамен: таймер, свой кластер у каждого задания, засчитывается только решение этой командой (42 вида заданий, включая подкоманды)</td></tr>
         <tr><td>Официальная справка</td><td><a href="https://kubernetes.io/docs/reference/kubectl/generated/kubectl_config/">kubernetes.io › kubectl config</a></td></tr>
         <tr><td>Проверено</td><td>kubectl v1.37.4 и настоящий кластер Kubernetes v1.37.0 (kind v0.33.0: lab-control-plane, lab-worker, lab-worker2; containerd 2.3, CNI kindnet, metrics-server v0.8.0), 12.12.2026</td></tr>
       </tbody>
@@ -51,34 +52,49 @@
   <section id="subcommands">
     <h2>Подкоманды</h2>
     <h3 id="sub-current-context"><code>config current-context</code></h3>
+    <p class="kref-drill"><a href="../../lab/index.html#drill:config/current-context">Тренажёр: <code>kubectl config current-context</code></a> — 2 вида заданий в эмуляторе, как пробный экзамен</p>
     <p>Имя текущего контекста.</p>
     <h3 id="sub-use-context"><code>config use-context</code></h3>
+    <p class="kref-drill"><a href="../../lab/index.html#drill:config/use-context">Тренажёр: <code>kubectl config use-context</code></a> — 2 вида заданий в эмуляторе, как пробный экзамен</p>
     <p>Сделать контекст текущим — переключиться на другой кластер или пользователя.</p>
     <h3 id="sub-get-contexts"><code>config get-contexts</code></h3>
+    <p class="kref-drill"><a href="../../lab/index.html#drill:config/get-contexts">Тренажёр: <code>kubectl config get-contexts</code></a> — 2 вида заданий в эмуляторе, как пробный экзамен</p>
     <p>Таблица контекстов: текущий отмечен <code>*</code>; <code>-o name</code> — только имена.</p>
     <h3 id="sub-get-clusters"><code>config get-clusters</code></h3>
+    <p class="kref-drill"><a href="../../lab/index.html#drill:config/get-clusters">Тренажёр: <code>kubectl config get-clusters</code></a> — 2 вида заданий в эмуляторе, как пробный экзамен</p>
     <p>Имена кластеров в файле.</p>
     <h3 id="sub-get-users"><code>config get-users</code></h3>
+    <p class="kref-drill"><a href="../../lab/index.html#drill:config/get-users">Тренажёр: <code>kubectl config get-users</code></a> — 2 вида заданий в эмуляторе, как пробный экзамен</p>
     <p>Имена пользователей в файле.</p>
     <h3 id="sub-set-context"><code>config set-context</code></h3>
+    <p class="kref-drill"><a href="../../lab/index.html#drill:config/set-context">Тренажёр: <code>kubectl config set-context</code></a> — 2 вида заданий в эмуляторе, как пробный экзамен</p>
     <p>Создать или изменить контекст: <code>--cluster</code>, <code>--user</code>, <code>--namespace</code>; <code>--current</code> — изменить текущий (так меняют namespace по умолчанию).</p>
     <h3 id="sub-set-cluster"><code>config set-cluster</code></h3>
+    <p class="kref-drill"><a href="../../lab/index.html#drill:config/set-cluster">Тренажёр: <code>kubectl config set-cluster</code></a> — 2 вида заданий в эмуляторе, как пробный экзамен</p>
     <p>Создать или изменить кластер: адрес, сертификат CA (<code>--embed-certs</code> — вписать содержимое, а не путь), имя сервера TLS, прокси.</p>
     <h3 id="sub-set-credentials"><code>config set-credentials</code></h3>
+    <p class="kref-drill"><a href="../../lab/index.html#drill:config/set-credentials">Тренажёр: <code>kubectl config set-credentials</code></a> — 2 вида заданий в эмуляторе, как пробный экзамен</p>
     <p>Создать или изменить пользователя: сертификат и ключ, токен, логин и пароль, exec-плагин или auth-provider.</p>
     <h3 id="sub-rename-context"><code>config rename-context</code></h3>
+    <p class="kref-drill"><a href="../../lab/index.html#drill:config/rename-context">Тренажёр: <code>kubectl config rename-context</code></a> — 2 вида заданий в эмуляторе, как пробный экзамен</p>
     <p>Переименовать контекст.</p>
     <h3 id="sub-delete-context"><code>config delete-context</code></h3>
+    <p class="kref-drill"><a href="../../lab/index.html#drill:config/delete-context">Тренажёр: <code>kubectl config delete-context</code></a> — 2 вида заданий в эмуляторе, как пробный экзамен</p>
     <p>Удалить контекст (кластер и пользователь остаются).</p>
     <h3 id="sub-delete-cluster"><code>config delete-cluster</code></h3>
+    <p class="kref-drill"><a href="../../lab/index.html#drill:config/delete-cluster">Тренажёр: <code>kubectl config delete-cluster</code></a> — 2 вида заданий в эмуляторе, как пробный экзамен</p>
     <p>Удалить кластер из файла.</p>
     <h3 id="sub-delete-user"><code>config delete-user</code></h3>
+    <p class="kref-drill"><a href="../../lab/index.html#drill:config/delete-user">Тренажёр: <code>kubectl config delete-user</code></a> — 2 вида заданий в эмуляторе, как пробный экзамен</p>
     <p>Удалить пользователя из файла.</p>
     <h3 id="sub-set"><code>config set</code></h3>
+    <p class="kref-drill"><a href="../../lab/index.html#drill:config/set">Тренажёр: <code>kubectl config set</code></a> — 2 вида заданий в эмуляторе, как пробный экзамен</p>
     <p>Записать любое поле по пути через точки: <code>contexts.ИМЯ.namespace</code>, <code>clusters.ИМЯ.server</code>, <code>users.ИМЯ.token</code>.</p>
     <h3 id="sub-unset"><code>config unset</code></h3>
+    <p class="kref-drill"><a href="../../lab/index.html#drill:config/unset">Тренажёр: <code>kubectl config unset</code></a> — 2 вида заданий в эмуляторе, как пробный экзамен</p>
     <p>Удалить поле по такому же пути.</p>
     <h3 id="sub-view"><code>config view</code></h3>
+    <p class="kref-drill"><a href="../../lab/index.html#drill:config/view">Тренажёр: <code>kubectl config view</code></a> — 2 вида заданий в эмуляторе, как пробный экзамен</p>
     <p>Показать итоговый kubeconfig (с учётом слияния файлов). Секретные данные скрыты как <code>DATA+OMITTED</code>; <code>--raw</code> показывает их, <code>--minify</code> оставляет только текущий контекст, <code>--flatten</code> вписывает файлы сертификатов внутрь — получается переносимый файл.</p>
   </section>
 

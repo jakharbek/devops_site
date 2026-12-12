@@ -24,6 +24,7 @@
         <tr><td>В справке kubectl</td><td><span lang="en">Create a resource from a file or from stdin.</span></td></tr>
         <tr><td>Группа</td><td><a href="../index.html#g-basic">Основные: создание объектов</a> <span class="kref-en" lang="en">Basic Commands (Beginner)</span></td></tr>
         <tr><td>Подкоманды</td><td><span class="kref-subs"><a href="#sub-clusterrole"><code>clusterrole</code></a> <a href="#sub-clusterrolebinding"><code>clusterrolebinding</code></a> <a href="#sub-configmap"><code>configmap</code></a> <a href="#sub-cronjob"><code>cronjob</code></a> <a href="#sub-deployment"><code>deployment</code></a> <a href="#sub-ingress"><code>ingress</code></a> <a href="#sub-job"><code>job</code></a> <a href="#sub-namespace"><code>namespace</code></a> <a href="#sub-poddisruptionbudget"><code>poddisruptionbudget</code></a> <a href="#sub-priorityclass"><code>priorityclass</code></a> <a href="#sub-quota"><code>quota</code></a> <a href="#sub-role"><code>role</code></a> <a href="#sub-rolebinding"><code>rolebinding</code></a> <a href="#sub-secret"><code>secret</code></a> <a href="#sub-secret-docker-registry"><code>secret docker-registry</code></a> <a href="#sub-secret-generic"><code>secret generic</code></a> <a href="#sub-secret-tls"><code>secret tls</code></a> <a href="#sub-service"><code>service</code></a> <a href="#sub-service-clusterip"><code>service clusterip</code></a> <a href="#sub-service-externalname"><code>service externalname</code></a> <a href="#sub-service-loadbalancer"><code>service loadbalancer</code></a> <a href="#sub-service-nodeport"><code>service nodeport</code></a> <a href="#sub-serviceaccount"><code>serviceaccount</code></a> <a href="#sub-token"><code>token</code></a></span></td></tr>
+        <tr><td>Тренажёр</td><td><a href="../../lab/index.html#drill:create">Тренажёр по <code>kubectl create</code></a> — 8 заданий в эмуляторе Kubernetes, как пробный экзамен: таймер, свой кластер у каждого задания, засчитывается только решение этой командой (53 вида заданий, включая подкоманды)</td></tr>
         <tr><td>Официальная справка</td><td><a href="https://kubernetes.io/docs/reference/kubectl/generated/kubectl_create/">kubernetes.io › kubectl create</a></td></tr>
         <tr><td>Проверено</td><td>kubectl v1.37.4 и настоящий кластер Kubernetes v1.37.0 (kind v0.33.0: lab-control-plane, lab-worker, lab-worker2; containerd 2.3, CNI kindnet, metrics-server v0.8.0), 12.12.2026</td></tr>
       </tbody>
@@ -61,97 +62,121 @@
     <p>У каждой подкоманды свои флаги; общие для всех — <code>--dry-run</code>, <code>-o</code>, <code>--save-config</code>, <code>--field-manager</code>, <code>--validate</code>. Короткие псевдонимы подкоманд — в скобках: <code>kubectl create cm</code> то же, что <code>kubectl create configmap</code>.</p>
 
     <h3 id="sub-deployment"><code>create deployment</code> (deploy)</h3>
+    <p class="kref-drill"><a href="../../lab/index.html#drill:create/deployment">Тренажёр: <code>kubectl create deployment</code></a> — 2 вида заданий в эмуляторе, как пробный экзамен</p>
     <p>Deployment с метками <code>app=&lt;имя&gt;</code> и таким же селектором. Несколько <code>--image</code> — несколько контейнеров; имя контейнера берётся из имени образа (<code>nginx:1.27</code> → <code>nginx</code>). После <code>--</code> — команда контейнера.</p>
     <pre><code class="language-bash">kubectl create deployment web --image=nginx:1.27 --replicas=3 --port=80
 kubectl create deploy worker --image=busybox:1.37 -- sleep 3600</code></pre>
 
     <h3 id="sub-job"><code>create job</code></h3>
+    <p class="kref-drill"><a href="../../lab/index.html#drill:create/job">Тренажёр: <code>kubectl create job</code></a> — 2 вида заданий в эмуляторе, как пробный экзамен</p>
     <p>Job из образа и команды или копия шаблона CronJob через <code>--from=cronjob/&lt;имя&gt;</code> — так запускают CronJob вручную, не дожидаясь расписания. <code>--from</code> поддерживает только CronJob.</p>
     <pre><code class="language-bash">kubectl create job hello --image=busybox:1.37 -- echo hello
 kubectl create job backup-manual --from=cronjob/backup</code></pre>
 
     <h3 id="sub-cronjob"><code>create cronjob</code> (cj)</h3>
+    <p class="kref-drill"><a href="../../lab/index.html#drill:create/cronjob">Тренажёр: <code>kubectl create cronjob</code></a> — 2 вида заданий в эмуляторе, как пробный экзамен</p>
     <p>CronJob: <code>--schedule</code> в формате cron (минута, час, день месяца, месяц, день недели), <code>--restart</code> — <code>OnFailure</code> (по умолчанию) или <code>Never</code>. Расписание берите в кавычки, иначе оболочка раскроет звёздочки.</p>
     <pre><code class="language-bash">kubectl create cronjob backup --image=busybox:1.37 --schedule='*/5 * * * *' -- date</code></pre>
 
     <h3 id="sub-configmap"><code>create configmap</code> (cm)</h3>
+    <p class="kref-drill"><a href="../../lab/index.html#drill:create/configmap">Тренажёр: <code>kubectl create configmap</code></a> — 2 вида заданий в эмуляторе, как пробный экзамен</p>
     <p>Источники можно сочетать: <code>--from-literal=КЛЮЧ=значение</code>, <code>--from-file=файл</code> (ключ — имя файла), <code>--from-file=ключ=файл</code>, <code>--from-file=каталог/</code> (каждый файл — ключ), <code>--from-env-file=app.env</code> (каждая строка <code>KEY=value</code> — ключ). <code>--append-hash</code> добавляет к имени хеш содержимого.</p>
     <pre><code class="language-bash">kubectl create configmap app-cfg --from-literal=MODE=prod --from-literal=LOG_LEVEL=debug
 kubectl create configmap nginx-conf --from-file=nginx.conf=./site.conf</code></pre>
 
     <h3 id="sub-secret"><code>create secret</code></h3>
+    <p class="kref-drill"><a href="../../lab/index.html#drill:create/secret">Тренажёр: <code>kubectl create secret</code></a> — 9 видов заданий в эмуляторе, как пробный экзамен</p>
     <p>Группа из трёх генераторов по типу секрета. Значения в Secret хранятся в base64 — это кодировка, а не шифрование: кто может прочитать Secret, тот видит и значение.</p>
     <h4 id="sub-secret-generic"><code>create secret generic</code></h4>
+    <p class="kref-drill"><a href="../../lab/index.html#drill:create/secret-generic">Тренажёр: <code>kubectl create secret generic</code></a> — 2 вида заданий в эмуляторе, как пробный экзамен</p>
     <p>Тип <code>Opaque</code> (или свой через <code>--type</code>); источники — как у ConfigMap: <code>--from-literal</code>, <code>--from-file</code>, <code>--from-env-file</code>.</p>
     <pre><code class="language-bash">kubectl create secret generic db --from-literal=user=admin --from-literal=password='s3cr3t!'
 kubectl create secret generic ssh-key --from-file=id_ed25519=./deploy_key</code></pre>
     <h4 id="sub-secret-tls"><code>create secret tls</code></h4>
+    <p class="kref-drill"><a href="../../lab/index.html#drill:create/secret-tls">Тренажёр: <code>kubectl create secret tls</code></a> — 2 вида заданий в эмуляторе, как пробный экзамен</p>
     <p>Тип <code>kubernetes.io/tls</code> с ключами <code>tls.crt</code> и <code>tls.key</code> — для Ingress и Gateway. kubectl проверяет, что сертификат и ключ — пара.</p>
     <pre><code class="language-bash">kubectl create secret tls web-tls --cert=tls.crt --key=tls.key</code></pre>
     <h4 id="sub-secret-docker-registry"><code>create secret docker-registry</code></h4>
+    <p class="kref-drill"><a href="../../lab/index.html#drill:create/secret-docker-registry">Тренажёр: <code>kubectl create secret docker-registry</code></a> — 2 вида заданий в эмуляторе, как пробный экзамен</p>
     <p>Тип <code>kubernetes.io/dockerconfigjson</code> для <code>imagePullSecrets</code>: из флагов <code>--docker-server</code>, <code>--docker-username</code>, <code>--docker-password</code> или из готового <code>~/.docker/config.json</code> через <code>--from-file=.dockerconfigjson=…</code>.</p>
     <pre><code class="language-bash">kubectl create secret docker-registry regcred --docker-server=registry.example.com \
   --docker-username=ci --docker-password="$REGISTRY_TOKEN" -n shop</code></pre>
 
     <h3 id="sub-service"><code>create service</code> (svc)</h3>
+    <p class="kref-drill"><a href="../../lab/index.html#drill:create/service">Тренажёр: <code>kubectl create service</code></a> — 12 видов заданий в эмуляторе, как пробный экзамен</p>
     <p>Service по типу. В отличие от <a href="../expose/index.html"><code>kubectl expose</code></a>, генератор не знает, какие поды обслуживать, и ставит селектор <code>app=&lt;имя сервиса&gt;</code>. Если метки подов другие, Service останется без endpoints — для существующего Deployment удобнее <code>expose</code>.</p>
     <h4 id="sub-service-clusterip"><code>create service clusterip</code></h4>
+    <p class="kref-drill"><a href="../../lab/index.html#drill:create/service-clusterip">Тренажёр: <code>kubectl create service clusterip</code></a> — 2 вида заданий в эмуляторе, как пробный экзамен</p>
     <p>Внутренний адрес кластера. <code>--tcp=порт:targetPort</code>; <code>--clusterip=None</code> — headless Service (DNS отдаёт адреса подов, нужен StatefulSet).</p>
     <pre><code class="language-bash">kubectl create service clusterip web --tcp=80:8080
 kubectl create service clusterip db --clusterip=None --tcp=5432:5432</code></pre>
     <h4 id="sub-service-nodeport"><code>create service nodeport</code></h4>
+    <p class="kref-drill"><a href="../../lab/index.html#drill:create/service-nodeport">Тренажёр: <code>kubectl create service nodeport</code></a> — 2 вида заданий в эмуляторе, как пробный экзамен</p>
     <p>Порт на каждом узле; <code>--node-port</code> — конкретный номер из диапазона <code>30000–32767</code>, иначе выберет сервер.</p>
     <pre><code class="language-bash">kubectl create service nodeport web --tcp=80:80 --node-port=30080</code></pre>
     <h4 id="sub-service-loadbalancer"><code>create service loadbalancer</code></h4>
+    <p class="kref-drill"><a href="../../lab/index.html#drill:create/service-loadbalancer">Тренажёр: <code>kubectl create service loadbalancer</code></a> — 2 вида заданий в эмуляторе, как пробный экзамен</p>
     <p>Внешний балансировщик облака. Без облачного контроллера (kind, kubeadm на своих машинах) <code>EXTERNAL-IP</code> остаётся <code>&lt;pending&gt;</code>.</p>
     <pre><code class="language-bash">kubectl create service loadbalancer web --tcp=80:8080</code></pre>
     <h4 id="sub-service-externalname"><code>create service externalname</code></h4>
+    <p class="kref-drill"><a href="../../lab/index.html#drill:create/service-externalname">Тренажёр: <code>kubectl create service externalname</code></a> — 2 вида заданий в эмуляторе, как пробный экзамен</p>
     <p>DNS-псевдоним (CNAME) на внешнее имя: проксирования и endpoints нет.</p>
     <pre><code class="language-bash">kubectl create service externalname ext --external-name=db.example.com</code></pre>
 
     <h3 id="sub-ingress"><code>create ingress</code> (ing)</h3>
+    <p class="kref-drill"><a href="../../lab/index.html#drill:create/ingress">Тренажёр: <code>kubectl create ingress</code></a> — 2 вида заданий в эмуляторе, как пробный экзамен</p>
     <p>Правило <code>--rule=хост/путь=сервис:порт[,tls[=секрет]]</code>. Путь со звёздочкой в конце (<code>/*</code>) даёт <code>pathType: Prefix</code>, без неё — <code>Exact</code>. <code>--class</code> — IngressClass, <code>--default-backend</code> — сервис для всего, что не совпало, <code>--annotation</code> — аннотации контроллера.</p>
     <pre><code class="language-bash">kubectl create ingress web --class=nginx --rule='shop.example.com/*=web:80'
 kubectl create ingress web-tls --class=nginx --rule='shop.example.com/*=web:80,tls=web-tls'</code></pre>
 
     <h3 id="sub-namespace"><code>create namespace</code> (ns)</h3>
+    <p class="kref-drill"><a href="../../lab/index.html#drill:create/namespace">Тренажёр: <code>kubectl create namespace</code></a> — 2 вида заданий в эмуляторе, как пробный экзамен</p>
     <pre><code class="language-bash">kubectl create namespace shop</code></pre>
 
     <h3 id="sub-serviceaccount"><code>create serviceaccount</code> (sa)</h3>
+    <p class="kref-drill"><a href="../../lab/index.html#drill:create/serviceaccount">Тренажёр: <code>kubectl create serviceaccount</code></a> — 2 вида заданий в эмуляторе, как пробный экзамен</p>
     <p>Учётная запись для программ в подах. С v1.24 долгоживущий Secret с токеном автоматически не создаётся — токен выдаёт <code>create token</code>.</p>
     <pre><code class="language-bash">kubectl create serviceaccount app-sa -n shop</code></pre>
 
     <h3 id="sub-token"><code>create token</code></h3>
+    <p class="kref-drill"><a href="../../lab/index.html#drill:create/token">Тренажёр: <code>kubectl create token</code></a> — 2 вида заданий в эмуляторе, как пробный экзамен</p>
     <p>Короткоживущий подписанный токен ServiceAccount через TokenRequest API — объект в кластере не создаётся, токен печатается. <code>--duration</code> — срок (сервер может сократить), <code>--audience</code> — для кого токен, <code>--bound-object-kind</code>/<code>--bound-object-name</code> — привязать к поду или секрету: удалили объект — токен недействителен. Флага <code>--dry-run</code> у подкоманды нет.</p>
     <pre><code class="language-bash">kubectl create token app-sa -n shop --duration=1h</code></pre>
 
     <h3 id="sub-role"><code>create role</code></h3>
+    <p class="kref-drill"><a href="../../lab/index.html#drill:create/role">Тренажёр: <code>kubectl create role</code></a> — 2 вида заданий в эмуляторе, как пробный экзамен</p>
     <p>Role в namespace: <code>--verb</code> (через запятую или повтором), <code>--resource</code> (с группой для не-core API: <code>deployments.apps</code>; подресурс через «/»: <code>pods/log</code>), <code>--resource-name</code> — только конкретные объекты.</p>
     <pre><code class="language-bash">kubectl create role pod-reader --verb=get,list,watch --resource=pods,pods/log -n shop
 kubectl create role cm-editor --verb=get,update --resource=configmaps --resource-name=app-cfg -n shop</code></pre>
 
     <h3 id="sub-clusterrole"><code>create clusterrole</code></h3>
+    <p class="kref-drill"><a href="../../lab/index.html#drill:create/clusterrole">Тренажёр: <code>kubectl create clusterrole</code></a> — 2 вида заданий в эмуляторе, как пробный экзамен</p>
     <p>То же для всего кластера и для ресурсов вне namespace (узлы, PV). Дополнительно: <code>--non-resource-url</code> (например, <code>/healthz</code>) и <code>--aggregation-rule</code> — собирать правила из других ClusterRole по меткам.</p>
     <pre><code class="language-bash">kubectl create clusterrole node-reader --verb=get,list --resource=nodes
 kubectl create clusterrole deploy-mgr --verb=create,delete --resource=deployments.apps</code></pre>
 
     <h3 id="sub-rolebinding"><code>create rolebinding</code></h3>
+    <p class="kref-drill"><a href="../../lab/index.html#drill:create/rolebinding">Тренажёр: <code>kubectl create rolebinding</code></a> — 2 вида заданий в эмуляторе, как пробный экзамен</p>
     <p>Выдаёт права в одном namespace: роль — <code>--role</code> (Role) или <code>--clusterrole</code> (ClusterRole, но действовать будет только в этом namespace); кому — <code>--user</code>, <code>--group</code>, <code>--serviceaccount=namespace:имя</code>, флаги можно повторять.</p>
     <pre><code class="language-bash">kubectl create rolebinding jane-reads --role=pod-reader --user=jane -n shop
 kubectl create rolebinding sa-view --clusterrole=view --serviceaccount=shop:app-sa -n shop</code></pre>
 
     <h3 id="sub-clusterrolebinding"><code>create clusterrolebinding</code></h3>
+    <p class="kref-drill"><a href="../../lab/index.html#drill:create/clusterrolebinding">Тренажёр: <code>kubectl create clusterrolebinding</code></a> — 2 вида заданий в эмуляторе, как пробный экзамен</p>
     <pre><code class="language-bash">kubectl create clusterrolebinding ops-nodes --clusterrole=node-reader --group=ops</code></pre>
 
     <h3 id="sub-quota"><code>create quota</code> (resourcequota)</h3>
+    <p class="kref-drill"><a href="../../lab/index.html#drill:create/quota">Тренажёр: <code>kubectl create quota</code></a> — 2 вида заданий в эмуляторе, как пробный экзамен</p>
     <p>ResourceQuota: <code>--hard=ресурс=предел,…</code> и <code>--scopes</code> (например, <code>BestEffort</code>, <code>NotTerminating</code>). Когда в namespace есть квота на CPU или память, каждый новый под обязан указывать <code>requests</code>/<code>limits</code> по этим ресурсам — иначе отказ.</p>
     <pre><code class="language-bash">kubectl create quota shop-quota --hard=pods=10,requests.cpu=2,requests.memory=4Gi -n shop</code></pre>
 
     <h3 id="sub-poddisruptionbudget"><code>create poddisruptionbudget</code> (pdb)</h3>
+    <p class="kref-drill"><a href="../../lab/index.html#drill:create/poddisruptionbudget">Тренажёр: <code>kubectl create poddisruptionbudget</code></a> — 2 вида заданий в эмуляторе, как пробный экзамен</p>
     <p>Сколько подов по селектору должно оставаться при добровольных выселениях (<a href="../drain/index.html"><code>drain</code></a>, обновление узлов): <code>--min-available</code> или <code>--max-unavailable</code> — числом или процентом, не вместе.</p>
     <pre><code class="language-bash">kubectl create pdb web-pdb --selector=app=web --min-available=2</code></pre>
 
     <h3 id="sub-priorityclass"><code>create priorityclass</code> (pc)</h3>
+    <p class="kref-drill"><a href="../../lab/index.html#drill:create/priorityclass">Тренажёр: <code>kubectl create priorityclass</code></a> — 2 вида заданий в эмуляторе, как пробный экзамен</p>
     <p>Приоритет подов: <code>--value</code>, <code>--global-default</code> (класс по умолчанию для подов без <code>priorityClassName</code>), <code>--preemption-policy=Never</code> — не вытеснять чужие поды, <code>--description</code>.</p>
     <pre><code class="language-bash">kubectl create priorityclass high --value=100000 --description='critical workloads'</code></pre>
   </section>

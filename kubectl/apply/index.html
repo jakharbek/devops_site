@@ -24,6 +24,7 @@
         <tr><td>В справке kubectl</td><td><span lang="en">Apply a configuration to a resource by file name or stdin. The resource name must be specified. This resource will be created if it doesn't exist yet. To use 'apply', always create the resource initially with either 'apply' or 'create --save-config'.</span></td></tr>
         <tr><td>Группа</td><td><a href="../index.html#g-advanced">Декларативная работа</a> <span class="kref-en" lang="en">Advanced Commands</span></td></tr>
         <tr><td>Подкоманды</td><td><span class="kref-subs"><a href="#sub-edit-last-applied"><code>edit-last-applied</code></a> <a href="#sub-set-last-applied"><code>set-last-applied</code></a> <a href="#sub-view-last-applied"><code>view-last-applied</code></a></span></td></tr>
+        <tr><td>Тренажёр</td><td><a href="../../lab/index.html#drill:apply">Тренажёр по <code>kubectl apply</code></a> — 8 заданий в эмуляторе Kubernetes, как пробный экзамен: таймер, свой кластер у каждого задания, засчитывается только решение этой командой (9 видов заданий, включая подкоманды)</td></tr>
         <tr><td>Официальная справка</td><td><a href="https://kubernetes.io/docs/reference/kubectl/generated/kubectl_apply/">kubernetes.io › kubectl apply</a></td></tr>
         <tr><td>Проверено</td><td>kubectl v1.37.4 и настоящий кластер Kubernetes v1.37.0 (kind v0.33.0: lab-control-plane, lab-worker, lab-worker2; containerd 2.3, CNI kindnet, metrics-server v0.8.0), 12.12.2026</td></tr>
       </tbody>
@@ -48,10 +49,13 @@
     <h2>Подкоманды</h2>
     <p>Три подкоманды работают с аннотацией <code>last-applied-configuration</code> — «памятью» клиентского apply.</p>
     <h3 id="sub-view-last-applied"><code>apply view-last-applied</code></h3>
+    <p class="kref-drill"><a href="../../lab/index.html#drill:apply/view-last-applied">Тренажёр: <code>kubectl apply view-last-applied</code></a> — 2 вида заданий в эмуляторе, как пробный экзамен</p>
     <p>Показать последний применённый манифест объекта (YAML по умолчанию, <code>-o json</code>). Пусто — объект создан не через apply.</p>
     <h3 id="sub-set-last-applied"><code>apply set-last-applied</code></h3>
+    <p class="kref-drill"><a href="../../lab/index.html#drill:apply/set-last-applied">Тренажёр: <code>kubectl apply set-last-applied</code></a> — 2 вида заданий в эмуляторе, как пробный экзамен</p>
     <p>Записать в аннотацию содержимое файла, не меняя сам объект. Нужен, чтобы перевести объект, созданный <code>create</code>, под управление apply. Если аннотации ещё нет — только с <code>--create-annotation</code>.</p>
     <h3 id="sub-edit-last-applied"><code>apply edit-last-applied</code></h3>
+    <p class="kref-drill"><a href="../../lab/index.html#drill:apply/edit-last-applied">Тренажёр: <code>kubectl apply edit-last-applied</code></a> — 2 вида заданий в эмуляторе, как пробный экзамен</p>
     <p>Открыть аннотацию в редакторе (<code>$KUBE_EDITOR</code>, <code>$EDITOR</code>) и сохранить исправленную. Меняется только «память» apply, сам объект — нет: изменения скажутся на следующем слиянии.</p>
   </section>
 

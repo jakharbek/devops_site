@@ -16,9 +16,22 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { createRequire } from 'node:module';
 import { CHECKED, GROUPS, CHEATSHEET, COMMANDS, officialUrl } from './kubectl/inventory.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+/* Тренажёры эмулятора по командам (lab/engine/drills.js): у статьи и у каждой подкоманды — ссылка «Тренажёр». */
+const require = createRequire(import.meta.url);
+for (const f of ['i18n', 'util', 'yaml', 'jq', 'schema', 'sh', 'cluster', 'runtime', 'gateway', 'printers', 'kustomize', 'helm', 'kubectl', 'vim', 'busyvi', 'term', 'tasks', 'gen', 'drills']) require(path.join(ROOT, 'lab/engine', f + '.js'));
+export const DRILLS = globalThis.DV.k8s.drills;
+const drillHref = (id) => '../../lab/index.html#drill:' + id;
+const nWord = (n, f) => n + ' ' + f[n % 10 === 1 && n % 100 !== 11 ? 0 : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 10 || n % 100 >= 20) ? 1 : 2];
+/** Строка-ссылка на тренажёр под заголовком подкоманды. */
+const drillLine = (id) => {
+  const t = DRILLS.BY[id];
+  const n = DRILLS.pool(id).length;
+  return '<p class="kref-drill"><a href="' + drillHref(id) + '">Тренажёр: <code>kubectl ' + t.path + '</code></a> — ' + nWord(n, ['вид заданий', 'вида заданий', 'видов заданий']) + ' в эмуляторе, как пробный экзамен</p>';
+};
 const SRC = path.join(ROOT, 'tools/kubectl');
 export const HELP = JSON.parse(fs.readFileSync(path.join(SRC, 'help.json'), 'utf8'));
 
@@ -85,8 +98,15 @@ const checkedLine = () =>
 function article(a, i) {
   const file = path.join(SRC, 'articles', a.id + '.html');
   if (!fs.existsSync(file)) throw new Error('нет текста статьи: tools/kubectl/articles/' + a.id + '.html');
-  const body = fs.readFileSync(file, 'utf8').trim();
   const isCmd = a.id !== CHEATSHEET.id;
+  let body = fs.readFileSync(file, 'utf8').trim();
+  if (isCmd) {
+    body = body.replace(/(<h([34]) id="sub-([\w-]+)">[\s\S]*?<\/h\2>)/g, (m0, h, lvl, sub) => {
+      const id = a.id + '/' + sub;
+      if (!DRILLS.BY[id]) throw new Error('нет тренажёра для подкоманды ' + id + ' (lab/engine/drills.js)');
+      return h + '\n    ' + drillLine(id);
+    });
+  }
   const prev = ARTICLES[i - 1];
   const next = ARTICLES[i + 1];
   const link = (x) => x && { href: 'kubectl/' + x.id + '/index.html', n: String(numOf(x.id)), title: titleOf(x) };
@@ -114,6 +134,13 @@ function article(a, i) {
         'Подкоманды',
         '<span class="kref-subs">' + subs.map((s) => '<a href="#' + subAnchor(s.path) + '"><code>' + esc(s.path.join(' ')) + '</code></a>').join(' ') + '</span>',
       ]);
+    if (!DRILLS.BY[a.id]) throw new Error('нет тренажёра для kubectl ' + a.id + ' (lab/engine/drills.js)');
+    const nd = DRILLS.pool(a.id).length;
+    const sess = DRILLS.session(a.id, 1);
+    rows.push([
+      'Тренажёр',
+      '<a href="' + drillHref(a.id) + '">Тренажёр по <code>kubectl ' + esc(a.id) + '</code></a> — ' + nWord(sess.ids.length, ['задание', 'задания', 'заданий']) + ' в эмуляторе Kubernetes, как пробный экзамен: таймер, свой кластер у каждого задания, засчитывается только решение этой командой (' + nWord(nd, ['вид заданий', 'вида заданий', 'видов заданий']) + (subs.length ? ', включая подкоманды' : '') + ')',
+    ]);
     rows.push(['Официальная справка', '<a href="' + officialUrl(a.id) + '">kubernetes.io › kubectl ' + esc(a.id) + '</a>']);
     rows.push(['Проверено', esc(checkedLine())]);
     about = `  <section class="unnumbered" id="about">
@@ -201,6 +228,7 @@ ${rows}
     </div>
     <p>Как устроена статья: «Коротко» (что делает команда, её описание в справке kubectl, синтаксис и ссылка на официальную справку kubernetes.io), затем как команда работает, главные флаги, примеры, частые ошибки и советы для экзаменов CKA и CKS. Состав команд, синтаксис и флаги сверены со справкой настоящего kubectl; каждая команда в примерах запускалась, и вывод в терминалах — настоящий: ${esc(checkedLine())}. У вас будут другие имена узлов, IP-адреса, суффиксы подов и возраст объектов.</p>
     <p>Потренироваться можно без своего кластера — в <a href="../lab/index.html">эмуляторе Kubernetes</a>: там те же команды kubectl и задачи по главам <a href="../cka/index.html">CKA</a> и <a href="../cks/index.html">CKS</a>.</p>
+    <p class="kref-drill"><a href="../lab/index.html#drills">Тренажёры по командам kubectl</a> — ${DRILLS.TARGETS.length} ${plural(DRILLS.TARGETS.length, ['тренажёр', 'тренажёра', 'тренажёров'])}, по одному на каждую команду и подкоманду (${nWord(Object.values(DRILLS.TPL).reduce((s, l) => s + l.length, 0), ['вид заданий', 'вида заданий', 'видов заданий'])}). Каждый устроен как пробный экзамен: несколько заданий, у каждого свой кластер, общий таймер и итог в процентах; задание засчитывается, только если результат верный и получен именно этой командой. Ссылка на тренажёр — в «Коротко» каждой статьи и под заголовком каждой подкоманды.</p>
   </section>
 
   <section id="start">

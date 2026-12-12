@@ -276,6 +276,43 @@ for (const pg of pages) {
           if (shots) await page.screenshot({ path: path.join(shots, pg.id + '-examres-' + theme + '-' + width + '.png') });
           if (!/cat \/root\/qa\.txt/.test(await page.textContent('.term-out'))) report(pg, theme, width, 'эмулятор: после экзамена не вернулся прежний сеанс');
           await page.evaluate(() => localStorage.removeItem('dv:lab:exam'));
+          // тренажёры по командам kubectl (только ru): список с поиском, карточка, сеанс как экзамен, решение командой
+          if (pg.lang === 'ru') {
+            await page.evaluate(() => DV.app.openTask(null));
+            if (mobile) await page.click('.lab-switch [data-v="task"]');
+            await page.evaluate(() => DV.app.openTask('__drills'));
+            const rows = await page.locator('[data-drill]').count();
+            const nDrills = await page.evaluate(() => DV.k8s.drills.TARGETS.length);
+            if (rows !== nDrills) report(pg, theme, width, 'эмулятор: в списке тренажёров ' + rows + ' строк вместо ' + nDrills);
+            await page.fill('.lab-dq', 'rollout undo');
+            if ((await page.locator('[data-drill]').count()) !== 2) report(pg, theme, width, 'эмулятор: поиск тренажёра «rollout undo» нашёл не 2 строки');
+            if (shots) await page.screenshot({ path: path.join(shots, pg.id + '-drills-' + theme + '-' + width + '.png') });
+            await page.click('[data-drill="rollout"]');
+            if (!/kubectl rollout/.test(await page.textContent('.lab-card h1'))) report(pg, theme, width, 'эмулятор: карточка тренажёра rollout не открылась');
+            if (shots) await page.screenshot({ path: path.join(shots, pg.id + '-drill-' + theme + '-' + width + '.png') });
+            await page.evaluate(() => DV.app.drillStart('scale'));
+            if ((await page.locator('.lab-exnav button').count()) !== 5) report(pg, theme, width, 'эмулятор: в тренажёре scale не 5 заданий');
+            if (!/Тренажёр · kubectl scale/.test(await page.textContent('.lab-exam .kicker'))) report(pg, theme, width, 'эмулятор: нет подписи тренажёра');
+            // первое задание — эталонным решением через терминал
+            const sol = await page.evaluate(() => DV.k8s.drills.task(DV.app.exam.ids[0]).solution);
+            for (const line of sol) {
+              await page.fill('.term-in', line);
+              await page.press('.term-in', 'Enter');
+            }
+            if (shots) await page.screenshot({ path: path.join(shots, pg.id + '-drillexam-' + theme + '-' + width + '.png') });
+            await page.evaluate(() => DV.app.examFinish());
+            if (mobile) await page.click('.lab-switch [data-v="task"]');
+            const res = await page.evaluate(() => DV.app.exam && DV.app.exam.finished && DV.app.exam.finished.per[DV.app.exam.ids[0]]);
+            if (res !== 100) report(pg, theme, width, 'эмулятор: задание тренажёра, решённое эталоном, получило ' + res + ' %');
+            if (!(await page.$('.lab-exscore'))) report(pg, theme, width, 'эмулятор: нет итога тренажёра');
+            if (shots) await page.screenshot({ path: path.join(shots, pg.id + '-drillres-' + theme + '-' + width + '.png') });
+            const hist = await page.evaluate(() => (JSON.parse(localStorage.getItem('dv:lab:drills') || '[]')).length);
+            if (!hist) report(pg, theme, width, 'эмулятор: попытка тренажёра не попала в историю');
+            await page.click('.lab-card > .lab-actions button:nth-child(2)'); // «К тренажёру» закрывает итог
+            if (!/kubectl scale/.test(await page.textContent('.lab-card h1'))) report(pg, theme, width, 'эмулятор: «К тренажёру» не открыл карточку тренажёра');
+            if (!(await page.$('.lab-exhist li'))) report(pg, theme, width, 'эмулятор: в карточке тренажёра нет попытки');
+            await page.evaluate(() => { localStorage.removeItem('dv:lab:drills'); DV.app.openTask(null); });
+          } else if (await page.evaluate(() => !!document.querySelector('[data-drill]'))) report(pg, theme, width, 'эмулятор: тренажёры kubectl показаны не на русском');
           // заказ задач у ИИ (подставной наставник): прогон в эмуляторе, отбраковка, проверка решения ИИ
           await page.evaluate(() => {
             localStorage.removeItem('dv:lab:orders');

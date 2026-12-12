@@ -54,6 +54,7 @@
     ['PodDisruptionBudget', 'poddisruptionbudgets', ['pdb'], 'policy', ['v1'], true],
     ['RuntimeClass', 'runtimeclasses', [], 'node.k8s.io', ['v1'], false],
     ['CustomResourceDefinition', 'customresourcedefinitions', ['crd', 'crds'], 'apiextensions.k8s.io', ['v1'], false],
+    ['CertificateSigningRequest', 'certificatesigningrequests', ['csr'], 'certificates.k8s.io', ['v1'], false],
   ];
   const RES = RES_LIST.map(([kind, plural, short, group, versions, namespaced]) => ({ kind, plural, short, group, versions, namespaced, singular: kind.toLowerCase() }));
   const byKind = new Map(RES.map((r) => [r.kind, r]));
@@ -431,6 +432,10 @@
      * ================================================================================= */
     defaults(o, old) {
       const md = o.metadata;
+      if (o.kind === 'CertificateSigningRequest' && o.spec && !old) {
+        if (!o.spec.username) o.spec.username = (this._requester && this._requester.name) || 'kubernetes-admin';
+        if (!o.spec.groups) o.spec.groups = (this._requester && this._requester.groups) || ['kubeadm:cluster-admins', 'system:authenticated'];
+      }
       if (md.labels === null) delete md.labels;
       if (md.annotations === null) delete md.annotations;
       const podSpecDefaults = (s, isTemplate) => {
@@ -788,6 +793,20 @@
           if (old && old.immutable && (JSON.stringify(old.data) !== JSON.stringify(o.data) || o.immutable !== true)) e.push('data: Forbidden: field is immutable when `immutable` is set');
           if (o.kind === 'Secret') for (const [k, v] of Object.entries(o.data || {})) if (U.b64dec(v) === null) e.push('data[' + k + ']: Invalid value: "<secret contents redacted>": illegal base64 data');
           break;
+        case 'CertificateSigningRequest': {
+          const sp = o.spec || {};
+          if (!sp.request) e.push('spec.request: Required value');
+          else {
+            const t = U.b64dec(sp.request);
+            if (t === null) e.push('spec.request: Invalid value: "' + String(sp.request).slice(0, 20) + '…": illegal base64 data');
+            else if (!/-----BEGIN CERTIFICATE REQUEST-----/.test(t)) e.push('spec.request: Invalid value: []byte{0x' + Array.from(t.slice(0, 4)).map((ch) => ch.charCodeAt(0).toString(16)).join(', 0x') + ', ...}: PEM block type must be CERTIFICATE REQUEST');
+          }
+          if (!sp.signerName) e.push('spec.signerName: Required value');
+          if (!(sp.usages || []).length) e.push('spec.usages: Required value');
+          if (sp.expirationSeconds !== undefined && sp.expirationSeconds < 600) e.push('spec.expirationSeconds: Invalid value: ' + sp.expirationSeconds + ': may not specify a duration less than 600 seconds (10 minutes)');
+          if (old && JSON.stringify(old.spec) !== JSON.stringify(o.spec)) e.push('spec: Forbidden: field is immutable');
+          break;
+        }
         case 'Role':
         case 'ClusterRole':
           (o.rules || []).forEach((rule, i) => {
@@ -1082,6 +1101,7 @@
           changed = this.ctlPv() || changed;
           changed = this.ctlEndpoints() || changed;
           changed = this.ctlSlices() || changed;
+          changed = this.ctlCsr() || changed;
         }
         if (this.ctlGateway) changed = this.ctlGateway() || changed;
         if (this.componentUp('kube-scheduler')) changed = this.schedule() || changed;
@@ -1611,6 +1631,23 @@
       return ch;
     }
     /** EndpointSlice: зеркало Endpoints (discovery.k8s.io/v1), имя — сервис + суффикс. */
+    /** Подписывающий контроллер CSR (kube-controller-manager): одобренный запрос kube-apiserver-client получает сертификат. */
+    ctlCsr() {
+      let changed = false;
+      for (const o of this.list('CertificateSigningRequest')) {
+        const st = o.status || {};
+        const conds = st.conditions || [];
+        if (st.certificate || !conds.some((x) => x.type === 'Approved' && x.status === 'True') || conds.some((x) => x.type === 'Denied' || x.type === 'Failed')) continue;
+        if (!['kubernetes.io/kube-apiserver-client', 'kubernetes.io/kube-apiserver-client-kubelet', 'kubernetes.io/kubelet-serving'].includes(o.spec.signerName)) continue;
+        const subj = U.pemSubject(U.b64dec(o.spec.request) || '') || [['CN', o.metadata.name]];
+        // подписанный сертификат: сначала O, затем CN — как выдаёт kube-controller-manager
+        const ordered = subj.filter((x) => x[0] !== 'CN').concat(subj.filter((x) => x[0] === 'CN'));
+        o.status = Object.assign({}, st, { certificate: U.b64enc(U.pem('crt', ordered.map((x) => x[0] + '=' + x[1]).join(', '), o.metadata.uid)) });
+        this.put(o);
+        changed = true;
+      }
+      return changed;
+    }
     ctlSlices() {
       let ch = false;
       const want = new Map();

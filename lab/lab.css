@@ -525,3 +525,11 @@
   .st-actions .b2:last-child:nth-child(even) { grid-column: 1 / -1; }
   .st-actions .b1, .st-actions .b2 { height: 40px; }
 }
+
+/* Тренажёры по командам kubectl */
+.lab-dsearch { display: flex; margin: 18px 0 4px; }
+.lab-task b code { font-family: var(--mono, 'JetBrains Mono', monospace); font-size: 13.5px; font-weight: 500; background: none; padding: 0; }
+.lab-task.lab-dsub { padding-left: 28px; }
+.lab-task.lab-dsub b code { font-size: 13px; color: var(--fg2, var(--fg)); }
+.lab-card h1 code { font-family: var(--mono, 'JetBrains Mono', monospace); font-size: .82em; background: none; padding: 0; }
+.lab-card > .lab-meta + .lab-story { margin-top: 12px; }
