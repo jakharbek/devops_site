@@ -3303,6 +3303,13 @@ status: {}
         const dir = a.slice(0, a.lastIndexOf('/')) || '/';
         if (!fs.isDir(dir)) return 'No such file or directory';
         const e = fs.write(a, t);
+        if (!e) {
+          // журнал записей редакторов: тренажёр vi засчитывает правку, сделанную именно в vi
+          const sim = self.sim || (self.sim = {});
+          const log = sim.vimlog || (sim.vimlog = []);
+          log.push({ pod: pod.metadata.namespace + '/' + pod.metadata.name, container: c.name, path: a, editor: 'vi' });
+          if (log.length > 200) log.splice(0, log.length - 200);
+        }
         return e ? (/Read-only/.test(e) ? 'Read-only file system' : 'Permission denied') : null;
       },
       shell: (cmd) => {

@@ -399,6 +399,99 @@ for (const pg of pages) {
             }
             await page.evaluate(() => { localStorage.removeItem('dv:lab:drills'); localStorage.removeItem('dv:lab:drillai'); localStorage.removeItem('dv:lab:exam'); DV.app.openTask(null); });
           } else if (await page.evaluate(() => !!document.querySelector('[data-drill]'))) report(pg, theme, width, 'эмулятор: тренажёры kubectl показаны не на русском');
+          // тренажёр vim и vi (три языка): список тем, карточка со шпаргалкой, задание — правка файла в vim клавишами,
+          // счётчик нажатий, «Проверить»; серия как пробный экзамен; набор заданий от подставного ИИ (прогон в редакторе)
+          {
+            const vimType = async (keys) => {
+              for (const m of keys.matchAll(/<([^>]+)>|([\s\S])/g)) {
+                if (m[2] !== undefined) await page.keyboard.type(m[2]);
+                else if ({ Esc: 1, CR: 1, BS: 1 }[m[1]]) await page.keyboard.press({ Esc: 'Escape', CR: 'Enter', BS: 'Backspace' }[m[1]]);
+                else await page.keyboard.type('<' + m[1] + '>');
+              }
+            };
+            await page.evaluate(() => { localStorage.removeItem('dv:lab:exam'); localStorage.removeItem('dv:lab:vimai'); DV.app.openTask('__vims'); });
+            if (mobile) await page.click('.lab-switch [data-v="task"]');
+            const vrows = await page.locator('[data-drill]').count();
+            const nV = await page.evaluate(() => DV.k8s.vimdrills.TARGETS.length);
+            if (vrows !== nV) report(pg, theme, width, 'эмулятор: в списке тем vim и vi ' + vrows + ' строк вместо ' + nV);
+            await cyr('тренажёр vim: список');
+            if (shots) await page.screenshot({ path: path.join(shots, pg.id + '-vims-' + theme + '-' + width + '.png') });
+            await page.click('[data-drill="vim/search"]');
+            if (!(await page.$('.lab-vcheat dt'))) report(pg, theme, width, 'эмулятор: в карточке темы vim нет шпаргалки');
+            if (!(await page.$('.lab-dai'))) report(pg, theme, width, 'эмулятор: в карточке темы vim нет заказа заданий у ИИ');
+            await cyr('тренажёр vim: карточка');
+            if (shots) await page.screenshot({ path: path.join(shots, pg.id + '-vimcard-' + theme + '-' + width + '.png'), fullPage: !mobile });
+            // одно задание: «C и D» в /root/app.env — клавишами в настоящем vim
+            const vid = 'vd:vim/edit:3:5';
+            await page.evaluate((id) => DV.app.openTask(id), vid);
+            if (!(await page.$('.lab-vdiff .del')) || !(await page.$('.lab-vdiff .add'))) report(pg, theme, width, 'эмулятор: в задании vim нет разницы «было / стало»');
+            await page.click('.lab-card .lab-actions .b1');
+            if (mobile) await page.click('.lab-switch [data-v="task"]');
+            if (shots) await page.screenshot({ path: path.join(shots, pg.id + '-vimtask-' + theme + '-' + width + '.png'), fullPage: !mobile });
+            const vt = await page.evaluate((id) => { const t = DV.k8s.vimdrills.task(id); return { sol: t.solution, golf: t.golf }; }, vid);
+            if (mobile) await page.click('.lab-switch [data-v="term"]');
+            await page.fill('.term-in', vt.sol[0]);
+            await page.press('.term-in', 'Enter');
+            if (!(await page.waitForSelector('.lab-vim:not([hidden])', { timeout: 4000 }).catch(() => null))) report(pg, theme, width, 'эмулятор: задание vim — редактор не открылся');
+            for (const line of vt.sol.slice(1)) {
+              const m = /^# vim: (.*?)(?: ## .*)?$/.exec(line);
+              if (m) await vimType(m[1]);
+            }
+            if (await page.isVisible('.lab-vim')) report(pg, theme, width, 'эмулятор: задание vim — редактор не закрылся после :wq');
+            if (mobile) await page.click('.lab-switch [data-v="task"]');
+            const kc = Number(await page.textContent('.lab-keys b').catch(() => 'NaN'));
+            if (kc !== vt.golf) report(pg, theme, width, 'эмулятор: счётчик нажатий ' + kc + ', а эталон ' + vt.golf);
+            await page.evaluate(() => localStorage.setItem('dv:lab:checkmode', JSON.stringify('emu')));
+            await page.click('.lab-check');
+            if (!(await page.waitForSelector('.lab-win', { timeout: 8000 }).catch(() => null))) report(pg, theme, width, 'эмулятор: задание vim, решённое клавишами, не засчитано: ' + (await page.textContent('.lab-crit')));
+            await page.locator('.lab-card button', { hasText: await L('Показать решение') }).click();
+            if ((await page.locator('.lab-sol-why').count()) < 2) report(pg, theme, width, 'эмулятор: в решении vim нет пояснений к шагам');
+            await cyr('задание vim');
+            if (shots) await page.screenshot({ path: path.join(shots, pg.id + '-vimsolved-' + theme + '-' + width + '.png'), fullPage: !mobile });
+            // серия «Текстовые объекты» как пробный экзамен
+            await page.evaluate(() => DV.app.drillStart('vim/textobj'));
+            if ((await page.locator('.lab-exnav button').count()) !== 5) report(pg, theme, width, 'эмулятор: в тренажёре vim/textobj не 5 заданий');
+            if (!(await page.textContent('.lab-exam .kicker')).includes(await L('Тренажёр · '))) report(pg, theme, width, 'эмулятор: нет подписи тренажёра vim');
+            if (!(await page.$('.lab-exam .lab-keys'))) report(pg, theme, width, 'эмулятор: в задании тренажёра vim нет счётчика нажатий');
+            await page.evaluate(() => DV.app.examFinish());
+            if (mobile) await page.click('.lab-switch [data-v="task"]');
+            if (!(await page.$('.lab-exscore'))) report(pg, theme, width, 'эмулятор: нет итога тренажёра vim');
+            const vh = await page.evaluate(() => JSON.parse(localStorage.getItem('dv:lab:drills') || '[]').pop());
+            if (!vh || vh.drill !== 'vim/textobj') report(pg, theme, width, 'эмулятор: попытка тренажёра vim не попала в историю');
+            await cyr('итог тренажёра vim');
+            await page.click('.lab-card > .lab-actions button:nth-child(2)'); // «К тренажёру» закрывает итог
+            // задания от ИИ: верное принимается, неверные клавиши — отбраковка после исправления, пустые места — встроенные
+            await page.evaluate(() => {
+              localStorage.removeItem('dv:lab:exam');
+              window.__qaVimMsgs = [];
+              const good = { title: 'QA: service port', level: 1, minutes: 2, topic: 'ciw', story: 'Open `/root/svc.yaml` and set the port to **8080**.', file: '/root/svc.yaml', before: 'kind: Service\nport: 80\n', after: 'kind: Service\nport: 8080\n', keys: 'j$ciw8080<Esc>:wq<CR>', hints: ['`ciw` changes a word.'], explain: '`ciw` is the inner word object.' };
+              const wrong = Object.assign({}, good, { title: 'QA: wrong keys', keys: 'j$ciw9090<Esc>:wq<CR>' });
+              DV.assistant.ping = async () => ({ online: true });
+              DV.assistant.complete = async (msgs) => {
+                window.__qaVimMsgs.push(msgs);
+                return JSON.stringify({ tasks: /эмулятор его не принял/.test(msgs[1].content) ? [wrong] : [good, wrong] });
+              };
+              DV.app.openTask('__drill:vim/edit');
+            });
+            if (mobile) await page.click('.lab-switch [data-v="task"]');
+            await page.locator('.lab-dai .lab-seg').nth(0).locator('button', { hasText: /^3$/ }).click();
+            await page.locator('.lab-dai .lab-seg').nth(1).locator('button').first().click();
+            await page.click('.lab-dai > .lab-actions .b1');
+            if (!(await page.waitForSelector('.lab-dset', { timeout: 15000 }).catch(() => null))) report(pg, theme, width, 'эмулятор: набор заданий vim от ИИ не появился: ' + (await page.textContent('.lab-dai .lab-omsg').catch(() => '')));
+            else {
+              const info = await page.evaluate(() => ({ rows: document.querySelectorAll('.lab-dset .lab-task').length, calls: window.__qaVimMsgs.length, keys: /keys/.test(window.__qaVimMsgs[0][0].content), set: JSON.parse(localStorage.getItem('dv:lab:vimai') || '[]')[0] }));
+              if (info.rows !== 3 || info.calls !== 2 || !info.keys) report(pg, theme, width, 'эмулятор: набор vim от ИИ: ' + JSON.stringify({ rows: info.rows, calls: info.calls, keys: info.keys }));
+              if (!info.set || info.set.items.length !== 1 || info.set.fill.length !== 2) report(pg, theme, width, 'эмулятор: набор vim от ИИ сохранён неверно');
+              await cyr('набор vim от ИИ');
+              if (shots) await page.screenshot({ path: path.join(shots, pg.id + '-vimai-' + theme + '-' + width + '.png'), fullPage: !mobile });
+              await page.click('.lab-dset .lab-actions .b1');
+              if ((await page.locator('.lab-exnav button').count()) !== 3) report(pg, theme, width, 'эмулятор: в тренажёре vim из набора ИИ не 3 задания');
+              await page.evaluate(() => DV.app.examFinish());
+              if (mobile) await page.click('.lab-switch [data-v="task"]');
+              await page.click('.lab-card > .lab-actions button:nth-child(2)');
+            }
+            await page.evaluate(() => { for (const k of ['drills', 'vimai', 'exam', 'checkmode']) localStorage.removeItem('dv:lab:' + k); DV.app.openTask(null); });
+          }
           // заказ задач у ИИ (подставной наставник): прогон в эмуляторе, отбраковка, проверка решения ИИ
           await page.evaluate(() => {
             localStorage.removeItem('dv:lab:orders');

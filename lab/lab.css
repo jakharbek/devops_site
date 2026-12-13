@@ -22,6 +22,7 @@
 
 /* список задач */
 .lab-intro p { margin: 0; font-size: 15px; line-height: 1.65; color: var(--fg2); }
+.lab-intro p + p { margin-top: 10px; }
 .lab-free { display: flex; align-items: center; gap: 14px; width: 100%; margin: 24px 0 28px; padding: 16px 18px; border: 0; border-radius: 4px; background: var(--bg2); color: var(--fg); text-align: left; cursor: pointer; transition: background-color .25s; }
 .lab-free:hover { background: var(--bg3); }
 .lab-free.on { box-shadow: inset 0 0 0 1px var(--accent-line); }
@@ -541,3 +542,32 @@
 .lab-dset .lab-dset-meta { margin: 6px 0 0; font-size: 13px; color: var(--fg2); }
 .lab-dset .lab-tasks { margin-top: 8px; }
 .lab-dset .lab-actions { margin-top: 10px; }
+
+/* Тренажёр vim и vi: что должно измениться в файле, шпаргалка темы, счётчик нажатий, клавиши в решении */
+.lab-vdiff { margin: 14px 0 4px; }
+.lab-vdiff-h { margin: 0 0 6px; font-size: 13.5px; color: var(--fg3); }
+.lab-vdiff pre { margin: 0; padding: 8px 0; border-radius: 4px; background: var(--bg2); color: var(--fg); font: 12.5px/1.6 var(--mono); overflow-x: auto; }
+.lab-vdiff pre > span { display: block; min-width: max-content; padding-right: 12px; white-space: pre; }
+.lab-vdiff i { display: inline-block; width: 3.4em; padding-right: .6em; font-style: normal; text-align: right; color: var(--fg4); user-select: none; }
+.lab-vdiff b { display: inline-block; width: 1.5em; font-weight: 500; user-select: none; }
+.lab-vdiff .del { background: var(--err-soft); }
+.lab-vdiff .del b { color: var(--err); }
+.lab-vdiff .add { background: var(--ok-soft); }
+.lab-vdiff .add b { color: var(--ok); }
+.lab-vdiff .gap { padding-left: 4em; color: var(--fg4); }
+.lab-vdiff .vx { color: var(--warm); }
+.lab-story kbd, .lab-hints kbd, .lab-vcheat kbd { white-space: nowrap; }
+.lab-vcheat { display: grid; grid-template-columns: minmax(0, max-content) minmax(0, 1fr); gap: 6px 14px; margin: 0; font-size: 14px; }
+.lab-vcheat dt { margin: 0; }
+.lab-vcheat dt kbd { white-space: normal; overflow-wrap: anywhere; }
+.lab-vcheat dd { margin: 0; color: var(--fg2); }
+.lab-vkeys { padding: 0; background: none; color: var(--fg3); white-space: pre-wrap; }
+.lab-keys { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; margin: 12px 0 0; font-size: 13.5px; color: var(--fg2); }
+.lab-keys svg { width: 15px; height: 15px; color: var(--fg3); }
+.lab-keys b { font: 500 14px var(--mono); color: var(--fg); font-variant-numeric: tabular-nums; }
+.lab-keys span { color: var(--fg3); }
+.lab-sol-why { margin: 0; padding: 6px 12px; background: var(--bg2); font-size: 13px; color: var(--fg2); }
+@media (max-width: 640px) {
+  .lab-vcheat { grid-template-columns: minmax(0, 1fr); gap: 2px; }
+  .lab-vcheat dd { margin-bottom: 6px; }
+}

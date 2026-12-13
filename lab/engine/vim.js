@@ -417,7 +417,7 @@
     ['autoindent', 'ai', 'b', false], ['autoread', 'ar', 'b', false], ['background', 'bg', 's', 'dark'], ['backspace', 'bs', 's', 'indent,eol,start'],
     ['colorcolumn', 'cc', 's', ''], ['compatible', 'cp', 'b', false], ['cursorcolumn', 'cuc', 'b', false], ['cursorline', 'cul', 'b', false],
     ['encoding', 'enc', 's', 'utf-8'], ['endofline', 'eol', 'b', true], ['errorbells', 'eb', 'b', false], ['expandtab', 'et', 'b', false],
-    ['fileencoding', 'fenc', 's', 'utf-8'], ['fileformat', 'ff', 's', 'unix'], ['filetype', 'ft', 's', ''], ['fixendofline', 'fixeol', 'b', true],
+    ['fileencoding', 'fenc', 's', 'utf-8'], ['fileformat', 'ff', 's', 'unix'], ['fileformats', 'ffs', 's', 'unix,dos'], ['filetype', 'ft', 's', ''], ['fixendofline', 'fixeol', 'b', true],
     ['hidden', 'hid', 'b', false], ['history', 'hi', 'n', 200], ['hlsearch', 'hls', 'b', false], ['ignorecase', 'ic', 'b', false],
     ['incsearch', 'is', 'b', true], ['iskeyword', 'isk', 's', '@,48-57,_,192-255'], ['joinspaces', 'js', 'b', false], ['laststatus', 'ls', 'n', 1],
     ['list', 'list', 'b', false], ['magic', 'magic', 'b', true], ['matchpairs', 'mps', 's', '(:),{:},[:]'], ['modified', 'mod', 'b', false],
@@ -786,6 +786,12 @@
       const t = text == null ? '' : String(text);
       this.lines = t === '' ? [''] : t.replace(/\n$/, '').split('\n');
       this.noEol = t !== '' && !t.endsWith('\n');
+      // 'fileformats' unix,dos: если каждая строка кончается на CR LF — файл DOS: ^M не видны, :w пишет CR LF обратно
+      const ended = this.noEol ? this.lines.slice(0, -1) : this.lines;
+      const dos = t !== '' && ended.length > 0 && ended.every((l) => l.endsWith('\r')) && String(this.opts.fileformats || '').split(',').includes('dos');
+      this.opts.fileformat = dos ? 'dos' : 'unix';
+      if (dos) this.lines = this.lines.map((l, i) => (i < ended.length || l.endsWith('\r') ? l.replace(/\r$/, '') : l));
+      this.ffLoaded = this.opts.fileformat;
       this.mlEmpty = t === '';
       this.ids = this.lines.map(() => ++this.nid);
       this.saved = this.lines.join('\n');
@@ -812,7 +818,7 @@
         return;
       }
       const n = t === '' ? 0 : this.lines.length;
-      this.say('"' + this.path + '" ' + (this.noEol ? '[noeol] ' : '') + n + 'L, ' + utf8(t) + 'B');
+      this.say('"' + this.path + '" ' + (this.noEol ? '[noeol] ' : '') + (this.opts.fileformat === 'dos' ? '[dos] ' : '') + n + 'L, ' + utf8(t) + 'B');
     }
     _applyFt(ft) {
       this.opts.filetype = ft;
@@ -825,7 +831,7 @@
       }
     }
     get modified() {
-      return this.lines.join('\n') !== this.saved || this.forceMod === true;
+      return this.lines.join('\n') !== this.saved || this.forceMod === true || (this.ffLoaded !== undefined && this.opts.fileformat !== this.ffLoaded);
     }
     text() {
       return this.lines.join('\n');
@@ -833,7 +839,8 @@
     /** Текст, который запишет :w (с последним переводом строки, как fixeol). */
     fileText() {
       if (this.mlEmpty && this.lines.length === 1 && this.lines[0] === '') return '';
-      return this.lines.join('\n') + (this.noEol && !this.opts.fixendofline ? '' : '\n');
+      const nl = this.opts.fileformat === 'dos' ? '\r\n' : '\n';
+      return this.lines.join(nl) + (this.noEol && !this.opts.fixendofline ? '' : nl);
     }
     _abs(p) {
       let s = String(p || '');
@@ -4784,7 +4791,8 @@
       const exists = this.io.exists ? this.io.exists(abs) : this.io.read ? this.io.read(abs) !== null : false;
       if (other && !o.bang && !o.append && exists && this.path) throw err('E13: File exists (add ! to override)');
       const part = !o.whole;
-      let text = part ? this.lines.slice(o.l1 - 1, o.l2).join('\n') + '\n' : this.fileText();
+      const nlw = this.opts.fileformat === 'dos' ? '\r\n' : '\n';
+      let text = part ? this.lines.slice(o.l1 - 1, o.l2).join(nlw) + nlw : this.fileText();
       if (o.append) text = (this.io.read ? this.io.read(abs) || '' : '') + text;
       const e = this.io.write ? this.io.write(abs, text) : RU('эмулятор: запись недоступна');
       if (e) throw err('"' + target + '" ' + (typeof e === 'string' ? e : "E212: Can't open file for writing"));
@@ -4797,10 +4805,11 @@
         this.saved = this.text();
         this.forceMod = false;
         this.isNewFile = false;
+        this.ffLoaded = this.opts.fileformat;
       }
-      const shown = o.append ? text.slice(text.length - (part ? this.lines.slice(o.l1 - 1, o.l2).join('\n').length + 1 : this.fileText().length)) : text;
+      const shown = o.append ? text.slice(text.length - (part ? this.lines.slice(o.l1 - 1, o.l2).join(nlw).length + nlw.length : this.fileText().length)) : text;
       const nl = shown === '' ? 0 : shown.split('\n').length - 1;
-      this.say('"' + target + '" ' + (!exists ? '[New] ' : '') + nl + 'L, ' + utf8(shown) + 'B ' + (o.append ? 'appended' : 'written'));
+      this.say('"' + target + '" ' + (!exists ? '[New] ' : '') + (nlw === '\r\n' ? '[dos] ' : '') + nl + 'L, ' + utf8(shown) + 'B ' + (o.append ? 'appended' : 'written'));
       this.lastWrite = { path: abs, text };
       return true;
     }

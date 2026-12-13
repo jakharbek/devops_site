@@ -46,7 +46,7 @@
 │       └── analytics.js                      # GA4: GA_ID; только на devops.javharbek.uz, без рекламных cookie
 ├── sitemap.xml, robots.txt, site.webmanifest
 ├── tools/                                    # new_lesson.mjs, sitemap.mjs, images.mjs, qa.mjs, qa_assistant.mjs, serve.py, cert.mjs + cert/*.mjs, kubectl.mjs + kubectl/
-├── tests/js/                                 # node --test: программа, переводы, ссылки, карта сайта, аналитика, главная, справочник kubectl (kubectl.test.js), эмулятор (lab.test.js, lab-i18n.test.js, vim.test.js, busyvi.test.js, drills.test.js), наставник
+├── tests/js/                                 # node --test: программа, переводы, ссылки, карта сайта, аналитика, главная, справочник kubectl (kubectl.test.js), эмулятор (lab.test.js, lab-i18n.test.js, vim.test.js, busyvi.test.js, drills.test.js, vimdrills.test.js), наставник
 └── .github/workflows/                        # pages.yml — публикация из main; ci.yml — проверка pull request
 ```
 
@@ -122,7 +122,7 @@ makefile…) плюс `dockerfile` и `nginx` (подключает `boot.js`). 
   `-h`/`--help`/`kubectl help <команда>` — описание, подкоманды, флаги и синтаксис из `kref`;
   `diff` с кодом выхода 1 при отличиях; журнал вызовов `c.sim.kclog` — команда, первые позиционные аргументы, флаги, код выхода) → `kref` (данные справки, пишет `tools/kubectl.mjs`) → `vim` (модальный редактор `K.Vim`, ниже) → `busyvi` (BusyBox vi `K.BusyVi`, ниже) → `term` (оболочка узла, ssh, systemctl,
   journalctl, crictl, etcdctl, kubeadm с токенами, helm, jq/yq, diff, vim/nano, оболочка в контейнере, Tab) → `tasks` →
-  `gen` (задачи от ИИ и проверка ИИ, ниже). Новый модуль — в этот порядок, в `lab/index.html`, `en/lab/`, `uz/lab/`,
+  `gen` (задачи от ИИ и проверка ИИ, ниже) → `drills` (тренажёры kubectl) → `vimdrills` (тренажёр vim и vi). Новый модуль — в этот порядок, в `lab/index.html`, `en/lab/`, `uz/lab/`,
   `tests/js/lab.test.js`, `tests/js/lab-i18n.test.js` и `tools/cert.mjs`.
 * **Сторож времени** (`K.watch`, `K.watchCheck` в `util.js`): `Term.exec` даёт строке `K.watch.ms` (4 с); часы кластера
   (`C.tick`) и циклы оболочки (`while`, `until`, `for`) сверяются со сроком, при превышении команда прерывается («^C» и
@@ -269,8 +269,29 @@ makefile…) плюс `dockerfile` и `nginx` (подключает `boot.js`). 
   fill}`, до 40; загрузка — `aiClean`), форма — `dv:lab:drillaiform`. Набор проходится тренажёром с секундомером
   (`aiSession`, `exam.ai` — id набора, в истории `set`) или по одному заданию (`aiCompile`: задача эмулятора + «Решено
   командой»; подсказки, решение, разбор, проверка ИИ — как у заказанных задач).
+* **Тренажёр vim и vi** (`engine/vimdrills.js` — `K.vimdrills`, после `drills`; на трёх языках, тексты — `L(ru, en, uz)` прямо
+  в модуле): темы `vim/basics … vim/cka` (Vim 9.1 на узле) и `vi/busybox`, `vi/busyedit` (BusyBox vi в контейнере через
+  `kubectl exec -it`); цели `vim` и `vi` — все темы вперемешку. Шаблон — `T(тема, (p) => ({title, story, file, before, after,
+  steps: [[клавиши, пояснение]], hint, explain, lvl}))` (`box: {ns, pod}` — файл в контейнере; `openFile`, `setup`, `checks`,
+  `before2`/`after2` — команды до и после правки; свободная форма — `sol`, `checks`). Сборка добавляет к условию разницу
+  «было / стало» (`diffHtml`, `.lab-vdiff`: `^M`, `→` для таба, `·` для хвостовых пробелов) и проверки «файл — как в задании»
+  (`compare`: первое отличие, CR и хвостовые пробелы названы) и «сохранено в vim/vi» — по журналу `c.sim.vimlog` (пишут
+  `term.vimIo` и `C.viIn`: правка через echo, sed или nano не засчитывается). Решение — `vim файл` и строки
+  `# vim: клавиши ## пояснение`; `golf` — число нажатий эталона. Задача — `vd:<тема>:<шаблон>:<зерно>`, `track: 'vim'`,
+  сеанс — `session` (8 заданий по кругу между темами, у темы — 5; проходной 80 %), подготовка — `prepare` (журналы пусты),
+  прогон решения — `solve` (vim, BusyBox vi, kubectl edit). vim понимает `fileformats=unix,dos`: файл, где все строки
+  с CR LF, открывается как `[dos]` и так же записывается; `:set ff=unix` убирает CR. Интерфейс — общий с тренажёрами kubectl
+  (`famOf(цель)` выбирает семью, `dname` — подпись): список `#vim` (`vimList`), карточка `#drill:<тема>` со шпаргалкой
+  (`cheat`), серия — пробный экзамен с `exam.drill`, задание — как обычная задача плюс счётчик нажатий (`cur.keys`, `keysLine`;
+  считает `vimKeys`, вставка — по символу) и кнопка «Нажать в редакторе» у шагов решения. Задания от ИИ — JSON `SCHEMA`
+  (`file`, `before`, `after`, `keys` в нотации vim): `aiCheck` нажимает `keys` в настоящем редакторе (`runKeys`, для vi —
+  BusyBox vi), сверяет файл с `after`, затем прогоняет задание в кластере; наборы — `dv:lab:vimai` (`vs…`, задания `vai-…`),
+  форма — `dv:lab:vimaiform`; история попыток — общая `dv:lab:drills`. BusyBox vi без регулярных выражений: поиск и `:s`
+  буквальные, разделитель `:s` — любой символ. Проверка: `node --test tests/js/vimdrills.test.js` (каждый шаблон на ru, en, uz:
+  до решения не решено, после эталонных клавиш — решено; журнал vim/vi; DOS; задания ИИ) и шаг тренажёра vim в `qa.mjs --only lab`.
 * **Проверка:** `node --test tests/js/lab.test.js`, затем `node tools/qa.mjs --only lab` (решает задачу через интерфейс,
-  проверяет vim, Ctrl+R, пробный экзамен, заказ у подставного ИИ с отбраковкой, проверку ИИ / эмулятором, «Следующий шаг» и его историю).
+  проверяет vim, Ctrl+R, пробный экзамен, заказ у подставного ИИ с отбраковкой, проверку ИИ / эмулятором, «Следующий шаг» и его историю,
+  тренажёры kubectl и vim: задание клавишами в редакторе, счётчик нажатий, серию, набор от ИИ).
 
 ## 3в. Справочник «Команды kubectl» (`kubectl/`)
 

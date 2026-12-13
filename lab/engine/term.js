@@ -233,6 +233,7 @@
           if (!fs.isDir(dir)) return "E212: Can't open file for writing";
           if (/^\/(proc|sys)\//.test(pp)) return "E212: Can't open file for writing";
           fs.write(pp, t);
+          self.vimLog({ host: f.host, path: pp, editor: 'vim' });
           return null;
         },
         list: (prefix) => {
@@ -259,6 +260,14 @@
           return { out: buf, code: code || 0 };
         },
       };
+    }
+
+    /** Журнал записей редакторов (c.sim.vimlog): тренажёр vim засчитывает правку, сделанную именно в редакторе. */
+    vimLog(e) {
+      const sim = this.c.sim || (this.c.sim = {});
+      const log = sim.vimlog || (sim.vimlog = []);
+      log.push(e);
+      if (log.length > 200) log.splice(0, log.length - 200);
     }
 
     /** Редактор kubectl edit: $KUBE_EDITOR, затем $EDITOR, иначе vi — как у kubectl. */
