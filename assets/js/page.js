@@ -75,9 +75,11 @@
     const onLab = /\/lab\//.test(root.location.pathname);
     const nav = H('nav', { class: 'nav', 'aria-label': T.mainNav },
       H('a', { href: home + '#program' }, T.program),
-      H('a', { href: lab, 'aria-current': onLab ? 'page' : null }, T.lab),
+      H('a', { class: 'lab-nav', href: lab, 'aria-current': onLab ? 'page' : null }, T.lab),
       H('a', { class: 'opt', href: home + '#howto' }, T.about));
-    const tools = H('div', { class: 'tools' }, nav, langSwitch(lesson, opts && opts.alt), themeButton());
+    // на телефоне меню скрыто — эмулятор остаётся под рукой значком в шапке
+    const labIcon = H('a', { class: 'icon-btn lab-btn', href: lab, title: T.lab, 'aria-label': T.lab, 'aria-current': onLab ? 'page' : null }, icon('terminal'));
+    const tools = H('div', { class: 'tools' }, nav, langSwitch(lesson, opts && opts.alt), labIcon, themeButton());
     return H('header', { class: 'site-header' }, H('div', { class: 'wrap' }, brand, mid, tools));
   }
 

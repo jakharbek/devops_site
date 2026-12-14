@@ -159,7 +159,11 @@ pre, code, kbd { font-variant-ligatures: none; font-feature-settings: "calt" 0, 
 .nav a { padding: 8px 14px; border-radius: 4px; transition: background-color .33s ease, color .33s ease; white-space: nowrap; }
 .nav a:hover { background: var(--sh); }
 .nav a[aria-current="page"] { color: var(--fg3); }
-.tools { display: flex; align-items: center; gap: 4px; }
+.tools { display: flex; flex: none; align-items: center; gap: 4px; }
+/* название не налезает на меню: что не поместилось — обрезается многоточием */
+.brand > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+@media (max-width: 1040px) { .brand .lite { display: none; } }
+@media (max-width: 350px) { .brand > span { display: none; } }
 /* переключатель языка RU / EN / UZ (как в блоге) */
 .langs { display: flex; gap: 2px; padding: 3px; border-radius: 6px; background: var(--bg2); }
 .langs a { height: 28px; min-width: 34px; padding: 0 8px; display: inline-flex; align-items: center; justify-content: center; border-radius: 4px; font-size: 12px; font-weight: 600; letter-spacing: .04em; color: var(--fg3); transition: color .2s, background-color .2s; }
@@ -182,7 +186,11 @@ pre, code, kbd { font-variant-ligatures: none; font-feature-settings: "calt" 0, 
   .site-header .nav .opt { display: none; }
   .langs a { min-width: 28px; padding: 0 5px; }
 }
+.site-header .lab-btn { display: none; }
 @media (max-width: 480px) { .site-header .nav { display: none; } }
+/* узко для текста «Эмулятор» — значок терминала вместо него */
+@media (max-width: 640px) { .site-header .nav .lab-nav, .site-header .nav .opt { display: none; } .site-header .lab-btn { display: inline-flex; } }
+@media (max-width: 420px) { .site-header .wrap { gap: 10px; } .site-header .tools { gap: 0; } .site-header .icon-btn { width: 36px; } .brand { gap: 10px; letter-spacing: .12em; } }
 
 .site-footer { padding: 40px 0 48px; border-top: 1px solid var(--line); }
 .site-footer .wrap-m { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px 32px; font-size: 13px; color: var(--fg3); }

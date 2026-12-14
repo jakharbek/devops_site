@@ -1274,6 +1274,16 @@
       }
     });
     doc.body.appendChild(el.panel);
+    // фокус мог уйти со страницы панели (поле ввода стало недоступным, «сервер не запущен») — Esc всё равно закрывает,
+    // если фокус ни в каком поле страницы (в эмуляторе Esc в терминале и vim остаётся им)
+    doc.addEventListener('keydown', (e) => {
+      if (e.key !== 'Escape' || !state.open || e.defaultPrevented) return;
+      const a = doc.activeElement;
+      if (a && a !== doc.body && a !== doc.documentElement && !el.panel.contains(a)) return;
+      if (el.panel.contains(a)) return; // это делает обработчик панели
+      if (!el.settings.hidden) toggleSettings(false);
+      else close();
+    });
     updateSend();
   }
 
