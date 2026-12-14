@@ -514,19 +514,33 @@
     caution: str,
     after: str,
   });
-  const STEP_LIMIT = { commands: 4, cmd: 3000, text: 2500, title: 120 };
+  /** Шаг в открытом редакторе vim или BusyBox vi: вместо команд — клавиши в нотации vim (<Esc>, <CR>, <C-v>). */
+  const KEYS_SCHEMA = obj({
+    done: { type: 'boolean' },
+    title: str,
+    why: str,
+    keys: str,
+    what: str,
+    expect: str,
+    caution: str,
+    after: str,
+  });
+  const STEP_LIMIT = { commands: 4, cmd: 3000, text: 2500, title: 120, keys: 600 };
   /**
    * Запрос шага: ctx — контекст эмулятора (DV.app.context().text: задача, команды, вывод, кластер, редактор),
    * solution — эталон, если есть (на экзамене тоже: ученик сам попросил помощь), prev — шаги, уже предложенные в этой задаче.
    */
   function stepMessages(o) {
+    if (o.editor) return keysMessages(o);
     const sys = [
       RU('Ты — наставник эмулятора Kubernetes на сайте «DevOps по косточкам». Ученик нажал «Следующий шаг»: определи ОДИН следующий шаг к решению текущей задачи, исходя из того, что уже сделано, — по командам ученика, выводу терминала и состоянию кластера. Шаг — одно логическое действие (диагностика или исправление), 1–4 команды. Не повторяй уже сделанное; если прошлая команда дала ошибку — объясни её и исправь.'),
       '',
       ...emulatorText(),
       '',
       RU('ПРАВИЛА КОМАНД. Команды выполняются в терминале ученика как есть, поэтому только неинтерактивные: никаких vim, nano, kubectl edit, less, top без -b, интерактивного exec. Вместо редактора — kubectl patch/set/scale/label, sed -i, heredoc (cat <<\'EOF\' | kubectl apply -f - … EOF) или kubectl create … --dry-run=client -o yaml > файл. Многострочный heredoc — одна строка массива commands. Имена — точно из условия и вывода. Учитывай, где сейчас терминал (controlplane или узел после ssh) и namespace.'),
-      RU('Если в контексте открыт редактор — шаг касается его содержимого: дай команду, которая делает то же без редактора (sed -i, heredoc), и скажи, что редактор можно закрыть.'),
+      o.vimTask
+        ? RU('ЭТО ЗАДАНИЕ ТРЕНАЖЁРА VIM И VI: файл нужно исправить именно в редакторе — правка через sed, echo, tee, heredoc или nano не засчитывается (эмулятор ведёт журнал записей из vim и vi). Поэтому шаг — команда, которая открывает нужный файл в редакторе: vim файл на узле или kubectl exec -it под -n namespace -- vi файл для контейнера, как сказано в условии. Это единственное исключение из правила про интерактивные команды. В why и what объясни, что делать в редакторе дальше, а after — «нажмите «Следующий шаг» в окне редактора, чтобы получить клавиши».')
+        : RU('Если в контексте открыт редактор — шаг касается его содержимого: дай команду, которая делает то же без редактора (sed -i, heredoc), и скажи, что редактор можно закрыть.'),
       RU('Если задача уже решена — done = true, commands — 1–2 команды проверки, after — «нажмите «Проверить»».'),
       '',
       RU('ФОРМАТ (JSON по схеме): title — суть шага в 3–8 словах; why — почему именно этот шаг сейчас: что мы уже знаем, что ищем или исправляем (2–5 предложений, учи, а не только командуй); commands — команды; what — что делает каждая команда и её важные флаги (список «- »); expect — что увидит ученик при успехе и как понять, что что-то не так; caution — риск или ловушка, если есть, иначе пустая строка; after — что будет следующим шагом в общих чертах. Пиши по-русски, команды и имена в тексте — в `обратных кавычках`, **важное** выделяй.'),
@@ -541,7 +555,35 @@
       { role: 'user', content: clip(lines.join('\n'), 15000) },
     ];
   }
-  function parseStep(text) {
+  /**
+   * Запрос шага, когда открыт vim или BusyBox vi: ОДНО действие клавишами в редакторе.
+   * o.editor = {kind: 'vim' | 'busybox', version, mode}; o.target — каким файл должен стать (тренажёр vim и vi), если известно.
+   */
+  function keysMessages(o) {
+    const busy = o.editor.kind === 'busybox';
+    const sys = [
+      RU('Ты — наставник эмулятора Kubernetes на сайте «DevOps по косточкам». Ученик сейчас в редакторе ') + (busy ? 'BusyBox vi ' + (o.editor.version || '') : 'Vim 9.1') + RU(' и нажал «Следующий шаг»: предложи ОДНО следующее действие в редакторе — короткую последовательность клавиш (одно движение, одна правка или одна команда Ex), исходя из буфера, позиции курсора и режима. Не повторяй уже сделанное; если прошлое действие ошиблось — объясни и исправь.'),
+      '',
+      RU('КЛАВИШИ — в нотации vim: обычные символы как есть, специальные — <Esc>, <CR>, <Tab>, <BS>, <C-v>, <C-r>, <C-a>, <lt> для символа <. Клавиши нажимаются в редактор ученика как есть, начиная с текущего режима (он указан в контексте): если ученик не в обычном режиме, начни с <Esc>. Команда Ex заканчивается <CR>. Пиши минимальную, но понятную последовательность, как опытный пользователь на экзамене CKA.'),
+      busy
+        ? RU('Это BusyBox vi 1.36/1.37, а не vim: нет визуального режима, текстовых объектов (ciw, ci"), Ctrl+V, :g, :norm, :sort, :retab, :set list и регулярных выражений — поиск / и :s ищут буквальный текст, разделитель :s — любой символ после s. Есть: движения, d c y p, x r R J ~ . u, счётчики, f t, %, метки, регистры "a, :s, :w :q :x :wq, :set ai ic ts sw, :r файл, :!команда.')
+        : RU('Это Vim 9.1 с defaults.vim: есть всё — текстовые объекты, визуальные режимы и блоки, макросы, :s с регулярными выражениями vim, :g, :norm, :sort, :retab, :set. В YAML включены et sw=2 sts=2.'),
+      RU('Если файл уже в нужном виде — шаг сохраняет его (:w или :wq) или done = true, если уже сохранено; after — «нажмите «Проверить»». Не выходи без сохранения (:q!), если это не нужно для задания.'),
+      '',
+      RU('ФОРМАТ (JSON по схеме): title — суть действия в 3–8 словах; why — почему именно это действие сейчас (2–4 предложения, учи, а не только командуй); keys — клавиши; what — что делает каждая часть последовательности (список «- »: клавиша — смысл); expect — что изменится в буфере и где окажется курсор; caution — ловушка, если есть, иначе пустая строка; after — что будет дальше в общих чертах. Пиши по-русски, клавиши и имена в тексте — в `обратных кавычках`, **важное** выделяй.'),
+    ].join('\n');
+    const lines = [clip(o.ctx || '', 9000)];
+    if (o.target != null) lines.push('', RU('Каким файл должен стать по заданию (полностью):'), '```', clip(o.target, 3000), '```');
+    if (o.solution && o.solution.length) lines.push('', RU('Эталонное решение (ориентир; ученик может идти своим путём — подстраивайся под буфер): ') + clip(o.solution.join(' ; '), 2500));
+    if (o.exam) lines.push('', RU('Идёт пробный экзамен: ученик сам попросил помощь, шаг будет отмечен в итоге. Давай шаг полностью.'));
+    if (o.prev && o.prev.length) lines.push('', RU('Шаги, которые ты уже предлагал в этой задаче (по порядку):'), o.prev.slice(-6).map((p, i) => (i + 1) + '. ' + clip(p.title, 120) + ': ' + clip(p.keys || p.commands.join(' ; '), 400)).join('\n'));
+    if (o.fix) lines.push('', RU('Твой прошлый ответ на этот запрос не подошёл. Эмулятор нажал клавиши на копии редактора:'), clip(o.fix, 2500), RU('Дай исправленный шаг.'));
+    return [
+      { role: 'system', content: sys },
+      { role: 'user', content: clip(lines.join('\n'), 15000) },
+    ];
+  }
+  function parseStep(text, keysMode) {
     const s = String(text || '').trim().replace(/^```(?:json)?\s*/, '').replace(/```\s*$/, '');
     const j = JSON.parse(s);
     if (!j || typeof j !== 'object') throw new SyntaxError(RU('ответ не объект'));
@@ -552,7 +594,13 @@
       .filter(Boolean)
       .slice(0, STEP_LIMIT.commands)
       .map((c) => clip(c, STEP_LIMIT.cmd));
-    const step = { done: j.done === true, title: t(j.title, STEP_LIMIT.title) || RU('Следующий шаг'), why: t(j.why, STEP_LIMIT.text), commands, what: t(j.what, STEP_LIMIT.text), expect: t(j.expect, STEP_LIMIT.text), caution: t(j.caution, 800), after: t(j.after, 800) };
+    const step = { done: j.done === true, title: t(j.title, STEP_LIMIT.title) || RU('Следующий шаг'), why: t(j.why, STEP_LIMIT.text), commands: keysMode ? [] : commands, what: t(j.what, STEP_LIMIT.text), expect: t(j.expect, STEP_LIMIT.text), caution: t(j.caution, 800), after: t(j.after, 800) };
+    if (keysMode) {
+      // клавиши — одной строкой; перевод строки в ответе модели — это <CR>, а не ввод текста
+      step.keys = clip(isStr(j.keys) ? j.keys.replace(/\r?\n$/, '').replace(/\r?\n/g, '<CR>') : '', STEP_LIMIT.keys);
+      if (!step.keys && !step.done) throw new SyntaxError(RU('нет клавиш шага'));
+      return step;
+    }
     if (!step.commands.length && !step.done) throw new SyntaxError(RU('нет команд шага'));
     return step;
   }
@@ -561,7 +609,8 @@
    * {ok, runs: [{cmd, out, err, interactive}], problems: [текст]} — ok = false, если команда открывает
    * редактор или эмулятор её не знает (такой шаг один раз уходит модели на исправление).
    */
-  function dryRun(c, termState, commands) {
+  function dryRun(c, termState, commands, opts) {
+    const allowEditor = !!(opts && opts.allowEditor);
     const copy = c.clone();
     const term = new K.Term(copy, termState ? JSON.parse(JSON.stringify(termState)) : undefined);
     const runs = [];
@@ -569,7 +618,7 @@
     commands.forEach((cmd, i) => {
       const r = run(term, cmd);
       runs.push({ cmd, out: clip(r.out, 1500), err: clip(r.err, 800), interactive: !!r.interactive });
-      if (r.interactive) problems.push(RU('команда ') + (i + 1) + ' («' + clip(cmd.split('\n')[0], 80) + RU('») открывает редактор или интерактивный режим'));
+      if (r.interactive && !allowEditor) problems.push(RU('команда ') + (i + 1) + ' («' + clip(cmd.split('\n')[0], 80) + RU('») открывает редактор или интерактивный режим'));
       else if (UNSUPPORTED.test(r.err + r.out)) problems.push(RU('команда ') + (i + 1) + ' («' + clip(cmd.split('\n')[0], 80) + '»): ' + clip((r.err || r.out).trim(), 300));
       copy.tick(3);
     });
@@ -582,7 +631,7 @@
    * вывод пробы обрезан, всего не больше STEP_HIST.max записей и ~STEP_HIST.bytes символов.
    * --------------------------------------------------------------------------------- */
   const STEP_HIST = { max: 200, bytes: 900000, out: 600 };
-  const USED = ['run', 'paste', 'copy'];
+  const USED = ['run', 'paste', 'copy', 'press'];
   /** Запись истории из шага и пробы. where: {key, task, taskTitle, exam, q, of}. */
   function stepRecord(step, dry, where, extra) {
     const w = where || {};
@@ -601,12 +650,14 @@
         title: clip(String(step.title || ''), STEP_LIMIT.title),
         why: clip(String(step.why || ''), STEP_LIMIT.text),
         commands: (step.commands || []).map((c) => clip(String(c), STEP_LIMIT.cmd)),
+        keys: step.keys ? clip(String(step.keys), STEP_LIMIT.keys) : '',
         what: clip(String(step.what || ''), STEP_LIMIT.text),
         expect: clip(String(step.expect || ''), STEP_LIMIT.text),
         caution: clip(String(step.caution || ''), STEP_LIMIT.text),
         after: clip(String(step.after || ''), STEP_LIMIT.text),
       },
       dry: dry ? { ok: !!dry.ok, problems: (dry.problems || []).slice(0, 6), runs: (dry.runs || []).map((r) => ({ cmd: clip(r.cmd, 400), out: clip(((r.out || '') + (r.err || '')).trim(), STEP_HIST.out) })) } : null,
+      editor: w.editor ? clip(String(w.editor), 40) : '',
       fixed: !!x.fixed,
       used: [],
       replaced: false,
@@ -621,7 +672,8 @@
       if (!e || typeof e !== 'object' || !e.step || typeof e.step !== 'object') continue;
       const s = e.step;
       const commands = Array.isArray(s.commands) ? s.commands.filter((c) => typeof c === 'string').slice(0, STEP_LIMIT.commands).map((c) => clip(c, STEP_LIMIT.cmd)) : [];
-      if (!commands.length && !s.done) continue;
+      const keys = typeof s.keys === 'string' ? clip(s.keys, STEP_LIMIT.keys) : '';
+      if (!commands.length && !keys && !s.done) continue;
       out.push({
         id: str(e.id, 40) || 's' + out.length,
         at: Number.isFinite(e.at) ? e.at : 0,
@@ -631,8 +683,9 @@
         exam: !!e.exam,
         q: e.exam && Number.isInteger(e.q) ? e.q : null,
         of: e.exam && Number.isInteger(e.of) ? e.of : null,
-        step: { done: !!s.done, title: str(s.title, STEP_LIMIT.title), why: str(s.why, STEP_LIMIT.text), commands, what: str(s.what, STEP_LIMIT.text), expect: str(s.expect, STEP_LIMIT.text), caution: str(s.caution, STEP_LIMIT.text), after: str(s.after, STEP_LIMIT.text) },
+        step: { done: !!s.done, title: str(s.title, STEP_LIMIT.title), why: str(s.why, STEP_LIMIT.text), commands, keys, what: str(s.what, STEP_LIMIT.text), expect: str(s.expect, STEP_LIMIT.text), caution: str(s.caution, STEP_LIMIT.text), after: str(s.after, STEP_LIMIT.text) },
         dry: e.dry && typeof e.dry === 'object' ? { ok: !!e.dry.ok, problems: Array.isArray(e.dry.problems) ? e.dry.problems.filter((p) => typeof p === 'string').slice(0, 6).map((p) => clip(p, 400)) : [], runs: Array.isArray(e.dry.runs) ? e.dry.runs.filter((r) => r && typeof r.cmd === 'string').slice(0, STEP_LIMIT.commands).map((r) => ({ cmd: clip(r.cmd, 400), out: str(r.out, STEP_HIST.out) })) : [] } : null,
+        editor: str(e.editor, 40),
         fixed: !!e.fixed,
         used: Array.isArray(e.used) ? USED.filter((u) => e.used.includes(u)) : [],
         replaced: !!e.replaced,
@@ -648,7 +701,7 @@
   }
   /** Прежние шаги этой задачи для запроса к ИИ: без заменённых «Другим вариантом». */
   function stepPrev(list, key, n) {
-    return list.filter((e) => e.key === key && !e.replaced).slice(-(n || 6)).map((e) => ({ title: e.step.title, commands: e.step.commands }));
+    return list.filter((e) => e.key === key && !e.replaced).slice(-(n || 6)).map((e) => ({ title: e.step.title, commands: e.step.commands, keys: e.step.keys || '' }));
   }
   /** Поиск по истории: все слова запроса должны встретиться (без учёта регистра). */
   function stepFind(list, query) {
@@ -656,7 +709,7 @@
     if (!words.length) return list.slice();
     return list.filter((e) => {
       const s = e.step;
-      const hay = [e.taskTitle, s.title, s.why, s.what, s.expect, s.caution, s.after].concat(s.commands).join('\n').toLowerCase();
+      const hay = [e.taskTitle, s.title, s.why, s.what, s.expect, s.caution, s.after, s.keys || ''].concat(s.commands).join('\n').toLowerCase();
       return words.every((w) => hay.includes(w));
     });
   }
@@ -684,6 +737,7 @@
         if (s.done) out.push(RU('_Задача уже решена — шаг только проверяет это._'), '');
         if (s.why) out.push(RU('**Зачем:** ') + s.why, '');
         if (s.commands.length) out.push('```bash', s.commands.join('\n'), '```', '');
+        if (s.keys) out.push(RU('**Клавиши в редакторе') + (e.editor ? ' (' + e.editor + ')' : '') + ':** `' + s.keys.replace(/`/g, '\\`') + '`', '');
         if (s.what) out.push(RU('**Что делает:** ') + s.what, '');
         if (s.expect) out.push(RU('**Что вы увидите:** ') + s.expect, '');
         if (s.caution) out.push(RU('**Осторожно:** ') + s.caution, '');
@@ -693,5 +747,5 @@
     return out.join('\n').replace(/\n{3,}/g, '\n\n').trim() + '\n';
   }
 
-  K.gen = { emulatorText, STEP_SCHEMA, STEP_HIST, stepMessages, parseStep, dryRun, stepRecord, stepClean, stepTrim, stepPrev, stepFind, stepMarkdown, TRACKS, WEIGHTS, EXAM_SIZES, EXAM_MIX, examPlan, examRequestText, OPS, LIMIT, SCHEMA, CHECK_SCHEMA, EXAMPLE, richHtml, sanitize, compile, validate, probe, judge, systemPrompt, requestText, messages, fixMessages, parse, checkMessages, parseCheck, bank, plural };
+  K.gen = { emulatorText, STEP_SCHEMA, KEYS_SCHEMA, STEP_HIST, stepMessages, parseStep, dryRun, stepRecord, stepClean, stepTrim, stepPrev, stepFind, stepMarkdown, TRACKS, WEIGHTS, EXAM_SIZES, EXAM_MIX, examPlan, examRequestText, OPS, LIMIT, SCHEMA, CHECK_SCHEMA, EXAMPLE, richHtml, sanitize, compile, validate, probe, judge, systemPrompt, requestText, messages, fixMessages, parse, checkMessages, parseCheck, bank, plural };
 })(typeof window !== 'undefined' ? window : globalThis);

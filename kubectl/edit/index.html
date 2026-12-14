@@ -126,6 +126,7 @@ Never</code></pre>
     <h2>На экзамене</h2>
     <div class="env tip"><p>Перед правкой объекта, у которого много неизменяемых полей (под), сразу сохраните его: <code>k get pod web -o yaml &gt; web.yaml</code>, поправьте файл и выполните <code>k replace --force -f web.yaml</code>. Если всё же ушли в <code>edit</code> и получили отказ — копия уже лежит в <code>/tmp/kubectl-edit-*.yaml</code>.</p></div>
     <div class="env tip"><p>Редактор на экзаменационных машинах — vim; можно задать <code>export KUBE_EDITOR=nano</code>. Выйти с сохранением в vim — <kbd>Esc</kbd> <code>:wq</code>, без сохранения — <code>:q!</code>.</p></div>
+    <p>Правку в vim стоит довести до автоматизма: в эмуляторе есть <a href="../../lab/index.html#drill:vim/cka">тренажёр vim и vi</a> — задания на манифесты, static Pod и <code>kubectl edit</code> в настоящем Vim 9.1 (тема «Сценарии CKA») и на BusyBox vi внутри контейнеров.</p>
   </section>
 
   <section class="unnumbered" id="related">

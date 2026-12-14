@@ -537,7 +537,11 @@
   }
   function openVim(req) {
     const edit = req.type === 'edit';
-    const io = req.io || term.vimIo(edit ? req.path : undefined);
+    // BusyBox vi пишет прямо в контейнер: копия для пробы шага читает файлы такими, какими их увидел редактор впервые
+    const vsnap = new Map();
+    const io = req.io
+      ? Object.assign({}, req.io, { read: (p) => { const t = req.io.read ? req.io.read(p) : null; if (!vsnap.has(p)) vsnap.set(p, t); return t; } })
+      : term.vimIo(edit ? req.path : undefined);
     if (edit && io.write) io.write(req.path, req.text); // kubectl edit кладёт объект во временный файл
     E.vim.hidden = false;
     doc.documentElement.classList.add('lab-editing');
@@ -549,8 +553,19 @@
       ? new K.BusyVi({ files: req.files, io, rows: size.rows, cols: size.cols, readonly: req.readonly, cmds: req.cmds, version: req.version })
       : new K.Vim({ path: edit ? req.path : req.name != null ? req.name : req.path, text: req.text, isNew: req.isNew, io, rows: size.rows, cols: size.cols, line: req.line, readonly: req.readonly, now: () => Date.now() });
     if (!busy) for (const c of req.cmds || []) v.ex(c);
-    if (!editor || !editor.vim) editor = { vim: true, req, io, v, base: req.text, reopened: false, lastErr: '' };
-    else Object.assign(editor, { v, base: req.text });
+    // «Следующий шаг» в редакторе пробует клавиши на копии: та же программа с теми же файлами,
+    // в которую заново нажато всё, что ученик сделал в этом окне (журнал vlog), — затем клавиши шага
+    const vmake = (io2) => {
+      if (edit && io2.write) io2.write(req.path, req.text);
+      const x = busy
+        ? new K.BusyVi({ files: req.files, io: io2, rows: size.rows, cols: size.cols, readonly: req.readonly, cmds: req.cmds, version: req.version })
+        : new K.Vim({ path: edit ? req.path : req.name != null ? req.name : req.path, text: req.text, isNew: req.isNew, io: io2, rows: size.rows, cols: size.cols, line: req.line, readonly: req.readonly, now: () => Date.now() });
+      if (!busy) for (const c of req.cmds || []) x.ex(c);
+      return x;
+    };
+    const vlog = vimRecord(v);
+    if (!editor || !editor.vim) editor = { vim: true, req, io, v, base: req.text, reopened: false, lastErr: '', vmake, vlog, vreq: req, vsnap };
+    else Object.assign(editor, { v, base: req.text, vmake, vlog, vreq: req, vsnap });
     E.vimName.textContent = vimPrefix(editor) + v.title();
     vimBells = v.bells || 0;
     if (!vimRO && root.ResizeObserver) {
@@ -565,6 +580,107 @@
     vimDraw();
     vimFocus();
     DV.bus.emit('appstate');
+  }
+  /**
+   * Журнал действий в редакторе для пробы «Следующего шага»: клавиши, вставка, Ex, щелчки, колесо,
+   * размер окна, тайм-аут сопоставлений. Пишутся только внешние вызовы (вложенные — часть внешнего).
+   */
+  function vimRecord(v) {
+    const log = [];
+    let depth = 0;
+    for (const m of ['key', 'paste', 'ex', 'click', 'wheel', 'timeout', 'setSize', 'cheat']) {
+      const f = v[m];
+      if (typeof f !== 'function') continue;
+      v[m] = function (...a) {
+        if (!depth) log.push([m, a.slice()]);
+        depth++;
+        try {
+          return f.apply(this, a);
+        } finally {
+          depth--;
+        }
+      };
+    }
+    return log;
+  }
+  /** Ввод-вывод копии редактора: файлы и оболочка — на копии кластера, у ученика ничего не меняется. */
+  function vimSandboxIo(ed) {
+    const req = ed.vreq || ed.req;
+    if (!req.io) return new K.Term(c.clone(), term.toJSON()).vimIo(req.type === 'edit' ? req.path : undefined);
+    // BusyBox vi в контейнере: чтение — из контейнера, запись — в память, :! — не выполняется
+    const real = req.io;
+    const mem = new Map();
+    const io2 = Object.assign({}, real);
+    const snap = ed.vsnap || new Map();
+    io2.read = (p) => (mem.has(p) ? mem.get(p) : snap.has(p) ? snap.get(p) : real.read ? real.read(p) : null);
+    io2.exists = (p) => mem.has(p) || (snap.has(p) ? snap.get(p) !== null : real.exists ? real.exists(p) : false);
+    io2.write = (p, t) => {
+      mem.set(p, t);
+      return null;
+    };
+    io2.shell = () => ({ out: '', code: 0 });
+    return io2;
+  }
+  /**
+   * Пробный запуск клавиш шага на копии открытого редактора. target — {path, after} задания тренажёра vim и vi.
+   * {ok, problems, before, after, path, mode, closed, wrote, match: true | 'почему нет' | null}
+   */
+  function vimDry(keys, target) {
+    const ed = editor;
+    const out = { ok: true, problems: [], before: '', after: '', path: '', mode: '', closed: false, wrote: false, match: null };
+    if (!ed || !ed.vim || !ed.vmake) return Object.assign(out, { ok: false, problems: [RU('редактор закрыт')] });
+    let x;
+    let io2;
+    try {
+      io2 = vimSandboxIo(ed);
+      x = ed.vmake(io2);
+      for (const [m, a] of ed.vlog) x[m](...a);
+    } catch (e) {
+      return Object.assign(out, { ok: false, problems: [RU('эмулятор не смог повторить сеанс редактора: ') + String(e.message || e)] });
+    }
+    out.before = x.lines.join('\n');
+    out.path = x.path || '';
+    const bells = x.bells || 0;
+    const msgs = (x.msgs || []).length;
+    const writes = x.writes || 0;
+    let list;
+    try {
+      list = K.Vim.parseKeys(keys);
+    } catch (e) {
+      return Object.assign(out, { ok: false, problems: [RU('клавиши не разобраны: ') + String(e.message || e)] });
+    }
+    try {
+      for (const k of list) {
+        if (x.closed) break;
+        x.key(k);
+      }
+    } catch (e) {
+      out.ok = false;
+      out.problems.push(RU('ошибка при нажатии клавиш: ') + String(e.message || e));
+    }
+    out.closed = !!x.closed;
+    out.after = x.lines.join('\n');
+    out.mode = x.closed ? '' : x.modeLabel ? x.modeLabel() || x.mode : x.mode;
+    out.wrote = (x.writes || 0) > writes;
+    const errs = (x.msgs || []).slice(msgs).filter((m) => /^E\d+:/.test(String(m)));
+    if (errs.length) {
+      out.ok = false;
+      out.problems.push(RU('редактор ответил ошибкой: ') + errs.slice(0, 3).join('; '));
+    }
+    if ((x.bells || 0) > bells && !errs.length) {
+      out.ok = false;
+      out.problems.push(RU('редактор подал звуковой сигнал — какая-то клавиша не подошла в этом режиме или позиции'));
+    }
+    if (target && out.path && (target.path === out.path || target.path.endsWith('/' + out.path.replace(/^\.\//, '')))) {
+      const file = out.wrote && io2.read ? io2.read(target.path) : null;
+      if (file != null) out.match = VD.compare(file, target.after, target.path);
+      else {
+        // не записано: сравниваем буфер (в буфере [dos] нет CR — сравниваем без них)
+        const want = target.after.replace(/\r(?=\n|$)/g, '');
+        out.match = VD.compare(out.after + '\n', want, target.path);
+      }
+    }
+    return out;
   }
   /** Заголовок окна: какая программа открыта. */
   function vimPrefix(ed) {
@@ -928,6 +1044,7 @@
     if (res && res.ai) card.appendChild(aiBox(t, res));
     card.appendChild(criteria(t, res));
     if (res && res.ai && res.facts) card.appendChild(factsBox(t, res.facts));
+    if (t.track === 'vim') card.appendChild(vimCheatBox(t));
     card.appendChild(hintsBox(t));
     card.appendChild(solutionBox(t));
     if (t.explain && (cur.solvedAt || cur.solution)) card.appendChild(H('section', { class: 'lab-sec' }, H('h2', null, RU('Разбор')), H('div', { class: 'lab-story', html: t.explain })));
@@ -953,6 +1070,16 @@
     }
   }
 
+  /** Тренажёр vim и vi: шпаргалка темы задания под рукой (как «Статья о команде» у тренажёров kubectl). */
+  function vimCheatBox(t) {
+    const id = VD && VD.BY[t.drill] ? t.drill : null;
+    if (!id) return null;
+    return H('details', { class: 'lab-sec lab-vcheatd' },
+      H('summary', null, RU('Шпаргалка темы «') + VD.title(id) + '»'),
+      H('dl', { class: 'lab-vcheat' }, ...VD.cheat(id).flatMap(([k, d]) => [H('dt', null, H('kbd', null, k)), H('dd', null, d)])),
+      H('p', { class: 'lab-note' }, RU('В редакторе: кнопка «Шпаргалка» над экраном, в vim — ещё :help; «Следующий шаг» (Alt+N) — одно действие клавишами от ИИ.'),
+        ' ', H('a', { href: '#drill:' + id }, RU('К тренажёру темы'))));
+  }
   function hintsBox(t) {
     const box = H('section', { class: 'lab-sec' }, H('h2', null, RU('Подсказки')));
     const ol = H('ol', { class: 'lab-hints' });
@@ -1532,7 +1659,7 @@
     saveSteps();
   }
   function stepOpen() {
-    if (editor) return;
+    if (editor && !editor.vim) return;
     if (E.step.hidden) stepS.ret = doc.activeElement;
     stepS.view = 'step';
     E.step.hidden = false;
@@ -1542,7 +1669,7 @@
   }
   /** Открыть историю шагов (из терминала, из окна шага или Alt+Shift+N). */
   function histOpen(id) {
-    if (editor) return;
+    if (editor && !editor.vim) return;
     if (E.step.hidden) stepS.ret = doc.activeElement;
     stepS.view = 'hist';
     histS.open = id || null;
@@ -1582,18 +1709,27 @@
       const t = cur.task ? byId(cur.task) : null;
       const ex = examStrict();
       const prev = G.stepPrev(steps, ctx.key, 6);
-      const ask = async (fix) => G.parseStep(await DV.assistant.complete(G.stepMessages({ ctx: ctx.text, solution: t ? t.solution : null, exam: ex, prev, fix }), { jsonSchema: G.STEP_SCHEMA, signal }));
-      stepPhase(RU('ИИ разбирает, что уже сделано, и готовит следующий шаг…'));
+      // открыт vim или BusyBox vi — шаг клавишами в редакторе; задание тренажёра vim и vi — только через редактор
+      const keysMode = !!(editor && editor.vim);
+      const edInfo = keysMode ? { kind: editor.v.kind === 'busybox' ? 'busybox' : 'vim', version: editor.v.version || '' } : null;
+      const target = keysMode && t && t.vfile ? t.vfile : null;
+      const vimTask = !!(t && t.track === 'vim');
+      const ask = async (fix) => G.parseStep(await DV.assistant.complete(G.stepMessages({ ctx: ctx.text, solution: t ? t.solution : null, exam: ex, prev, fix, editor: edInfo, target: target ? target.after : null, vimTask }), { jsonSchema: keysMode ? G.KEYS_SCHEMA : G.STEP_SCHEMA, signal }), keysMode);
+      const tryStep = (st) => (keysMode ? vimDry(st.keys || '', target) : G.dryRun(c, term.toJSON(), st.commands, { allowEditor: vimTask }));
+      const fixText = (st, d) => (keysMode
+        ? d.problems.join('\n') + RU('\nКлавиши: ') + (st.keys || '') + RU('\nБуфер после них:\n') + d.after.slice(0, 1500)
+        : d.problems.join('\n') + '\n' + d.runs.map((r) => '$ ' + r.cmd.split('\n')[0] + '\n' + (r.err || r.out).slice(0, 300)).join('\n'));
+      stepPhase(keysMode ? RU('ИИ смотрит на буфер, курсор и режим и готовит следующее действие…') : RU('ИИ разбирает, что уже сделано, и готовит следующий шаг…'));
       let step = await ask();
-      stepPhase(RU('Эмулятор пробует шаг на копии кластера…'));
+      stepPhase(keysMode ? RU('Эмулятор нажимает клавиши на копии редактора…') : RU('Эмулятор пробует шаг на копии кластера…'));
       await new Promise((r) => setTimeout(r, 0));
-      let dry = G.dryRun(c, term.toJSON(), step.commands);
+      let dry = tryStep(step);
       if (!dry.ok) {
         stepPhase(RU('ИИ исправляет шаг по замечаниям эмулятора…'));
-        const fix = dry.problems.join('\n') + '\n' + dry.runs.map((r) => '$ ' + r.cmd.split('\n')[0] + '\n' + (r.err || r.out).slice(0, 300)).join('\n');
+        const fix = fixText(step, dry);
         try {
           const again = await ask(fix);
-          const dry2 = G.dryRun(c, term.toJSON(), again.commands);
+          const dry2 = tryStep(again);
           if (dry2.ok || dry2.problems.length < dry.problems.length) {
             step = again;
             dry = dry2;
@@ -1606,7 +1742,7 @@
       stepS.data = step;
       stepS.dry = dry;
       // в историю — каждый ответ: задача, время, проба, что ученик с ним сделал
-      const entry = G.stepRecord(step, dry, { key: ctx.key, task: cur.task, taskTitle: t ? t.title : RU('Свободный режим'), exam: ex, q: ex ? exam.at || 0 : null, of: ex ? exam.ids.length : null }, { fixed: stepS.fixed });
+      const entry = G.stepRecord(step, keysMode ? vimDryRecord(step, dry) : dry, { key: ctx.key, task: cur.task, taskTitle: t ? t.title : RU('Свободный режим'), exam: ex, q: ex ? exam.at || 0 : null, of: ex ? exam.ids.length : null, editor: edInfo ? (edInfo.kind === 'busybox' ? 'BusyBox vi' : 'vim') : '' }, { fixed: stepS.fixed });
       steps.push(entry);
       stepS.entry = entry;
       saveSteps();
@@ -1627,6 +1763,36 @@
       stepS.abort = null;
       if (!E.step.hidden && stepS.view === 'step') stepRender();
     }
+  }
+  /** Итог пробы клавиш словами — для окна шага и истории. */
+  function vimDryText(d) {
+    const out = [];
+    out.push(d.before === d.after ? RU('Буфер не изменился.') : RU('Буфер изменился.'));
+    if (d.wrote) out.push(RU('Файл записан.'));
+    if (d.closed) out.push(RU('Редактор закрылся.'));
+    else if (d.mode) out.push(RU('Режим после клавиш: ') + d.mode + '.');
+    if (d.match === true) out.push(RU('Файл совпадёт с заданием.'));
+    else if (typeof d.match === 'string') out.push(RU('До задания ещё не совпадает: ') + d.match + '.');
+    return out.join(' ');
+  }
+  /** Проба клавиш в виде записи истории (как у команд: «что нажато» и итог). */
+  function vimDryRecord(step, d) {
+    return { ok: d.ok, problems: d.problems, runs: step.keys ? [{ cmd: step.keys, out: vimDryText(d) }] : [] };
+  }
+  /** Нажать клавиши шага в открытом редакторе (считаются как нажатия ученика). */
+  function stepPress(keys, entry) {
+    if (!keys || !editor || !editor.vim) return;
+    let list;
+    try {
+      list = K.Vim.parseKeys(keys);
+    } catch (e) {
+      DV.ui.toast(RU('Не удалось разобрать клавиши'));
+      return;
+    }
+    stepUsed(entry, 'press');
+    stepClose();
+    vimKeys(list);
+    vimFocus();
   }
   /** Вставить команды: paste — в строку ввода, run — сразу выполнить. entry — запись истории. */
   function stepApply(mode, cmds, entry) {
@@ -1657,15 +1823,25 @@
     const out = [];
     if (d.done) out.push(H('p', { class: 'st-done' }, DV.ui.icon('check'), RU('Похоже, задача уже решена — шаг ниже только проверяет это.')));
     if (d.why) out.push(H('section', null, H('h3', null, RU('Зачем этот шаг')), rich(d.why)));
+    if (d.keys) {
+      out.push(H('section', null, H('h3', null, RU('Клавиши в редакторе')), H('div', { class: 'st-cmds' }, H('pre', { class: 'st-cmd st-keys' }, d.keys))));
+    }
     if (d.commands.length) {
       const cmds = H('div', { class: 'st-cmds' });
       for (const cmd of d.commands) cmds.appendChild(H('pre', { class: 'st-cmd' }, H('span', { class: 'ps', 'aria-hidden': 'true' }, '$ '), cmd));
       out.push(H('section', null, H('h3', null, d.commands.length > 1 ? RU('Команды (') + d.commands.length + RU(', по порядку)') : RU('Команда')), cmds));
     }
-    if (d.what) out.push(H('section', null, H('h3', null, RU('Что делает команда')), rich(d.what)));
+    if (d.what) out.push(H('section', null, H('h3', null, d.keys ? RU('Что делают клавиши') : RU('Что делает команда')), rich(d.what)));
     if (d.expect) out.push(H('section', null, H('h3', null, RU('Что вы увидите')), rich(d.expect)));
     if (d.caution) out.push(H('div', { class: 'st-caution' }, H('b', null, RU('Осторожно')), rich(d.caution)));
-    if (dry && dry.runs.length) {
+    if (dry && dry.before !== undefined) {
+      // свежая проба клавиш: итог словами и «было / стало» буфера
+      const det = H('details', { class: 'st-dry' + (dry.ok ? ' ok' : ' bad'), open: dry.ok ? null : '' },
+        H('summary', null, dry.ok ? RU('Эмулятор нажал клавиши на копии редактора: ошибок нет') + (fixed ? RU(' (ИИ исправил шаг после пробы)') : '') : RU('Эмулятор на копии редактора: ') + dry.problems.join('; ')));
+      det.appendChild(H('p', { class: 'lab-note' }, vimDryText(dry)));
+      if (dry.before !== dry.after && VD) det.appendChild(H('div', { class: 'lab-story', html: VD.diffHtml(dry.path || 'buffer', dry.before + '\n', dry.after + '\n') }));
+      out.push(det);
+    } else if (dry && dry.runs.length) {
       const det = H('details', { class: 'st-dry' + (dry.ok ? ' ok' : ' bad') },
         H('summary', null, dry.ok ? RU('Эмулятор попробовал шаг на копии кластера: команды выполняются') + (fixed ? RU(' (ИИ исправил шаг после пробы)') : '') : RU('Эмулятор на копии кластера: ') + dry.problems.join('; ')));
       for (const r of dry.runs) det.appendChild(H('pre', { class: 'st-out' }, '$ ' + r.cmd + '\n' + (((r.out || '') + (r.err || '')).trim() || RU('(вывода нет)'))));
@@ -1710,7 +1886,13 @@
       body.append(...stepContent(d, stepS.dry, stepS.fixed));
     }
     const acts = H('div', { class: 'st-actions' });
-    if (d && d.commands.length && !stepS.busy) {
+    if (d && d.keys && !stepS.busy) {
+      const press = DV.ui.button(RU('Нажать в редакторе'), { kind: 'primary', icon: 'file', title: 'Ctrl+Enter', onclick: () => stepPress(d.keys, stepS.entry) });
+      press.disabled = !(editor && editor.vim);
+      acts.appendChild(press);
+      acts.appendChild(DV.ui.button(RU('Скопировать клавиши'), { icon: 'copy', onclick: () => stepCopy([d.keys], stepS.entry) }));
+    }
+    if (d && d.commands.length && !stepS.busy && !editor) {
       acts.appendChild(DV.ui.button(RU('Вставить и выполнить'), { kind: 'primary', icon: 'terminal', title: 'Ctrl+Enter', onclick: () => stepApply('run', d.commands, stepS.entry) }));
       acts.appendChild(DV.ui.button(RU('Вставить в терминал'), { onclick: () => stepApply('paste', d.commands, stepS.entry) }));
       acts.appendChild(DV.ui.button(RU('Скопировать'), { icon: 'copy', onclick: () => stepCopy(d.commands, stepS.entry) }));
@@ -1744,10 +1926,10 @@
     return d.toLocaleDateString(K.i18n.locale, { day: 'numeric', month: 'long', year: d.getFullYear() === now.getFullYear() ? undefined : 'numeric' }) + ', ' + hm;
   };
   const groupTitle = (e) => (e.exam ? RU('Экзамен · вопрос ') + ((e.q || 0) + 1) + (e.of ? RU(' из ') + e.of : '') + ' · ' : '') + e.taskTitle;
-  const USED_TEXT = { run: RU('выполнен'), paste: RU('вставлен'), copy: RU('скопирован') };
+  const USED_TEXT = { run: RU('выполнен'), paste: RU('вставлен'), copy: RU('скопирован'), press: RU('нажат в редакторе') };
   function histTags(e) {
     const tags = [];
-    for (const u of ['run', 'paste', 'copy']) if (e.used.includes(u)) tags.push(H('span', { class: 'sh-tag ok' }, USED_TEXT[u]));
+    for (const u of ['run', 'press', 'paste', 'copy']) if (e.used.includes(u)) tags.push(H('span', { class: 'sh-tag ok' }, USED_TEXT[u]));
     if (e.step.done) tags.push(H('span', { class: 'sh-tag ok' }, RU('задача решена')));
     if (e.replaced) tags.push(H('span', { class: 'sh-tag' }, RU('заменён другим вариантом')));
     if (e.dry && !e.dry.ok) tags.push(H('span', { class: 'sh-tag warm' }, RU('проба: есть замечания')));
@@ -1826,7 +2008,7 @@
             H('span', { class: 'sh-num' }, String(n)),
             H('span', { class: 'sh-main' },
               H('b', null, x.step.title || RU('Шаг')),
-              x.step.commands.length ? H('code', null, '$ ' + x.step.commands[0].split('\n')[0] + (x.step.commands.length > 1 || x.step.commands[0].includes('\n') ? ' …' : '')) : null,
+              x.step.keys ? H('code', null, x.step.keys.length > 60 ? x.step.keys.slice(0, 60) + ' …' : x.step.keys) : x.step.commands.length ? H('code', null, '$ ' + x.step.commands[0].split('\n')[0] + (x.step.commands.length > 1 || x.step.commands[0].includes('\n') ? ' …' : '')) : null,
               H('span', { class: 'sh-meta' }, H('span', null, stepWhen(x.at)), ...histTags(x))),
             H('span', { class: 'sh-go', 'aria-hidden': 'true' }, DV.ui.icon('arrow')))));
         }
@@ -1870,7 +2052,15 @@
     if (n < all.length - 1) nav.appendChild(H('button', { type: 'button', class: 'lab-mini next', onclick: () => { histS.open = all[n + 1].id; stepRender(); } }, RU('Шаг ') + (n + 2) + ' ›'));
     if (nav.childNodes.length) body.appendChild(nav);
     const acts = H('div', { class: 'st-actions' });
-    if (e.step.commands.length) {
+    if (e.step.keys) {
+      const press = DV.ui.button(RU('Нажать в редакторе'), { kind: 'primary', icon: 'file', title: 'Ctrl+Enter', onclick: () => stepPress(e.step.keys, e) });
+      press.disabled = !(editor && editor.vim);
+      acts.appendChild(press);
+      acts.appendChild(DV.ui.button(RU('Скопировать клавиши'), { icon: 'copy', onclick: () => stepCopy([e.step.keys], e) }));
+      if (!(editor && editor.vim)) body.appendChild(H('p', { class: 'lab-note' }, RU('Клавиши этого шага нажимаются в открытом редакторе vim или vi — откройте файл и вернитесь к истории.')));
+    }
+    if (e.step.commands.length && editor) body.appendChild(H('p', { class: 'lab-note' }, RU('Сейчас открыт редактор: команды этого шага можно выполнить после выхода из него.')));
+    if (e.step.commands.length && !editor) {
       acts.appendChild(DV.ui.button(RU('Вставить и выполнить'), { kind: 'primary', icon: 'terminal', title: 'Ctrl+Enter', onclick: () => stepApply('run', e.step.commands, e) }));
       acts.appendChild(DV.ui.button(RU('Вставить в терминал'), { onclick: () => stepApply('paste', e.step.commands, e) }));
       acts.appendChild(DV.ui.button(RU('Скопировать'), { icon: 'copy', onclick: () => stepCopy(e.step.commands, e) }));
@@ -2307,6 +2497,7 @@
     if (res && res.ai) box.appendChild(aiBox(t, res));
     box.appendChild(criteria(t, res));
     if (res && res.ai && res.facts) box.appendChild(factsBox(t, res.facts));
+    if (t.track === 'vim') box.appendChild(vimCheatBox(t));
     box.appendChild(hintsBox(t));
     box.appendChild(solutionBox(t));
     if (t.explain && (cur.solvedAt || cur.solution)) box.appendChild(H('section', { class: 'lab-sec' }, H('h2', null, RU('Разбор')), H('div', { class: 'lab-story', html: t.explain })));
@@ -2568,14 +2759,33 @@
         H('h1', null, RU('Тренажёр vim и vi')),
         H('p', null, RU('На экзаменах CKA и CKS файлы правят прямо в терминале: манифесты, kubectl edit, static Pod, конфиги. Здесь каждое задание — правка настоящего файла в эмуляторе: Vim 9.1 на узлах (как в Ubuntu) и BusyBox vi внутри контейнеров busybox и alpine. Задание засчитывается, только если файл совпал с заданием до символа и сохранён из редактора.')),
         H('p', null, RU('Тема — серия заданий как пробный экзамен с секундомером, а каждое задание — как обычная задача: «Проверить», подсказки, решение клавишами с пояснениями, разбор и счётчик нажатий. В карточке темы можно заказать новые задания у ИИ: эмулятор сам нажмёт их клавиши в редакторе и сверит результат, прежде чем показать.'))));
-    for (const [title, ids] of VD.groups()) {
-      const ul = H('ul', { class: 'lab-tasks' });
-      for (const id of ids) {
-        ul.appendChild(vimRow(id));
-        for (const s of VD.BY[id].subs) ul.appendChild(vimRow(s, true));
+    // поиск — как в тренажёрах kubectl: по названию темы, клавишам и описаниям шпаргалки
+    const q = H('input', { type: 'search', class: 'sh-q lab-dq', placeholder: RU('Найти тему или клавишу: макрос, :g, ciw, dos…'), 'aria-label': RU('Поиск темы') });
+    const body = H('div');
+    const hay = (id) => [VD.title(id), VD.label(id), id].concat(...VD.cheat(id)).join(' ').toLowerCase();
+    const draw = () => {
+      const words = q.value.toLowerCase().split(/\s+/).filter(Boolean);
+      const hit = (id) => words.every((w) => hay(id).includes(w));
+      body.textContent = '';
+      let shown = 0;
+      for (const [title, ids] of VD.groups()) {
+        const ul = H('ul', { class: 'lab-tasks' });
+        for (const id of ids) {
+          const subs = VD.BY[id].subs;
+          const subHits = words.length ? subs.filter(hit) : subs;
+          if (words.length && !hit(id) && !subHits.length) continue;
+          ul.appendChild(vimRow(id));
+          for (const s of subHits) ul.appendChild(vimRow(s, true));
+          shown++;
+        }
+        if (ul.children.length) body.appendChild(H('section', { class: 'lab-group' }, H('h2', null, title), ul));
       }
-      wrap.appendChild(H('section', { class: 'lab-group' }, H('h2', null, title), ul));
-    }
+      if (!shown) body.appendChild(H('p', { class: 'lab-note' }, RU('Ничего не нашлось. Попробуйте: поиск, замена, регистр, блок, yaml, kubectl edit…')));
+    };
+    q.addEventListener('input', draw);
+    draw();
+    wrap.appendChild(H('div', { class: 'lab-dsearch' }, q));
+    wrap.appendChild(body);
     return wrap;
   }
 
@@ -3212,7 +3422,7 @@
         const t = e.clipboardData && e.clipboardData.getData('text/plain');
         if (t) vimKeys([], t);
       } });
-    const vbtn = (label, title, act) => H('button', { type: 'button', class: 'vim-btn', title, onmousedown: (e) => e.preventDefault(), onclick: () => { act(); if (editor) vimFocus(); } }, label);
+    const vbtn = (label, title, act) => H('button', { type: 'button', class: 'vim-btn', title, onmousedown: (e) => e.preventDefault(), onclick: () => { act(); if (editor && E.step.hidden) vimFocus(); } }, label);
     E.vimCtrl = H('button', { type: 'button', class: 'vim-key', title: RU('Следующая клавиша — с Ctrl'), onmousedown: (e) => e.preventDefault(), onclick: () => {
       vimCtrl = !vimCtrl;
       E.vimCtrl.classList.toggle('on', vimCtrl);
@@ -3237,6 +3447,7 @@
             } else vimEx('help');
           }),
           // наставник видит файл, режим и курсор — спросить можно, не выходя из vim
+          vbtn(RU('Следующий шаг'), RU('ИИ предложит одно следующее действие клавишами, эмулятор попробует их на копии редактора (Alt+N)'), () => stepOpen()),
           vbtn(RU('Спросить ИИ'), RU('ИИ-наставник видит этот файл (Alt+I)'), () => DV.assistant && DV.assistant.open(null)))),
       E.vimScreen, E.vimIn, vkeys);
     E.vim = H('div', { class: 'lab-vim', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'vim', hidden: true }, E.vimBox);
@@ -3256,7 +3467,15 @@
         } else stepClose();
       } else if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
         const he = stepS.view === 'hist' && histS.open ? steps.find((x) => x.id === histS.open) : null;
-        if (he && he.step.commands.length) {
+        if (he && he.step.keys && editor && editor.vim) {
+          e.preventDefault();
+          stepPress(he.step.keys, he);
+        } else if (stepS.view === 'step' && stepS.data && stepS.data.keys && !stepS.busy && editor && editor.vim) {
+          e.preventDefault();
+          stepPress(stepS.data.keys, stepS.entry);
+        } else if (editor) {
+          // в редакторе команды терминала не выполняем
+        } else if (he && he.step.commands.length) {
           e.preventDefault();
           stepApply('run', he.step.commands, he);
         } else if (stepS.view === 'step' && stepS.data && stepS.data.commands.length && !stepS.busy) {
@@ -3267,9 +3486,9 @@
     });
     head.after(E.lab, E.ed, E.vim, E.step);
     histBadge();
-    // Alt+N — «Следующий шаг» откуда угодно, кроме редактора
+    // Alt+N — «Следующий шаг» откуда угодно, кроме nano (в vim и vi — шаг клавишами)
     doc.addEventListener('keydown', (e) => {
-      if (e.altKey && !e.ctrlKey && !e.metaKey && (e.code === 'KeyN' || e.key === 'n' || e.key === 'N' || e.key === 'т' || e.key === 'Т') && !editor && E.step.hidden) {
+      if (e.altKey && !e.ctrlKey && !e.metaKey && (e.code === 'KeyN' || e.key === 'n' || e.key === 'N' || e.key === 'т' || e.key === 'Т') && (!editor || editor.vim) && E.step.hidden) {
         e.preventDefault();
         if (e.shiftKey) histOpen();
         else stepOpen();

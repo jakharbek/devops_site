@@ -70,7 +70,13 @@
     const home = DV.course.home(r);
     const brand = H('a', { class: 'brand', href: home, 'aria-label': DV.course.title + ' — ' + T.toHome }, brandMark(), H('span', null, T.brand[0], H('span', { class: 'lite' }, T.brand[1])));
     const mid = lesson ? H('div', { class: 'header-lesson', 'aria-hidden': 'true' }, H('span', { class: 'num' }, lesson.id), H('b', null, lesson.title)) : null;
-    const nav = H('nav', { class: 'nav', 'aria-label': T.mainNav }, H('a', { href: home + '#program' }, T.program), H('a', { class: 'opt', href: home + '#howto' }, T.about));
+    // Эмулятор и его тренажёры (kubectl, vim и vi) — в шапке каждой страницы, на языке страницы.
+    const lab = r + (DV.lang === 'ru' ? '' : DV.lang + '/') + 'lab/index.html';
+    const onLab = /\/lab\//.test(root.location.pathname);
+    const nav = H('nav', { class: 'nav', 'aria-label': T.mainNav },
+      H('a', { href: home + '#program' }, T.program),
+      H('a', { href: lab, 'aria-current': onLab ? 'page' : null }, T.lab),
+      H('a', { class: 'opt', href: home + '#howto' }, T.about));
     const tools = H('div', { class: 'tools' }, nav, langSwitch(lesson, opts && opts.alt), themeButton());
     return H('header', { class: 'site-header' }, H('div', { class: 'wrap' }, brand, mid, tools));
   }
