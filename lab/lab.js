@@ -537,11 +537,24 @@
   }
   function openVim(req) {
     const edit = req.type === 'edit';
-    // BusyBox vi пишет прямо в контейнер: копия для пробы шага читает файлы такими, какими их увидел редактор впервые
-    const vsnap = new Map();
-    const io = req.io
-      ? Object.assign({}, req.io, { read: (p) => { const t = req.io.read ? req.io.read(p) : null; if (!vsnap.has(p)) vsnap.set(p, t); return t; } })
-      : term.vimIo(edit ? req.path : undefined);
+    // журнал чтений файлов и вывода :! — копия для пробы «Следующего шага» получает ровно то же, что видел редактор
+    const vio = { reads: new Map(), shells: [] };
+    const base = req.io || term.vimIo(edit ? req.path : undefined);
+    const io = Object.assign({}, base, {
+      read: (p) => {
+        const t = base.read ? base.read(p) : null;
+        if (!vio.reads.has(p)) vio.reads.set(p, []);
+        vio.reads.get(p).push(t);
+        return t;
+      },
+    });
+    if (base.shell) {
+      io.shell = (cmd, stdin) => {
+        const r = base.shell(cmd, stdin);
+        vio.shells.push(r && typeof r === 'object' ? JSON.parse(JSON.stringify(r)) : r);
+        return r;
+      };
+    }
     if (edit && io.write) io.write(req.path, req.text); // kubectl edit кладёт объект во временный файл
     E.vim.hidden = false;
     doc.documentElement.classList.add('lab-editing');
@@ -564,8 +577,8 @@
       return x;
     };
     const vlog = vimRecord(v);
-    if (!editor || !editor.vim) editor = { vim: true, req, io, v, base: req.text, reopened: false, lastErr: '', vmake, vlog, vreq: req, vsnap };
-    else Object.assign(editor, { v, base: req.text, vmake, vlog, vreq: req, vsnap });
+    if (!editor || !editor.vim) editor = { vim: true, req, io, v, base: req.text, reopened: false, lastErr: '', vmake, vlog, vreq: req, vio };
+    else Object.assign(editor, { v, base: req.text, vmake, vlog, vreq: req, vio });
     E.vimName.textContent = vimPrefix(editor) + v.title();
     vimBells = v.bells || 0;
     if (!vimRO && root.ResizeObserver) {
@@ -603,23 +616,37 @@
     }
     return log;
   }
-  /** Ввод-вывод копии редактора: файлы и оболочка — на копии кластера, у ученика ничего не меняется. */
+  /**
+   * Ввод-вывод копии редактора: у ученика ничего не меняется. Чтения и вывод :! сначала берутся из журнала окна
+   * (то, что редактор получил на самом деле), дальше — с копии кластера (vim на узле, kubectl edit) или из контейнера
+   * только на чтение (BusyBox vi); запись — в память копии.
+   */
   function vimSandboxIo(ed) {
     const req = ed.vreq || ed.req;
-    if (!req.io) return new K.Term(c.clone(), term.toJSON()).vimIo(req.type === 'edit' ? req.path : undefined);
-    // BusyBox vi в контейнере: чтение — из контейнера, запись — в память, :! — не выполняется
-    const real = req.io;
+    const log = ed.vio || { reads: new Map(), shells: [] };
+    const node = !req.io;
+    const base = node ? new K.Term(c.clone(), term.toJSON()).vimIo(req.type === 'edit' ? req.path : undefined) : req.io;
     const mem = new Map();
-    const io2 = Object.assign({}, real);
-    const snap = ed.vsnap || new Map();
-    io2.read = (p) => (mem.has(p) ? mem.get(p) : snap.has(p) ? snap.get(p) : real.read ? real.read(p) : null);
-    io2.exists = (p) => mem.has(p) || (snap.has(p) ? snap.get(p) !== null : real.exists ? real.exists(p) : false);
-    io2.write = (p, t) => {
-      mem.set(p, t);
-      return null;
-    };
-    io2.shell = () => ({ out: '', code: 0 });
-    return io2;
+    const seen = new Map();
+    let sh = 0;
+    return Object.assign({}, base, {
+      read: (p) => {
+        const i = seen.get(p) || 0;
+        seen.set(p, i + 1);
+        if (mem.has(p)) return mem.get(p);
+        const arr = log.reads.get(p);
+        if (arr && i < arr.length) return arr[i];
+        return base.read ? base.read(p) : null;
+      },
+      exists: (p) => mem.has(p) || (base.exists ? base.exists(p) : false),
+      write: (p, t) => {
+        // vim на узле: запись на копию кластера (ошибки — как у настоящей); BusyBox vi: контейнер не трогаем
+        const err = node && base.write ? base.write(p, t) : null;
+        if (!err) mem.set(p, t);
+        return err;
+      },
+      shell: (cmd, stdin) => (sh < log.shells.length ? log.shells[sh++] : node && base.shell ? base.shell(cmd, stdin) : { out: '', code: 0 }),
+    });
   }
   /**
    * Пробный запуск клавиш шага на копии открытого редактора. target — {path, after} задания тренажёра vim и vi.
@@ -627,7 +654,7 @@
    */
   function vimDry(keys, target) {
     const ed = editor;
-    const out = { ok: true, problems: [], before: '', after: '', path: '', mode: '', closed: false, wrote: false, match: null };
+    const out = { ok: true, problems: [], before: '', after: '', path: '', mode: '', closed: false, wrote: false, match: null, exact: true };
     if (!ed || !ed.vim || !ed.vmake) return Object.assign(out, { ok: false, problems: [RU('редактор закрыт')] });
     let x;
     let io2;
@@ -636,7 +663,22 @@
       x = ed.vmake(io2);
       for (const [m, a] of ed.vlog) x[m](...a);
     } catch (e) {
-      return Object.assign(out, { ok: false, problems: [RU('эмулятор не смог повторить сеанс редактора: ') + String(e.message || e)] });
+      x = null;
+    }
+    // копия должна совпасть с окном ученика: буфер, режим, курсор. Нет — vim начинается заново с текущего буфера
+    // и позиции курсора (без истории правок); у BusyBox vi так нельзя — честно сообщаем
+    const same = (y) => y && !y.closed && y.lines.join('\n') === ed.v.lines.join('\n') && y.mode === ed.v.mode && (!y.cur || !ed.v.cur || (y.cur.r === ed.v.cur.r && y.cur.c === ed.v.cur.c));
+    out.exact = same(x);
+    if (!out.exact) {
+      if (ed.v.kind === 'busybox') return Object.assign(out, { ok: false, problems: [RU('эмулятор не смог точно повторить сеанс редактора — клавиши не проверены')] });
+      try {
+        io2 = vimSandboxIo(ed);
+        x = new K.Vim({ path: ed.v.path, text: ed.v.lines.join('\n'), io: io2, rows: ed.v.rows, cols: ed.v.cols, now: () => Date.now() });
+        x.cur = { r: ed.v.cur.r, c: ed.v.cur.c };
+        if (ed.v.opts) Object.assign(x.opts, JSON.parse(JSON.stringify(ed.v.opts)));
+      } catch (e) {
+        return Object.assign(out, { ok: false, problems: [RU('эмулятор не смог повторить сеанс редактора: ') + String(e.message || e)] });
+      }
     }
     out.before = x.lines.join('\n');
     out.path = x.path || '';
@@ -671,8 +713,8 @@
       out.ok = false;
       out.problems.push(RU('редактор подал звуковой сигнал — какая-то клавиша не подошла в этом режиме или позиции'));
     }
-    if (target && out.path && (target.path === out.path || target.path.endsWith('/' + out.path.replace(/^\.\//, '')))) {
-      const file = out.wrote && io2.read ? io2.read(target.path) : null;
+    if (target && VD && out.path && (target.path === out.path || target.path.endsWith('/' + out.path.replace(/^\.\//, '')))) {
+      const file = out.wrote && io2.read ? io2.read(out.path) : null;
       if (file != null) out.match = VD.compare(file, target.after, target.path);
       else {
         // не записано: сравниваем буфер (в буфере [dos] нет CR — сравниваем без них)
@@ -1771,6 +1813,7 @@
     if (d.wrote) out.push(RU('Файл записан.'));
     if (d.closed) out.push(RU('Редактор закрылся.'));
     else if (d.mode) out.push(RU('Режим после клавиш: ') + d.mode + '.');
+    if (d.exact === false) out.push(RU('Проба — с текущего буфера и курсора, без истории правок окна.'));
     if (d.match === true) out.push(RU('Файл совпадёт с заданием.'));
     else if (typeof d.match === 'string') out.push(RU('До задания ещё не совпадает: ') + d.match + '.');
     return out.join(' ');
@@ -3677,5 +3720,5 @@
     return { title: t ? t.title : RU('Эмулятор Kubernetes'), text: lines.join('\n'), exam: ex, key, summary };
   }
 
-  DV.app = { init, context, get cluster() { return c; }, get term() { return term; }, submit, start, openTask, check: () => cur.task && !examStrict() && check(byId(cur.task)), examStart, examGo, examFinish: () => examFinish('done'), drillStart, drillAI, get drillSets() { return dsets; }, get exam() { return exam; }, orderAI, orderBank, get orders() { return orders; }, examAI, startReady, get examReady() { return xready; } };
+  DV.app = { init, context, vimDry, get cluster() { return c; }, get term() { return term; }, submit, start, openTask, check: () => cur.task && !examStrict() && check(byId(cur.task)), examStart, examGo, examFinish: () => examFinish('done'), drillStart, drillAI, get drillSets() { return dsets; }, get exam() { return exam; }, orderAI, orderBank, get orders() { return orders; }, examAI, startReady, get examReady() { return xready; } };
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -100,6 +100,12 @@ for (const pg of pages) {
         }).slice(0, 3).map((el) => el.tagName.toLowerCase() + (el.className && typeof el.className === 'string' ? '.' + el.className.split(' ')[0] : ''));
         out.header = !!document.querySelector('.site-header .brand');
         out.assistant = !!document.querySelector('.site-header .assistant-toggle');
+        // шапка: название не налезает на меню, ссылка на эмулятор видна (текстом или значком)
+        const vis = (e) => e && e.offsetParent && getComputedStyle(e).display !== 'none';
+        const brand = document.querySelector('.site-header .brand');
+        const tools = document.querySelector('.site-header .tools');
+        out.headOverlap = !!(brand && tools && brand.getBoundingClientRect().right > tools.getBoundingClientRect().left + 1);
+        out.labLink = [...document.querySelectorAll('.site-header .lab-nav, .site-header .lab-btn')].some(vis);
         out.footer = !!document.querySelector('.site-footer');
         out.langs = document.querySelectorAll('.langs a').length;
         out.current = (document.querySelector('.langs a[aria-current="true"]') || {}).lang || null;
@@ -120,6 +126,8 @@ for (const pg of pages) {
       if (!r.header || (!r.footer && !pg.kind.startsWith('app'))) report(pg, theme, width, 'нет шапки или подвала');
       if (r.langs !== 3 || r.current !== pg.lang || r.lang !== pg.lang) report(pg, theme, width, 'переключатель языка: ' + JSON.stringify([r.langs, r.current, r.lang]));
       if (r.empty) report(pg, theme, width, 'пустых ссылок: ' + r.empty);
+      if (r.headOverlap) report(pg, theme, width, 'в шапке название налезает на меню');
+      if (!r.labLink) report(pg, theme, width, 'в шапке не видно ссылки на эмулятор');
       if (!r.assistant) report(pg, theme, width, 'нет кнопки ИИ-наставника в шапке (подробная проверка — tools/qa_assistant.mjs)');
       if (pg.kind === 'home') {
         if (r.parts < 1) report(pg, theme, width, 'программа не построилась');

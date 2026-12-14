@@ -1350,5 +1350,7 @@
     "ИИ предложит одно следующее действие клавишами, эмулятор попробует их на копии редактора (Alt+N)": "Sun’iy intellekt bitta keyingi harakatni tugmalar bilan taklif qiladi, emulyator ularni muharrir nusxasida sinab ko‘radi (Alt+N)",
     "нет клавиш шага": "qadamda tugmalar yo‘q",
     "**Клавиши в редакторе": "**Muharrirdagi tugmalar",
+    "эмулятор не смог точно повторить сеанс редактора — клавиши не проверены": "emulyator muharrir seansini aniq takrorlay olmadi — tugmalar tekshirilmadi",
+    "Проба — с текущего буфера и курсора, без истории правок окна.": "Sinov — joriy bufer va kursordan, oynadagi tahrirlar tarixisiz.",
 });
 })();

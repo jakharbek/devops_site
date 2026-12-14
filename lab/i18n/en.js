@@ -1350,5 +1350,7 @@
     "ИИ предложит одно следующее действие клавишами, эмулятор попробует их на копии редактора (Alt+N)": "The AI will suggest one next action as keys, and the emulator will try them in a copy of the editor (Alt+N)",
     "нет клавиш шага": "the step has no keys",
     "**Клавиши в редакторе": "**Keys in the editor",
+    "эмулятор не смог точно повторить сеанс редактора — клавиши не проверены": "the emulator could not replay the editor session exactly — the keys were not checked",
+    "Проба — с текущего буфера и курсора, без истории правок окна.": "Tried from the current buffer and cursor, without this window’s edit history.",
 });
 })();
