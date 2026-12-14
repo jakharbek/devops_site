@@ -43,7 +43,7 @@
   /* Тексты интерфейса каркаса — на языке страницы. Тест i18n проверяет, что ключи совпадают. */
   const STRINGS = {
     ru: {
-      brand: ['DevOps ', 'по косточкам'], toHome: 'на главную', mainNav: 'Основная навигация', program: 'Программа', about: 'Как устроено',
+      brand: ['DevOps ', 'по косточкам'], toHome: 'на главную', mainNav: 'Основная навигация', program: 'Программа', lab: 'Эмулятор', about: 'Как устроено',
       language: 'Язык', themeLight: 'Светлая тема', themeDark: 'Тёмная тема', links: 'Ссылки', skip: 'Перейти к содержанию',
       levels: ['', 'начальный', 'средний', 'продвинутый', 'экспертный'], level: (s) => 'Уровень: ' + s, minutes: (m) => m + ' мин',
       part: (id) => 'Часть ' + id, lesson: (id) => 'Урок ' + id, goals: 'После урока вы сможете',
@@ -66,7 +66,7 @@
       notFound: 'Страница не найдена',
     },
     en: {
-      brand: ['DevOps', ', bone by bone'], toHome: 'home', mainNav: 'Main navigation', program: 'Curriculum', about: 'How it works',
+      brand: ['DevOps', ', bone by bone'], toHome: 'home', mainNav: 'Main navigation', program: 'Curriculum', lab: 'Emulator', about: 'How it works',
       language: 'Language', themeLight: 'Light theme', themeDark: 'Dark theme', links: 'Links', skip: 'Skip to content',
       levels: ['', 'beginner', 'intermediate', 'advanced', 'expert'], level: (s) => 'Level: ' + s, minutes: (m) => m + ' min',
       part: (id) => 'Part ' + id, lesson: (id) => 'Lesson ' + id, goals: 'After this lesson you will be able to',
@@ -89,7 +89,7 @@
       notFound: 'Page not found',
     },
     uz: {
-      brand: ['DevOps', ': mayda detallarigacha'], toHome: 'bosh sahifaga', mainNav: 'Asosiy navigatsiya', program: 'Dastur', about: 'Qanday tuzilgan',
+      brand: ['DevOps', ': mayda detallarigacha'], toHome: 'bosh sahifaga', mainNav: 'Asosiy navigatsiya', program: 'Dastur', lab: 'Emulyator', about: 'Qanday tuzilgan',
       language: 'Til', themeLight: 'Yorug‘ mavzu', themeDark: 'Qorong‘i mavzu', links: 'Havolalar', skip: 'Mazmunga o‘tish',
       levels: ['', 'boshlang‘ich', 'o‘rta', 'yuqori', 'ekspert'], level: (s) => 'Daraja: ' + s, minutes: (m) => m + ' daqiqa',
       part: (id) => id + '-qism', lesson: (id) => id + '-dars', goals: 'Darsdan keyin siz quyidagilarni qila olasiz',

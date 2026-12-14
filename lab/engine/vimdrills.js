@@ -1653,6 +1653,8 @@
       solution: sol,
       explain: spec.explain || '',
       golf: golfOf(sol),
+      // файл задания и его нужный вид — для пробы «Следующего шага» в редакторе
+      vfile: fileMode ? { path: spec.file, after: spec.after, box: inBox ? spec.box : null } : null,
     };
     t._src = { title: t.title, story: t.story, hints: t.hints.slice() };
     return t;

@@ -352,6 +352,49 @@ test('«Следующий шаг»: разбор ответа ИИ, пробн�
   assert.ok(m.reduce((n, x) => n + x.content.length, 0) + JSON.stringify(G.STEP_SCHEMA).length < 22000, 'запрос шага в пределах лимита');
 });
 
+test('«Следующий шаг» в vim и vi: клавиши вместо команд, запрос, история', () => {
+  const G = K.gen;
+  // ответ ИИ: клавиши одной строкой, перевод строки внутри — это <CR>
+  const st = G.parseStep(JSON.stringify({ done: false, title: 'Заменить образ', why: 'w', keys: ':%s/1.25/1.27/\n', what: '', expect: '', caution: '', after: '' }), true);
+  assert.equal(st.keys, ':%s/1.25/1.27/');
+  assert.deepEqual(st.commands, []);
+  assert.equal(G.parseStep(JSON.stringify({ done: false, title: 't', keys: 'dd\nx' }), true).keys, 'dd<CR>x');
+  assert.throws(() => G.parseStep(JSON.stringify({ done: false, title: 't', keys: '' }), true), /нет клавиш/);
+  assert.equal(G.parseStep(JSON.stringify({ done: true, title: 't', keys: '' }), true).done, true);
+  // запрос: свой системный промпт для vim и BusyBox vi, нужный вид файла, прежние шаги с клавишами; в пределах лимита
+  const vim = G.stepMessages({ ctx: 'ctx', editor: { kind: 'vim' }, target: 'a: 1\n', prev: [{ title: 'Шаг', commands: [], keys: 'gg' }] });
+  assert.match(vim[0].content, /Vim 9\.1/);
+  assert.match(vim[0].content, /нотации vim/);
+  assert.match(vim[1].content, /a: 1/);
+  assert.match(vim[1].content, /Шаг: gg/);
+  const bb = G.stepMessages({ ctx: 'ctx', editor: { kind: 'busybox', version: '1.36.1' } });
+  assert.match(bb[0].content, /BusyBox vi 1\.36\.1/);
+  assert.match(bb[0].content, /буквальный текст/);
+  const big = G.stepMessages({ ctx: 'x'.repeat(30000), editor: { kind: 'vim' }, target: 'y'.repeat(9000), solution: Array.from({ length: 40 }, () => 'y'.repeat(200)), exam: true, prev: Array.from({ length: 20 }, () => ({ title: 't'.repeat(300), commands: [], keys: 'z'.repeat(900) })), fix: 'f'.repeat(9000) });
+  assert.ok(big.reduce((n, x) => n + x.content.length, 0) + JSON.stringify(G.KEYS_SCHEMA).length < 22000, 'запрос шага в редакторе в пределах лимита');
+  // задание тренажёра без открытого редактора: шаг — открыть файл в редакторе, а не sed
+  const open = G.stepMessages({ ctx: 'ctx', vimTask: true });
+  assert.match(open[0].content, /ТРЕНАЖЁРА VIM И VI/);
+  const c = K.Cluster.fresh(5);
+  const term = new K.Term(c);
+  assert.ok(G.dryRun(c, term.toJSON(), ['vim /root/a.yaml'], { allowEditor: true }).ok, 'для задания vim открыть редактор можно');
+  assert.ok(!G.dryRun(c, term.toJSON(), ['vim /root/a.yaml']).ok, 'обычный шаг редактор не открывает');
+  // история: клавиши хранятся, ищутся, попадают в файл; «нажат в редакторе» — допустимая пометка
+  const rec = G.stepRecord(st, { ok: true, problems: [], runs: [{ cmd: st.keys, out: 'Буфер изменился.' }] }, { key: 'vd:x', task: 'vd:x', taskTitle: 'Образ', editor: 'vim' }, { at: 10, rnd: 0.5 });
+  rec.used.push('press');
+  const back = G.stepClean(JSON.parse(JSON.stringify([rec])));
+  assert.equal(back.length, 1);
+  assert.equal(back[0].step.keys, ':%s/1.25/1.27/');
+  assert.equal(back[0].editor, 'vim');
+  assert.deepEqual(back[0].used, ['press']);
+  assert.deepEqual(G.stepPrev(back, 'vd:x')[0].keys, ':%s/1.25/1.27/');
+  assert.equal(G.stepFind(back, '1.27').length, 1);
+  assert.match(G.stepMarkdown(back), /Клавиши в редакторе \(vim\):\*\* `:%s\/1\.25\/1\.27\/`/);
+  // задание тренажёра знает свой файл и его нужный вид
+  const t = K.vimdrills.task('vd:vim/basics:0:7');
+  assert.ok(t.vfile && t.vfile.path && typeof t.vfile.after === 'string');
+});
+
 test('История «Следующего шага»: запись, чистка, порядок для ИИ, поиск, файл', () => {
   const G = K.gen;
   const step = { done: false, title: 'Посмотреть узлы', why: 'Сначала — что есть.', commands: ['$ kubectl get nodes'], what: '', expect: 'Три узла', caution: '', after: '' };

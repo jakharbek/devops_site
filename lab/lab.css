@@ -561,6 +561,10 @@
 .lab-vcheat dt { margin: 0; }
 .lab-vcheat dt kbd { white-space: normal; overflow-wrap: anywhere; }
 .lab-vcheat dd { margin: 0; color: var(--fg2); }
+.lab-vcheatd > summary { cursor: pointer; font-size: 15px; font-weight: 500; }
+.lab-vcheatd[open] > summary { margin-bottom: 12px; }
+.lab-vcheatd > .lab-note { margin-top: 12px; }
+.st-keys { white-space: pre-wrap; overflow-wrap: anywhere; }
 .lab-vkeys { padding: 0; background: none; color: var(--fg3); white-space: pre-wrap; }
 .lab-keys { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; margin: 12px 0 0; font-size: 13.5px; color: var(--fg2); }
 .lab-keys svg { width: 15px; height: 15px; color: var(--fg3); }

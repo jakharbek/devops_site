@@ -448,6 +448,62 @@ for (const pg of pages) {
             if ((await page.locator('.lab-sol-why').count()) < 2) report(pg, theme, width, 'эмулятор: в решении vim нет пояснений к шагам');
             await cyr('задание vim');
             if (shots) await page.screenshot({ path: path.join(shots, pg.id + '-vimsolved-' + theme + '-' + width + '.png'), fullPage: !mobile });
+            // поиск по темам — как в тренажёрах kubectl
+            await page.evaluate(() => DV.app.openTask('__vims'));
+            if (mobile) await page.click('.lab-switch [data-v="task"]');
+            await page.fill('.lab-dq', ':g');
+            const found = await page.locator('[data-drill]').count();
+            if (!found || found >= nV || !(await page.$('[data-drill="vim/ex"]'))) report(pg, theme, width, 'эмулятор: поиск по темам vim нашёл ' + found + ' строк');
+            await page.fill('.lab-dq', 'zzzz-nothing');
+            if (await page.$('[data-drill]')) report(pg, theme, width, 'эмулятор: поиск по темам vim не отсеял лишнее');
+            // «Следующий шаг» в открытом vim: ИИ даёт клавиши (первый ответ с ошибкой — исправление по пробе),
+            // эмулятор нажимает их на копии редактора, «Нажать в редакторе» — по-настоящему
+            const sid = 'vd:vim/edit:3:6';
+            const st2 = await page.evaluate((id) => { const t = DV.k8s.vimdrills.task(id); return { sol: t.solution }; }, sid);
+            const allKeys = st2.sol.slice(1).map((l) => (/^# vim: (.*?)(?: ## .*)?$/.exec(l) || [])[1]).filter(Boolean).join('');
+            await page.evaluate(({ id, keys }) => {
+              const G = DV.k8s.gen;
+              window.__qaKeyMsgs = [];
+              DV.assistant.ping = async () => ({ online: true });
+              DV.assistant.complete = async (msgs, o) => {
+                if (o.jsonSchema !== G.KEYS_SCHEMA) throw new Error('не тот запрос');
+                window.__qaKeyMsgs.push(msgs);
+                const fixed = msgs[1].content.includes(DV.k8s.RU('Твой прошлый ответ на этот запрос не подошёл. Эмулятор нажал клавиши на копии редактора:'));
+                return JSON.stringify({ done: false, title: fixed ? 'Fix the file and save' : 'Try a command', why: 'Edit **both** lines, then save.', keys: fixed ? keys : ':nosuchcmd<CR>', what: '- `:wq` — write and quit', expect: 'The file matches the task.', caution: '', after: 'Press `Check`.' });
+              };
+              DV.app.openTask(id);
+            }, { id: sid, keys: allKeys });
+            await page.click('.lab-card .lab-actions .b1');
+            if (mobile) await page.click('.lab-switch [data-v="task"]');
+            if (!(await page.$('.lab-vcheatd'))) report(pg, theme, width, 'эмулятор: в задании vim нет шпаргалки темы');
+            if (mobile) await page.click('.lab-switch [data-v="term"]');
+            await page.fill('.term-in', st2.sol[0]);
+            await page.press('.term-in', 'Enter');
+            await page.waitForSelector('.lab-vim:not([hidden])', { timeout: 4000 }).catch(() => null);
+            await page.locator('.lab-vim button', { hasText: await L('Следующий шаг') }).click();
+            if (!(await page.waitForSelector('.lab-step .st-keys', { timeout: 10000 }).catch(() => null))) report(pg, theme, width, 'эмулятор: «Следующий шаг» в vim не показал клавиши');
+            else {
+              const sinfo = await page.evaluate(() => ({ calls: window.__qaKeyMsgs.length, keys: document.querySelector('.lab-step .st-keys').textContent, ok: !!document.querySelector('.lab-step .st-dry.ok'), note: (document.querySelector('.lab-step .st-dry .lab-note') || {}).textContent || '', buf: /Vim 9\.1/.test(window.__qaKeyMsgs[0][0].content) && window.__qaKeyMsgs[0][1].content.includes('app.env') }));
+              if (sinfo.calls !== 2 || sinfo.keys !== allKeys || !sinfo.ok || !sinfo.buf) report(pg, theme, width, 'эмулятор: шаг в vim: ' + JSON.stringify(sinfo));
+              if (!sinfo.note.includes(await L('Файл совпадёт с заданием.'))) report(pg, theme, width, 'эмулятор: проба клавиш не сверила файл с заданием: ' + sinfo.note);
+              await cyr('шаг в vim');
+              if (shots) await page.screenshot({ path: path.join(shots, pg.id + '-vimstep-' + theme + '-' + width + '.png') });
+              await page.click('.lab-step .st-actions .b1');
+              if (await page.isVisible('.lab-step')) report(pg, theme, width, 'эмулятор: окно шага в vim не закрылось после «Нажать в редакторе»');
+              if (await page.isVisible('.lab-vim')) report(pg, theme, width, 'эмулятор: клавиши шага не нажаты в редакторе (vim не закрылся после :wq)');
+              if (mobile) await page.click('.lab-switch [data-v="task"]');
+              await page.click('.lab-check');
+              if (!(await page.waitForSelector('.lab-win', { timeout: 8000 }).catch(() => null))) report(pg, theme, width, 'эмулятор: задание vim, решённое клавишами шага, не засчитано');
+              const used = await page.evaluate(() => (JSON.parse(localStorage.getItem('dv:lab:steps') || '[]').pop() || {}).used || []);
+              if (!used.includes('press')) report(pg, theme, width, 'эмулятор: в истории шагов нет пометки «нажат в редакторе»');
+            }
+            // история шагов — пустая для следующих проверок: очищаем через интерфейс
+            await page.keyboard.press('Alt+Shift+N');
+            if (await page.waitForSelector('.lab-step:not([hidden])', { timeout: 3000 }).catch(() => null)) {
+              await page.locator('.lab-step .st-actions button', { hasText: await L('Очистить историю') }).click();
+              await page.locator('.lab-step .st-actions button', { hasText: await L('Да, очистить') }).click();
+              await page.keyboard.press('Escape');
+            }
             // серия «Текстовые объекты» как пробный экзамен
             await page.evaluate(() => DV.app.drillStart('vim/textobj'));
             if ((await page.locator('.lab-exnav button').count()) !== 5) report(pg, theme, width, 'эмулятор: в тренажёре vim/textobj не 5 заданий');
