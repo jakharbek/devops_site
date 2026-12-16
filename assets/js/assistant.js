@@ -64,7 +64,7 @@
       shotNow: 'К вопросу приложен скриншот страницы.', shotGone: '(К этому вопросу читатель прикладывал скриншот; сейчас он недоступен.)', question: 'Вопрос читателя',
       widget: 'интерактивный рисунок', quiz: 'тест «Проверь себя»', start: 'Начало страницы',
       ask: 'Спросить ИИ', askTitle: 'Задать вопрос ИИ-ассистенту по выделенному фрагменту (Alt+I)', toggle: 'ИИ-ассистент (Alt+I)',
-      title: 'ИИ-ассистент', newChat: 'Новый диалог', settings: 'Настройки', close: 'Закрыть (Esc)',
+      title: 'ИИ-ассистент', newChat: 'Новый диалог', settings: 'Настройки', close: 'Закрыть (Esc)', full: 'Во весь экран', side: 'Вернуть сбоку (Esc)',
       checking: 'проверяю сервер…', online: (m) => 'Claude · ' + m + ' · локально', offlineSt: 'сервер не запущен',
       emptyTitle: 'Спросите о странице', emptyText: 'Выделите любое место — команду, строку манифеста, абзац — и нажмите «Спросить ИИ». Ассистент увидит фрагмент и раздел, в котором он находится. Можно и просто задать вопрос.',
       emptyPage: (t) => 'Открыта страница «' + t + '».',
@@ -126,7 +126,7 @@
       shotNow: 'A screenshot of the page is attached.', shotGone: '(The reader attached a screenshot to this question; it is no longer available.)', question: 'Reader’s question',
       widget: 'interactive figure', quiz: 'quiz “Check yourself”', start: 'Top of the page',
       ask: 'Ask AI', askTitle: 'Ask the AI assistant about the selected fragment (Alt+I)', toggle: 'AI assistant (Alt+I)',
-      title: 'AI assistant', newChat: 'New chat', settings: 'Settings', close: 'Close (Esc)',
+      title: 'AI assistant', newChat: 'New chat', settings: 'Settings', close: 'Close (Esc)', full: 'Full screen', side: 'Back to the side panel (Esc)',
       checking: 'checking the server…', online: (m) => 'Claude · ' + m + ' · local', offlineSt: 'server is not running',
       emptyTitle: 'Ask about the page', emptyText: 'Select any part of the page (a command, a line of a manifest, a paragraph) and press “Ask AI”. The assistant sees the fragment and its section. You can also just ask a question.',
       emptyPage: (t) => 'The page “' + t + '” is open.',
@@ -188,7 +188,7 @@
       shotNow: 'Savolga sahifa skrinshoti biriktirilgan.', shotGone: '(O‘quvchi bu savolga skrinshot biriktirgan edi; hozir u mavjud emas.)', question: 'O‘quvchining savoli',
       widget: 'interaktiv rasm', quiz: '«O‘zingizni tekshiring» testi', start: 'Sahifa boshi',
       ask: 'AI dan so‘rash', askTitle: 'Belgilangan parcha bo‘yicha AI-yordamchidan so‘rash (Alt+I)', toggle: 'AI-yordamchi (Alt+I)',
-      title: 'AI-yordamchi', newChat: 'Yangi suhbat', settings: 'Sozlamalar', close: 'Yopish (Esc)',
+      title: 'AI-yordamchi', newChat: 'Yangi suhbat', settings: 'Sozlamalar', close: 'Yopish (Esc)', full: 'To‘liq ekran', side: 'Yon panelga qaytarish (Esc)',
       checking: 'server tekshirilmoqda…', online: (m) => 'Claude · ' + m + ' · lokal', offlineSt: 'server ishga tushirilmagan',
       emptyTitle: 'Sahifa haqida so‘rang', emptyText: 'Istalgan joyni — buyruqni, manifest satrini, xatboshini — belgilang va «AI dan so‘rash» tugmasini bosing. Yordamchi parchani va u turgan bo‘limni ko‘radi. Shunchaki savol berish ham mumkin.',
       emptyPage: (t) => '«' + t + '» sahifasi ochiq.',
@@ -268,6 +268,8 @@
     alert: [['path', { d: 'M12 4l9 16H3z', fill: 'none', 'stroke-width': '1.8', 'stroke-linejoin': 'round' }], ['path', { d: 'M12 10v4M12 17v.5', 'stroke-width': '2', 'stroke-linecap': 'round' }]],
     download: [['path', { d: 'M12 4v11m0 0l-4-4m4 4l4-4M5 19h14', fill: 'none', 'stroke-width': '2', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }]],
     camera: [['path', { d: 'M4 8.5A1.5 1.5 0 0 1 5.5 7H8l1.4-2h5.2L16 7h2.5A1.5 1.5 0 0 1 20 8.5v9a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 17.5z', fill: 'none', 'stroke-width': '1.8', 'stroke-linejoin': 'round' }], ['circle', { cx: '12', cy: '13', r: '3.2', fill: 'none', 'stroke-width': '1.8' }]],
+    expand: [['path', { d: 'M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5', fill: 'none', 'stroke-width': '1.8', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }]],
+    shrink: [['path', { d: 'M9 4v5H4M20 9h-5V4M15 20v-5h5M4 15h5v5', fill: 'none', 'stroke-width': '1.8', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }]],
     image: [['rect', { x: '3', y: '4', width: '18', height: '16', rx: '2', fill: 'none', 'stroke-width': '1.8' }], ['circle', { cx: '9', cy: '10', r: '2', fill: 'currentColor', stroke: 'none' }], ['path', { d: 'M21 16l-5-5-9 9', fill: 'none', 'stroke-width': '1.8' }]],
   };
   const icon = (name) => S('svg', { viewBox: '0 0 24 24', 'aria-hidden': 'true', fill: 'none', stroke: 'currentColor' }, (ICONS[name] || []).map(([t, a]) => S(t, a)));
@@ -480,7 +482,7 @@
   /* =================================================================================
    * Страница сайта: текст, разделы, выделение
    * ================================================================================= */
-  const state = { main: null, key: '', turns: [], quote: null, image: null, serverImages: null, serverForbidden: false, busy: false, abort: null, online: null, open: false, capturing: false };
+  const state = { main: null, key: '', turns: [], quote: null, image: null, serverImages: null, serverForbidden: false, busy: false, abort: null, online: null, open: false, full: false, capturing: false };
   const el = {};
   // В эмуляторе у каждой задачи и у каждого пробного экзамена свой диалог (key из DV.app.context())
   const storeKey = () => {
@@ -1148,6 +1150,27 @@
     });
     return [field(T.sUrl, url, T.sUrlHint), field(T.sModel, model), field(T.sEffort, effort), field(T.sToken, token, T.sTokenHint), H('div', { class: 'assistant-settings-foot' }, reset, save)];
   }
+  /** Панель во весь экран или сбоку; выбор запоминается для всех страниц сайта (dv:assistant:full). */
+  function setFull(on, save) {
+    on = !!on;
+    state.full = on;
+    if (save !== false) store.set('full', on);
+    if (!el.panel) return;
+    el.panel.classList.toggle('full', on);
+    doc.body.classList.toggle('assistant-full', on && state.open);
+    const label = on ? T.side : T.full;
+    el.fullBtn.replaceChildren(icon(on ? 'shrink' : 'expand'));
+    el.fullBtn.title = label;
+    el.fullBtn.setAttribute('aria-label', label);
+    el.fullBtn.setAttribute('aria-pressed', String(on));
+  }
+  /** Esc: закрыть настройки → вернуть панель сбоку → закрыть панель. */
+  function escape() {
+    if (!el.settings.hidden) toggleSettings(false);
+    else if (state.full) setFull(false);
+    else close();
+  }
+
   function toggleSettings(show) {
     const on = show === undefined ? el.settings.hidden : show;
     if (on) el.settings.replaceChildren(...buildSettings());
@@ -1208,6 +1231,11 @@
     el.status = H('span', { class: 'assistant-status' });
     el.settingsBtn = iconBtn('settings', T.settings, () => toggleSettings());
     el.settingsBtn.setAttribute('aria-expanded', 'false');
+    el.fullBtn = iconBtn('expand', T.full, () => {
+      setFull(!state.full);
+      el.fullBtn.focus({ preventScroll: true });
+    });
+    el.fullBtn.classList.add('assistant-full-btn');
     const head = H(
       'header',
       { class: 'assistant-head' },
@@ -1215,8 +1243,11 @@
       H('div', { class: 'assistant-title' }, H('strong', null, T.title), H('span', { class: 'sub' }, H('i', { class: 'dot', 'aria-hidden': 'true' }), el.status)),
       iconBtn('plus', T.newChat, newChat),
       el.settingsBtn,
+      el.fullBtn,
       iconBtn('close', T.close, () => close())
     );
+    // двойной щелчок по заголовку — как кнопка «Во весь экран»
+    head.querySelector('.assistant-title').addEventListener('dblclick', () => setFull(!state.full));
     el.settings = H('div', { class: 'assistant-settings', hidden: true });
     el.offline = buildOffline();
     const info = pageInfo();
@@ -1269,8 +1300,7 @@
     el.panel.addEventListener('keydown', (e) => {
       if (e.key === 'Escape') {
         e.stopPropagation();
-        if (!el.settings.hidden) toggleSettings(false);
-        else close();
+        escape();
       }
     });
     doc.body.appendChild(el.panel);
@@ -1281,9 +1311,9 @@
       const a = doc.activeElement;
       if (a && a !== doc.body && a !== doc.documentElement && !el.panel.contains(a)) return;
       if (el.panel.contains(a)) return; // это делает обработчик панели
-      if (!el.settings.hidden) toggleSettings(false);
-      else close();
+      escape();
     });
+    setFull(store.get('full', false) === true, false);
     updateSend();
   }
 
@@ -1309,6 +1339,7 @@
       state.open = true;
       el.panel.hidden = false;
       doc.body.classList.add('assistant-open');
+      doc.body.classList.toggle('assistant-full', state.full);
       el.toggle.setAttribute('aria-pressed', 'true');
       renderAll();
       checkServer();
@@ -1325,7 +1356,7 @@
     if (!state.open) return;
     state.open = false;
     el.panel.hidden = true;
-    doc.body.classList.remove('assistant-open');
+    doc.body.classList.remove('assistant-open', 'assistant-full');
     el.toggle.setAttribute('aria-pressed', 'false');
     if (returnFocus && returnFocus.focus && doc.contains(returnFocus)) returnFocus.focus({ preventScroll: true });
   }
@@ -1395,7 +1426,7 @@
     return { online, forbidden: !!state.serverForbidden };
   }
 
-  DV.assistant = { init, open, close, complete, ask, ping, lang: () => LANG, _pure: { I18N, LIMITS, clip, tidy, buildMessages, userContent, pageBlock, sseParser, normalizeUrl, fitSize, cropRect } };
+  DV.assistant = { init, open, close, setFull: (on) => setFull(on), isFull: () => state.full, complete, ask, ping, lang: () => LANG, _pure: { I18N, LIMITS, clip, tidy, buildMessages, userContent, pageBlock, sseParser, normalizeUrl, fitSize, cropRect } };
   // Каркас страницы (page.js, home.js, lab.js) объявляет готовность событием 'pageready' с главным элементом
   if (DV.bus) {
     DV.bus.on('pageready', (d) => init(d && d.main));
