@@ -739,7 +739,31 @@ body.assistant-shooting .toast {
   box-shadow: var(--shadow);
   pointer-events: none;
 }
+/* Во весь экран (кнопка в шапке панели, выбор запоминается): панель закрывает страницу,
+   лента, поле ввода и настройки — колонкой по центру, чтобы ответы и код читались */
+:root { --assistant-col: 860px; }
+.assistant.full {
+  top: 0; left: 0; z-index: 90; width: auto;
+  border-left: 0; box-shadow: none;
+  font-size: 1rem;
+  animation: assistant-full-in 0.2s var(--ease);
+}
+@keyframes assistant-full-in { from { opacity: 0; transform: scale(0.985); } }
+body.assistant-full { overflow: hidden; }
+.assistant.full .assistant-head,
+.assistant.full .assistant-settings,
+.assistant.full .assistant-body,
+.assistant.full .assistant-foot { --pad: max(14px, calc((100% - var(--assistant-col)) / 2)); padding-left: var(--pad); padding-right: var(--pad); }
+.assistant.full .assistant-head { padding-left: max(14px, calc(var(--pad) - 46px)); padding-right: max(10px, calc(var(--pad) - 10px)); }
+.assistant.full .assistant-offline { margin-left: auto; margin-right: auto; width: min(var(--assistant-col), calc(100% - 28px)); }
+.assistant.full .assistant-body { padding-top: 28px; padding-bottom: 28px; }
+.assistant.full .assistant-msg.user .bubble { max-width: min(80%, 640px); }
+.assistant.full .assistant-input textarea { max-height: 240px; }
+@media (prefers-reduced-motion: reduce) { .assistant, .assistant.full { animation: none; } }
+
 @media (max-width: 640px) {
+  .assistant .assistant-head .assistant-full-btn { display: none; }
+  .assistant.full .assistant-head, .assistant.full .assistant-body, .assistant.full .assistant-foot { padding-left: 14px; padding-right: 14px; }
   .assistant {
     top: 0;
     width: 100vw;
